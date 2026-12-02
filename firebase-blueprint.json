@@ -1,0 +1,164 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Non-PII workspace profile and preferences for an authenticated user",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["manager", "staff"] },
+        "language": { "type": "string", "enum": ["vi", "en"] },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "twoFactorEnabled": { "type": "boolean" },
+        "voiceReminderEnabled": { "type": "boolean" },
+        "weeklyReportDay": { "type": "string", "enum": ["monday", "friday", "sunday"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "language", "theme", "twoFactorEnabled", "voiceReminderEnabled", "weeklyReportDay", "createdAt", "updatedAt"]
+    },
+    "UserPrivateSecurity": {
+      "title": "UserPrivateSecurity",
+      "description": "Isolated PII and 2FA security settings accessible strictly by the owner",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 180 },
+        "twoFactorSecret": { "type": "string", "maxLength": 128 },
+        "weeklyReportEmail": { "type": "string", "maxLength": 180 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "twoFactorSecret", "weeklyReportEmail", "updatedAt"]
+    },
+    "Lead": {
+      "title": "Lead",
+      "description": "Customer lead discovered from phone list with omni-channel outreach tracking",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "normalizedPhone": { "type": "string", "maxLength": 24 },
+        "carrier": { "type": "string", "maxLength": 40 },
+        "segment": { "type": "string", "enum": ["vip", "hot", "new", "followup", "upsell", "partner"] },
+        "tags": { "type": "array" },
+        "channels": { "type": "array" },
+        "outreachStatus": { "type": "string", "enum": ["new", "friend_sent", "connected", "pitched", "replied", "closed"] },
+        "estimatedValue": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "assignedTo": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "fullName", "phone", "normalizedPhone", "carrier", "segment", "tags", "channels", "outreachStatus", "estimatedValue", "notes", "createdAt", "updatedAt"]
+    },
+    "Campaign": {
+      "title": "Campaign",
+      "description": "Automated outreach, follow-up, and upsell campaign",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 140 },
+        "channel": { "type": "string", "enum": ["zalo", "facebook", "instagram", "omnichannel"] },
+        "targetSegment": { "type": "string", "enum": ["all", "vip", "hot", "new", "followup", "upsell", "partner"] },
+        "status": { "type": "string", "enum": ["draft", "active", "paused", "completed"] },
+        "scriptTemplate": { "type": "string", "maxLength": 2500 },
+        "followUpSteps": { "type": "array" },
+        "sentCount": { "type": "integer" },
+        "repliedCount": { "type": "integer" },
+        "convertedCount": { "type": "integer" },
+        "revenue": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "channel", "targetSegment", "status", "scriptTemplate", "followUpSteps", "sentCount", "repliedCount", "convertedCount", "revenue", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order with Vietnam and international payment tracking",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderCode": { "type": "string", "maxLength": 40 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 32 },
+        "itemsSummary": { "type": "string", "maxLength": 400 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["VND", "USD"] },
+        "paymentMethod": { "type": "string", "enum": ["vietqr", "momo", "zalopay", "vnpay", "napas", "visa_mc", "paypal"] },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "paid", "refunded"] },
+        "orderStatus": { "type": "string", "enum": ["pending", "confirmed", "shipping", "completed", "cancelled"] },
+        "bankCode": { "type": "string", "maxLength": 32 },
+        "assignedTo": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "orderCode", "customerName", "customerPhone", "itemsSummary", "amount", "currency", "paymentMethod", "paymentStatus", "orderStatus", "bankCode", "createdAt", "updatedAt"]
+    },
+    "TaskReminder": {
+      "title": "TaskReminder",
+      "description": "Smart calendar reminder, follow-up task, and voice alert item",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["followup", "meeting", "call", "upsell", "order"] },
+        "tags": { "type": "array" },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "dueAt": { "type": "string", "maxLength": 40 },
+        "voiceEnabled": { "type": "boolean" },
+        "completed": { "type": "boolean" },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "category", "tags", "priority", "dueAt", "voiceEnabled", "completed", "customerName", "notes", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Real-time notification for order updates, lead activity, and reminders",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 400 },
+        "type": { "type": "string", "enum": ["order", "lead", "reminder", "system"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "message", "type", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Non-PII workspace profile and RBAC role per user"
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateSecurity" },
+      "description": "Owner-only PII and TOTP 2FA secret storage"
+    },
+    "/leads/{leadId}": {
+      "schema": { "$ref": "#/entities/Lead" },
+      "description": "Customer leads imported from phone lists with multi-channel outreach status"
+    },
+    "/campaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/Campaign" },
+      "description": "Sales outreach, follow-up, and upsell campaigns"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Real-time orders with Vietnam and international payment records"
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/TaskReminder" },
+      "description": "Smart tasks, meeting reminders, and voice-announced alerts"
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Real-time notifications for order changes and tasks"
+    }
+  }
+}

@@ -1,0 +1,340 @@
+import React, { useState } from 'react';
+import {
+  Bell,
+  Globe,
+  Moon,
+  ShieldCheck,
+  Smartphone,
+  Sun,
+  Volume2,
+} from 'lucide-react';
+import { getT } from '../i18n';
+import type { Language, ThemeMode, UserPrivateSecurity, UserProfile } from '../types';
+import {
+  updateUserPreferences,
+  updateUserPrivateSecurity,
+} from '../services/crmService';
+import {
+  generateTotpQrDataUrl,
+  generateTotpSecret,
+  verifyTotpCode,
+} from '../utils/totpUtils';
+import { requestBrowserNotificationPermission } from '../utils/voiceAndPush';
+import { PWAInstallButton } from './PWAControls';
+
+interface SettingsViewProps {
+  uid: string;
+  lang: Language;
+  theme: ThemeMode;
+  profile: UserProfile;
+  security: UserPrivateSecurity;
+  onChangeLang: (lang: Language) => void;
+  onChangeTheme: (theme: ThemeMode) => void;
+  onTwoFactorStateChanged: (enabled: boolean, secret: string) => void;
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  uid,
+  lang,
+  theme,
+  profile,
+  security,
+  onChangeLang,
+  onChangeTheme,
+  onTwoFactorStateChanged,
+}) => {
+  const t = getT(lang);
+
+  // 2FA enrollment state
+  const [setupSecret, setSetupSecret] = useState('');
+  const [setupQrUrl, setSetupQrUrl] = useState('');
+  const [verifyInput, setVerifyInput] = useState('');
+  const [twoFaMsg, setTwoFaMsg] = useState('');
+  const [twoFaErr, setTwoFaErr] = useState('');
+  const [pushStatus, setPushStatus] = useState<NotificationPermission>(
+    typeof Notification !== 'undefined' ? Notification.permission : 'default'
+  );
+
+  const start2FASetup = async () => {
+    setTwoFaErr('');
+    setTwoFaMsg('');
+    const secret = generateTotpSecret();
+    const qr = await generateTotpQrDataUrl(secret, security.email || profile.displayName);
+    setSetupSecret(secret);
+    setSetupQrUrl(qr);
+  };
+
+  const confirm2FASetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTwoFaErr('');
+    if (!verifyTotpCode(setupSecret, security.email || profile.displayName, verifyInput)) {
+      setTwoFaErr(t.auth.twoFaInvalid);
+      return;
+    }
+    await Promise.all([
+      updateUserPrivateSecurity(uid, { twoFactorSecret: setupSecret }),
+      updateUserPreferences(uid, { twoFactorEnabled: true }),
+    ]);
+    onTwoFactorStateChanged(true, setupSecret);
+    setSetupSecret('');
+    setSetupQrUrl('');
+    setVerifyInput('');
+    setTwoFaMsg(
+      lang === 'vi'
+        ? 'Đã kích hoạt xác thực hai yếu tố (2FA) thành công.'
+        : 'Two-factor authentication (2FA) enabled successfully.'
+    );
+  };
+
+  const disable2FA = async () => {
+    await Promise.all([
+      updateUserPrivateSecurity(uid, { twoFactorSecret: '' }),
+      updateUserPreferences(uid, { twoFactorEnabled: false }),
+    ]);
+    onTwoFactorStateChanged(false, '');
+    setTwoFaMsg(lang === 'vi' ? 'Đã tắt xác thực 2FA.' : '2FA has been disabled.');
+  };
+
+  const handleEnablePush = async () => {
+    const res = await requestBrowserNotificationPermission();
+    setPushStatus(res);
+  };
+
+  return (
+    <div className="space-y-6 max-w-4xl">
+      <div>
+        <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+          {t.settings.title}
+        </h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+          {security.email} · {profile.role === 'manager' ? t.roles.manager : t.roles.staff}
+        </p>
+      </div>
+
+      {/* Section 1: Two-Factor Authentication (TOTP) */}
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <ShieldCheck className="w-5 h-5 text-blue-600 dark:text-blue-400 mt-0.5 shrink-0" />
+            <div>
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+                {t.settings.twoFaSection}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {profile.twoFactorEnabled
+                  ? lang === 'vi'
+                    ? 'Tài khoản đang được bảo vệ bởi mã TOTP 6 số (Google Authenticator / Authy).'
+                    : 'Your account is protected by 6-digit TOTP codes (Google Authenticator / Authy).'
+                  : lang === 'vi'
+                    ? 'Bật xác thực hai yếu tố để bảo vệ dữ liệu khách hàng trên mọi thiết bị đăng nhập.'
+                    : 'Enable two-factor authentication to protect customer data across all devices.'}
+              </p>
+            </div>
+          </div>
+
+          {profile.twoFactorEnabled ? (
+            <button
+              onClick={disable2FA}
+              className="rounded-lg border border-red-200 dark:border-red-900 px-3.5 py-2 text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {t.settings.twoFaDisable}
+            </button>
+          ) : (
+            !setupSecret && (
+              <button
+                onClick={start2FASetup}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {t.settings.twoFaEnable}
+              </button>
+            )
+          )}
+        </div>
+
+        {twoFaMsg && (
+          <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">{twoFaMsg}</p>
+        )}
+        {twoFaErr && <p className="text-xs font-medium text-red-600 dark:text-red-400">{twoFaErr}</p>}
+
+        {setupSecret && setupQrUrl && (
+          <form
+            onSubmit={confirm2FASetup}
+            className="pt-4 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-12 gap-6 items-center"
+          >
+            <div className="md:col-span-4 flex flex-col items-center">
+              <img
+                src={setupQrUrl}
+                alt="2FA QR Code"
+                className="w-44 h-44 rounded-lg border border-slate-200 dark:border-slate-700 bg-white p-2"
+              />
+            </div>
+            <div className="md:col-span-8 space-y-3">
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                {lang === 'vi'
+                  ? 'Quét mã QR bằng Google Authenticator hoặc Authy, hoặc nhập thủ công khóa bí mật bên dưới, sau đó nhập mã 6 số để hoàn tất.'
+                  : 'Scan this QR code with Google Authenticator or Authy, or enter the manual secret below, then enter the 6-digit code to activate.'}
+              </p>
+              <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono-num text-xs text-slate-800 dark:text-slate-200 break-all">
+                {setupSecret}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  value={verifyInput}
+                  onChange={(e) => setVerifyInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="000000"
+                  className="w-36 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-center font-mono-num text-sm tracking-widest text-slate-900 dark:text-white"
+                />
+                <button
+                  type="submit"
+                  className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 cursor-pointer"
+                >
+                  {t.auth.twoFaVerify}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSetupSecret('');
+                    setSetupQrUrl('');
+                  }}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300"
+                >
+                  {t.common.cancel}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </section>
+
+      {/* Section 2: Appearance, Language & Voice */}
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+        <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+          {t.settings.appearance}
+        </h2>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
+              {lang === 'vi' ? 'Chế độ hiển thị' : 'Display Theme'}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => onChangeTheme('light')}
+                className={`flex-1 inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer ${
+                  theme === 'light'
+                    ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Sun className="w-3.5 h-3.5" />
+                <span>{t.settings.lightMode}</span>
+              </button>
+              <button
+                onClick={() => onChangeTheme('dark')}
+                className={`flex-1 inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer ${
+                  theme === 'dark'
+                    ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Moon className="w-3.5 h-3.5" />
+                <span>{t.settings.darkMode}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
+              {lang === 'vi' ? 'Ngôn ngữ giao diện' : 'Interface Language'}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => onChangeLang('vi')}
+                className={`flex-1 inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer ${
+                  lang === 'vi'
+                    ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>Tiếng Việt</span>
+              </button>
+              <button
+                onClick={() => onChangeLang('en')}
+                className={`flex-1 inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer ${
+                  lang === 'en'
+                    ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>English</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300">
+            <Volume2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            <span>{t.tasks.voiceToggle}</span>
+          </div>
+          <button
+            onClick={() =>
+              updateUserPreferences(uid, {
+                voiceReminderEnabled: !profile.voiceReminderEnabled,
+              })
+            }
+            className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
+              profile.voiceReminderEnabled
+                ? 'bg-emerald-600 text-white'
+                : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {profile.voiceReminderEnabled
+              ? lang === 'vi'
+                ? 'Đang bật'
+                : 'Enabled'
+              : lang === 'vi'
+                ? 'Đang tắt'
+                : 'Disabled'}
+          </button>
+        </div>
+      </section>
+
+      {/* Section 3: Cross-Platform PWA, Offline Sync & Push Alerts */}
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <div className="flex items-start gap-3">
+          <Smartphone className="w-5 h-5 text-blue-600 dark:text-blue-400 mt-0.5 shrink-0" />
+          <div>
+            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+              {t.settings.pwaSection}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {lang === 'vi'
+                ? 'Hỗ trợ lưu trữ ngoại tuyến IndexedDB + đồng bộ thời gian thực trên Web, Mobile Web, Tablet và ứng dụng cài đặt PWA.'
+                : 'IndexedDB offline cache and real-time multi-device cloud sync across Web, Mobile Web, Tablet, and installable PWA.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <PWAInstallButton lang={lang} />
+          <button
+            onClick={handleEnablePush}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            <Bell className="w-3.5 h-3.5" />
+            <span>
+              {pushStatus === 'granted' ? t.common.pushEnabled : t.common.enablePush}
+            </span>
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+};

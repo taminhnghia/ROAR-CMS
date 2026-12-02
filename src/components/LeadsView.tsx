@@ -1,0 +1,1139 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  ExternalLink,
+  FileSpreadsheet,
+  Kanban,
+  List,
+  MessageSquarePlus,
+  Play,
+  Plus,
+  Search,
+  ShoppingBag,
+  Sparkles,
+  Trash2,
+  Upload,
+  UserCheck,
+  X,
+} from 'lucide-react';
+import { formatCurrency, getT } from '../i18n';
+import type {
+  Campaign,
+  Language,
+  Lead,
+  LeadSegment,
+  MediaAsset,
+  OutreachStatus,
+  UserRole,
+} from '../types';
+import {
+  bulkImportLeads,
+  createLead,
+  deleteLead,
+  updateLead,
+} from '../services/crmService';
+import { getSocialLookupUrls, parseBulkPhoneText } from '../utils/phoneUtils';
+import { parseExcelPhoneFile } from '../utils/exportUtils';
+import {
+  loadSalesTeam,
+  triggerDripAutomationForLead,
+} from '../utils/automationEngine';
+import { OutreachQueueModal } from './OutreachQueueModal';
+import { AILeadIntakeModal } from './AILeadIntakeModal';
+
+interface LeadsViewProps {
+  uid: string;
+  lang: Language;
+  effectiveRole: UserRole;
+  leads: Lead[];
+  campaigns: Campaign[];
+  mediaAssets: MediaAsset[];
+  onQuickScriptForLead: (lead: Lead) => void;
+  onCreateOrderForLead: (lead: Lead) => void;
+  onLoadSample: () => Promise<void>;
+}
+
+const SEGMENTS: LeadSegment[] = ['vip', 'hot', 'new', 'followup', 'upsell', 'partner'];
+const STATUSES: OutreachStatus[] = ['new', 'friend_sent', 'connected', 'pitched', 'replied', 'closed'];
+
+export const LeadsView: React.FC<LeadsViewProps> = ({
+  uid,
+  lang,
+  effectiveRole,
+  leads,
+  campaigns,
+  mediaAssets,
+  onQuickScriptForLead,
+  onCreateOrderForLead,
+  onLoadSample,
+}) => {
+  const t = getT(lang);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const salesTeam = useMemo(() => loadSalesTeam(), []);
+
+  const [viewMode, setViewMode] = useState<'table' | 'pipeline'>('table');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [segmentFilter, setSegmentFilter] = useState<'all' | LeadSegment>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | OutreachStatus>('all');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [showOutreachQueue, setShowOutreachQueue] = useState(false);
+  const [showAiIntake, setShowAiIntake] = useState(false);
+
+  const [showBulkModal, setShowBulkModal] = useState(false);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState('');
+
+  // Bulk import state
+  const [bulkText, setBulkText] = useState('');
+  const [bulkSegment, setBulkSegment] = useState<LeadSegment>('hot');
+  const [bulkTags, setBulkTags] = useState('zalo-scan, q4');
+
+  // Single add state
+  const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newSegment, setNewSegment] = useState<LeadSegment>('new');
+  const [newTags, setNewTags] = useState('');
+  const [newValue, setNewValue] = useState('5000000');
+  const [newNotes, setNewNotes] = useState('');
+  const [newAssignedTo, setNewAssignedTo] = useState('');
+
+  const parsedPreview = useMemo(() => parseBulkPhoneText(bulkText), [bulkText]);
+
+  const filteredLeads = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return leads.filter((lead) => {
+      if (segmentFilter !== 'all' && lead.segment !== segmentFilter) return false;
+      if (statusFilter !== 'all' && lead.outreachStatus !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        lead.fullName.toLowerCase().includes(q) ||
+        lead.phone.toLowerCase().includes(q) ||
+        lead.normalizedPhone.includes(q) ||
+        lead.carrier.toLowerCase().includes(q) ||
+        lead.tags.some((tag) => tag.toLowerCase().includes(q))
+      );
+    });
+  }, [leads, searchQuery, segmentFilter, statusFilter]);
+
+  const queueLeads = useMemo(() => {
+    if (selectedIds.length > 0) {
+      return filteredLeads.filter((l) => selectedIds.includes(l.id));
+    }
+    return filteredLeads;
+  }, [filteredLeads, selectedIds]);
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.length === filteredLeads.length && filteredLeads.length > 0) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filteredLeads.map((l) => l.id));
+    }
+  };
+
+  const handleBatchUpdateSegment = async (seg: LeadSegment) => {
+    if (selectedIds.length === 0) return;
+    setBusy(true);
+    try {
+      await Promise.all(selectedIds.map((id) => updateLead(id, { segment: seg })));
+      setFeedback(
+        lang === 'vi'
+          ? `Đã chuyển ${selectedIds.length} khách sang nhóm ${t.leads.segments[seg]}.`
+          : `Moved ${selectedIds.length} leads to ${t.leads.segments[seg]}.`
+      );
+      setSelectedIds([]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStatusChangeWithDrip = async (lead: Lead, nextStatus: OutreachStatus) => {
+    await updateLead(lead.id, { outreachStatus: nextStatus });
+    try {
+      const spawned = await triggerDripAutomationForLead(uid, lead, nextStatus, lang);
+      if (spawned > 0) {
+        setFeedback(
+          lang === 'vi'
+            ? `Drip tự động đã tạo ${spawned} lịch nhắc chăm sóc cho ${lead.fullName}.`
+            : `Drip automation created ${spawned} follow-up reminder(s) for ${lead.fullName}.`
+        );
+      }
+    } catch {
+      // ignore non-fatal drip error
+    }
+  };
+
+  const handleBatchUpdateStatus = async (st: OutreachStatus) => {
+    if (selectedIds.length === 0) return;
+    setBusy(true);
+    try {
+      const targets = leads.filter((l) => selectedIds.includes(l.id));
+      let totalDrip = 0;
+      await Promise.all(
+        targets.map(async (lead) => {
+          await updateLead(lead.id, { outreachStatus: st });
+          const spawned = await triggerDripAutomationForLead(uid, lead, st, lang).catch(() => 0);
+          totalDrip += spawned;
+        })
+      );
+      setFeedback(
+        lang === 'vi'
+          ? `Đã cập nhật ${targets.length} khách sang "${t.leads.statuses[st]}"${totalDrip > 0 ? ` · Tự sinh ${totalDrip} lịch Drip` : ''}.`
+          : `Updated ${targets.length} leads to "${t.leads.statuses[st]}"${totalDrip > 0 ? ` · Auto-scheduled ${totalDrip} drip tasks` : ''}.`
+      );
+      setSelectedIds([]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBatchAssign = async (repName: string) => {
+    if (selectedIds.length === 0 || !repName) return;
+    setBusy(true);
+    try {
+      await Promise.all(selectedIds.map((id) => updateLead(id, { assignedTo: repName })));
+      setFeedback(
+        lang === 'vi'
+          ? `Đã phân công ${selectedIds.length} khách hàng cho ${repName}.`
+          : `Assigned ${selectedIds.length} leads to ${repName}.`
+      );
+      setSelectedIds([]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRoundRobinAssign = async () => {
+    if (salesTeam.length === 0) return;
+    const pool =
+      selectedIds.length > 0
+        ? leads.filter((l) => selectedIds.includes(l.id))
+        : leads.filter((l) => !l.assignedTo);
+    const targets = pool.length > 0 ? pool : filteredLeads;
+    if (targets.length === 0) return;
+
+    setBusy(true);
+    try {
+      await Promise.all(
+        targets.map((lead, idx) =>
+          updateLead(lead.id, { assignedTo: salesTeam[idx % salesTeam.length] })
+        )
+      );
+      setFeedback(
+        lang === 'vi'
+          ? `Đã chia đều ${targets.length} khách hàng theo vòng tròn cho ${salesTeam.length} nhân viên (${salesTeam.join(', ')}).`
+          : `Round-robin assigned ${targets.length} leads across ${salesTeam.length} reps (${salesTeam.join(', ')}).`
+      );
+      setSelectedIds([]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBulkSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (parsedPreview.length === 0) return;
+    setBusy(true);
+    setFeedback('');
+    try {
+      const tags = bulkTags
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const count = await bulkImportLeads(
+        uid,
+        parsedPreview,
+        bulkSegment,
+        tags,
+        ['zalo', 'facebook', 'instagram']
+      );
+      setBulkText('');
+      setShowBulkModal(false);
+      setFeedback(
+        lang === 'vi'
+          ? `Đã nhập và chuẩn hóa ${count} số điện thoại.`
+          : `Imported and normalized ${count} phone numbers.`
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    setFeedback('');
+    try {
+      const rows = await parseExcelPhoneFile(file);
+      const asText = rows.map((r) => `${r.fullName} - ${r.phone}`).join('\n');
+      setBulkText(asText);
+      setShowBulkModal(true);
+    } catch {
+      setFeedback(
+        lang === 'vi'
+          ? 'Không đọc được file Excel/CSV. Vui lòng kiểm tra cột số điện thoại.'
+          : 'Unable to parse Excel/CSV file. Please ensure a phone number column exists.'
+      );
+    } finally {
+      setBusy(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleAddSingleLead = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPhone.trim()) return;
+    setBusy(true);
+    try {
+      await createLead(uid, {
+        fullName: newName || newPhone,
+        phone: newPhone,
+        segment: newSegment,
+        tags: newTags
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        channels: ['zalo', 'facebook', 'instagram'],
+        estimatedValue: Number(newValue) || 0,
+        notes: newNotes,
+        assignedTo: newAssignedTo.trim() || undefined,
+      });
+      setNewName('');
+      setNewPhone('');
+      setNewTags('');
+      setNewNotes('');
+      setNewAssignedTo('');
+      setShowAddModal(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyPhone = async (lead: Lead) => {
+    try {
+      await navigator.clipboard.writeText(lead.normalizedPhone);
+      setCopiedId(lead.id);
+      setTimeout(() => setCopiedId(null), 1500);
+    } catch {
+      // ignore
+    }
+  };
+
+  const advanceStage = async (lead: Lead) => {
+    const idx = STATUSES.indexOf(lead.outreachStatus);
+    if (idx >= 0 && idx + 1 < STATUSES.length) {
+      await handleStatusChangeWithDrip(lead, STATUSES[idx + 1]);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            {t.leads.title}
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-3xl">
+            {t.leads.subtitle}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            onClick={() => setShowAiIntake(true)}
+            className="inline-flex items-center gap-2 rounded-lg bg-slate-900 dark:bg-white px-3.5 py-2 text-xs font-medium text-white dark:text-slate-900 hover:opacity-90 transition-opacity whitespace-nowrap cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>{lang === 'vi' ? 'AI Quét Ảnh / Voice' : 'AI Image / Voice Intake'}</span>
+          </button>
+          {filteredLeads.length > 0 && (
+            <button
+              onClick={() => setShowOutreachQueue(true)}
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-700 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span>
+                {lang === 'vi'
+                  ? `Chạy chuỗi chăm sóc (${queueLeads.length})`
+                  : `Run Outreach Queue (${queueLeads.length})`}
+              </span>
+            </button>
+          )}
+          {effectiveRole === 'manager' && filteredLeads.length > 0 && (
+            <button
+              disabled={busy}
+              onClick={handleRoundRobinAssign}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap disabled:opacity-50 cursor-pointer"
+            >
+              <UserCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              <span>{lang === 'vi' ? 'Chia đều SĐT cho team' : 'Round-Robin Assign'}</span>
+            </button>
+          )}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            onChange={handleExcelUpload}
+            className="hidden"
+          />
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>{t.leads.importExcel}</span>
+          </button>
+          <button
+            onClick={() => setShowBulkModal(true)}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Upload className="w-4 h-4" />
+            <span>{t.leads.bulkImport}</span>
+          </button>
+          <button
+            onClick={() => setShowAddModal(true)}
+            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t.leads.addLead}</span>
+          </button>
+        </div>
+      </div>
+
+      {feedback && (
+        <div className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-200 flex items-center justify-between">
+          <span>{feedback}</span>
+          <button onClick={() => setFeedback('')} className="p-0.5 hover:opacity-75">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Search, View Switch & Segmented Filters */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center gap-2 flex-1 max-w-lg">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t.common.search}
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+          </div>
+
+          <div className="inline-flex items-center p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shrink-0">
+            <button
+              onClick={() => setViewMode('table')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                viewMode === 'table'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Bảng' : 'Table'}</span>
+            </button>
+            <button
+              onClick={() => setViewMode('pipeline')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                viewMode === 'pipeline'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <Kanban className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Phễu bán hàng' : 'Pipeline'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <button
+              onClick={() => setSegmentFilter('all')}
+              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                segmentFilter === 'all'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              {t.common.all} ({leads.length})
+            </button>
+            {SEGMENTS.map((seg) => (
+              <button
+                key={seg}
+                onClick={() => setSegmentFilter(seg)}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  segmentFilter === seg
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {t.leads.segments[seg]}
+              </button>
+            ))}
+          </div>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | OutreachStatus)}
+            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-600"
+          >
+            <option value="all">{t.common.all}</option>
+            {STATUSES.map((st) => (
+              <option key={st} value={st}>
+                {t.leads.statuses[st]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Batch Actions Toolbar */}
+      {selectedIds.length > 0 && (
+        <div className="rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/70 dark:bg-blue-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="font-medium text-blue-900 dark:text-blue-200">
+            {lang === 'vi'
+              ? `Đang chọn ${selectedIds.length} khách hàng`
+              : `${selectedIds.length} leads selected`}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              defaultValue=""
+              onChange={(e) => {
+                if (e.target.value) handleBatchUpdateSegment(e.target.value as LeadSegment);
+                e.target.value = '';
+              }}
+              className="rounded-md border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs text-slate-800 dark:text-slate-200"
+            >
+              <option value="">{lang === 'vi' ? 'Chuyển nhóm hàng loạt...' : 'Bulk move segment...'}</option>
+              {SEGMENTS.map((seg) => (
+                <option key={seg} value={seg}>
+                  {t.leads.segments[seg]}
+                </option>
+              ))}
+            </select>
+
+            <select
+              defaultValue=""
+              onChange={(e) => {
+                if (e.target.value) handleBatchUpdateStatus(e.target.value as OutreachStatus);
+                e.target.value = '';
+              }}
+              className="rounded-md border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs text-slate-800 dark:text-slate-200"
+            >
+              <option value="">{lang === 'vi' ? 'Đổi trạng thái hàng loạt...' : 'Bulk set stage...'}</option>
+              {STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {t.leads.statuses[st]}
+                </option>
+              ))}
+            </select>
+
+            <select
+              defaultValue=""
+              onChange={(e) => {
+                if (e.target.value) handleBatchAssign(e.target.value);
+                e.target.value = '';
+              }}
+              className="rounded-md border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs text-slate-800 dark:text-slate-200"
+            >
+              <option value="">{lang === 'vi' ? 'Giao cho sales...' : 'Assign to rep...'}</option>
+              {salesTeam.map((rep) => (
+                <option key={rep} value={rep}>
+                  {rep}
+                </option>
+              ))}
+            </select>
+
+            <button
+              onClick={() => setShowOutreachQueue(true)}
+              className="rounded-md bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-700 cursor-pointer"
+            >
+              {lang === 'vi' ? 'Chăm sóc nhóm này' : 'Run Queue'}
+            </button>
+
+            <button
+              onClick={() => setSelectedIds([])}
+              className="text-slate-500 hover:text-slate-800 dark:hover:text-white px-2 py-1 cursor-pointer"
+            >
+              {t.common.cancel}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content: Table View vs Pipeline Kanban View */}
+      {viewMode === 'table' ? (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+          {filteredLeads.length === 0 ? (
+            <div className="p-12 text-center space-y-4">
+              <p className="text-sm text-slate-500 dark:text-slate-400">{t.common.noData}</p>
+              <div className="flex items-center justify-center gap-3">
+                <button
+                  onClick={() => setShowBulkModal(true)}
+                  className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 cursor-pointer"
+                >
+                  {t.leads.bulkImport}
+                </button>
+                {leads.length === 0 && (
+                  <button
+                    onClick={onLoadSample}
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    {t.common.loadSample}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/40">
+                    <th className="py-3 pl-4 pr-2 w-8">
+                      <input
+                        type="checkbox"
+                        checked={
+                          filteredLeads.length > 0 && selectedIds.length === filteredLeads.length
+                        }
+                        onChange={toggleSelectAll}
+                        aria-label="Select all leads"
+                        className="rounded border-slate-300 cursor-pointer"
+                      />
+                    </th>
+                    <th className="py-3 px-3">{lang === 'vi' ? 'Khách hàng & Nhóm' : 'Customer & Segment'}</th>
+                    <th className="py-3 px-3">{lang === 'vi' ? 'Số điện thoại · Nhà mạng' : 'Phone · Carrier'}</th>
+                    <th className="py-3 px-3">{lang === 'vi' ? 'Tìm nhanh MXH' : 'Social Lookup'}</th>
+                    <th className="py-3 px-3">{lang === 'vi' ? 'Tiến độ chăm sóc' : 'Outreach Stage'}</th>
+                    <th className="py-3 px-3 text-right">{lang === 'vi' ? 'Giá trị dự kiến' : 'Est. Value'}</th>
+                    <th className="py-3 px-4 text-right">{lang === 'vi' ? 'Thao tác' : 'Actions'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
+                  {filteredLeads.map((lead) => {
+                    const urls = getSocialLookupUrls(lead.normalizedPhone, lead.fullName);
+                    const checked = selectedIds.includes(lead.id);
+                    return (
+                      <tr
+                        key={lead.id}
+                        className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors ${
+                          checked ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''
+                        }`}
+                      >
+                        <td className="py-3 pl-4 pr-2 align-top">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleSelect(lead.id)}
+                            aria-label={`Select ${lead.fullName}`}
+                            className="mt-1 rounded border-slate-300 cursor-pointer"
+                          />
+                        </td>
+                        <td className="py-3 px-3 align-top">
+                          <div className="font-medium text-slate-900 dark:text-white">
+                            {lead.fullName}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-1.5">
+                            <select
+                              value={lead.segment}
+                              onChange={(e) =>
+                                updateLead(lead.id, { segment: e.target.value as LeadSegment })
+                              }
+                              aria-label="Segment"
+                              className="bg-transparent text-xs font-medium text-blue-700 dark:text-blue-400 focus:outline-none cursor-pointer"
+                            >
+                              {SEGMENTS.map((seg) => (
+                                <option
+                                  key={seg}
+                                  value={seg}
+                                  className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                                >
+                                  {t.leads.segments[seg]}
+                                </option>
+                              ))}
+                            </select>
+                            {lead.tags.length > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="truncate max-w-[160px]">{lead.tags.join(' / ')}</span>
+                              </>
+                            )}
+                            <span aria-hidden="true">·</span>
+                            <select
+                              value={lead.assignedTo || ''}
+                              onChange={(e) =>
+                                updateLead(lead.id, { assignedTo: e.target.value })
+                              }
+                              aria-label="Assigned Sales Rep"
+                              className="bg-transparent text-xs text-slate-600 dark:text-slate-300 focus:outline-none cursor-pointer"
+                            >
+                              <option value="" className="bg-white dark:bg-slate-900">
+                                {lang === 'vi' ? 'Chưa chia sales' : 'Unassigned'}
+                              </option>
+                              {salesTeam.map((rep) => (
+                                <option
+                                  key={rep}
+                                  value={rep}
+                                  className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                                >
+                                  {rep}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-3 align-top">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono-num text-xs font-medium text-slate-900 dark:text-slate-100">
+                              {lead.phone}
+                            </span>
+                            <button
+                              onClick={() => copyPhone(lead)}
+                              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                              title={t.common.copy}
+                            >
+                              {copiedId === lead.id ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            {lead.carrier}
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-3 align-top">
+                          <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
+                            <a
+                              href={urls.zalo}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={() => {
+                                if (lead.outreachStatus === 'new') {
+                                  handleStatusChangeWithDrip(lead, 'friend_sent');
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
+                            >
+                              <span>Zalo</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                            <span className="text-slate-300 dark:text-slate-700">/</span>
+                            <a
+                              href={urls.facebook}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:underline whitespace-nowrap"
+                            >
+                              <span>FB</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                            <span className="text-slate-300 dark:text-slate-700">/</span>
+                            <a
+                              href={urls.instagram}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:underline whitespace-nowrap"
+                            >
+                              <span>IG</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                            <span className="text-slate-300 dark:text-slate-700">/</span>
+                            <a
+                              href={urls.whatsapp}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap"
+                            >
+                              <span>WA</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-3 align-top">
+                          <select
+                            value={lead.outreachStatus}
+                            onChange={(e) =>
+                              handleStatusChangeWithDrip(lead, e.target.value as OutreachStatus)
+                            }
+                            className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          >
+                            {STATUSES.map((st) => (
+                              <option key={st} value={st}>
+                                {t.leads.statuses[st]}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+
+                        <td className="py-3 px-3 align-top text-right font-mono-num text-xs font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                          {formatCurrency(lead.estimatedValue, 'VND')}
+                        </td>
+
+                        <td className="py-3 px-4 align-top text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              onClick={() => onQuickScriptForLead(lead)}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                              title={t.leads.quickScript}
+                            >
+                              <MessageSquarePlus className="w-3.5 h-3.5" />
+                              <span className="hidden xl:inline">{t.leads.quickScript}</span>
+                            </button>
+                            <button
+                              onClick={() => onCreateOrderForLead(lead)}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                              title={t.leads.createOrder}
+                            >
+                              <ShoppingBag className="w-3.5 h-3.5" />
+                              <span className="hidden xl:inline">{t.leads.createOrder}</span>
+                            </button>
+                            {effectiveRole === 'manager' && (
+                              <button
+                                onClick={() => deleteLead(lead.id)}
+                                className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
+                                aria-label={t.common.delete}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : (
+        /* Kanban Pipeline Board */
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 gap-4 items-start">
+          {STATUSES.map((stage) => {
+            const stageLeads = filteredLeads.filter((l) => l.outreachStatus === stage);
+            const stageValue = stageLeads.reduce((s, l) => s + l.estimatedValue, 0);
+            return (
+              <div
+                key={stage}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
+              >
+                <div className="px-3.5 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40">
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-900 dark:text-white">
+                    <span>{t.leads.statuses[stage]}</span>
+                    <span className="font-mono-num text-slate-500">{stageLeads.length}</span>
+                  </div>
+                  <div className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400 mt-0.5">
+                    {formatCurrency(stageValue, 'VND')}
+                  </div>
+                </div>
+
+                <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  {stageLeads.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-slate-400">—</div>
+                  ) : (
+                    stageLeads.map((lead) => {
+                      const urls = getSocialLookupUrls(lead.normalizedPhone, lead.fullName);
+                      return (
+                        <div key={lead.id} className="p-3 space-y-2">
+                          <div>
+                            <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                              {lead.fullName}
+                            </div>
+                            <div className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400">
+                              {lead.phone} · {t.leads.segments[lead.segment]}
+                              {lead.assignedTo ? ` · ${lead.assignedTo}` : ''}
+                            </div>
+                            <div className="text-[11px] font-mono-num font-medium text-slate-700 dark:text-slate-300 mt-0.5">
+                              {formatCurrency(lead.estimatedValue, 'VND')}
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <div className="flex items-center gap-2 text-[11px] font-medium">
+                              <a
+                                href={urls.zalo}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-blue-600 dark:text-blue-400 hover:underline"
+                              >
+                                Zalo
+                              </a>
+                              <a
+                                href={urls.facebook}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-slate-600 dark:text-slate-400 hover:underline"
+                              >
+                                FB
+                              </a>
+                            </div>
+                            {stage !== 'closed' ? (
+                              <button
+                                onClick={() => advanceStage(lead)}
+                                className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                                title={lang === 'vi' ? 'Chuyển bước tiếp theo' : 'Advance stage'}
+                              >
+                                <span>{lang === 'vi' ? 'Tiếp' : 'Next'}</span>
+                                <ArrowRight className="w-3 h-3" />
+                              </button>
+                            ) : (
+                              <button
+                                onClick={() => onCreateOrderForLead(lead)}
+                                className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                              >
+                                {t.leads.createOrder}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Omni-Channel Outreach Queue Modal */}
+      {showOutreachQueue && queueLeads.length > 0 && (
+        <OutreachQueueModal
+          uid={uid}
+          lang={lang}
+          leads={queueLeads}
+          campaigns={campaigns}
+          mediaAssets={mediaAssets}
+          onClose={() => setShowOutreachQueue(false)}
+        />
+      )}
+
+      {/* AI Multimodal Lead Intake Modal (Image / Chat / Voice-to-CRM) */}
+      {showAiIntake && (
+        <AILeadIntakeModal
+          uid={uid}
+          lang={lang}
+          onClose={() => setShowAiIntake(false)}
+          onImported={(count) =>
+            setFeedback(
+              lang === 'vi'
+                ? `AI đã bóc tách và lưu ${count} khách hàng mới kèm lịch nhắc chăm sóc.`
+                : `AI extracted and saved ${count} new lead(s) with follow-up reminders.`
+            )
+          }
+        />
+      )}
+
+      {/* Bulk Phone Import Modal */}
+      {showBulkModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={handleBulkSubmit}
+            className="w-full max-w-xl rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
+                {t.leads.bulkImport}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowBulkModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <textarea
+              rows={6}
+              value={bulkText}
+              onChange={(e) => setBulkText(e.target.value)}
+              placeholder={t.leads.pastePlaceholder}
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 text-sm font-mono-num text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  {lang === 'vi' ? 'Phân loại vào nhóm' : 'Assign Segment'}
+                </label>
+                <select
+                  value={bulkSegment}
+                  onChange={(e) => setBulkSegment(e.target.value as LeadSegment)}
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                >
+                  {SEGMENTS.map((seg) => (
+                    <option key={seg} value={seg}>
+                      {t.leads.segments[seg]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  {lang === 'vi' ? 'Gắn thẻ (cách nhau bằng dấu phẩy)' : 'Tags (comma separated)'}
+                </label>
+                <input
+                  type="text"
+                  value={bulkTags}
+                  onChange={(e) => setBulkTags(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="text-xs text-slate-600 dark:text-slate-400 flex items-center justify-between pt-1">
+              <span>
+                {lang === 'vi'
+                  ? `Phát hiện ${parsedPreview.length} SĐT hợp lệ (đã lọc trùng).`
+                  : `Detected ${parsedPreview.length} unique valid phone numbers.`}
+              </span>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowBulkModal(false)}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={busy || parsedPreview.length === 0}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+              >
+                {t.leads.importNow} ({parsedPreview.length})
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Single Add Lead Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={handleAddSingleLead}
+            className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
+                {t.leads.addLead}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <input
+                type="text"
+                required
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder={lang === 'vi' ? 'Họ tên khách hàng' : 'Customer full name'}
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              />
+              <input
+                type="tel"
+                required
+                value={newPhone}
+                onChange={(e) => setNewPhone(e.target.value)}
+                placeholder="0909 123 456"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num text-slate-900 dark:text-white"
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <select
+                  value={newSegment}
+                  onChange={(e) => setNewSegment(e.target.value as LeadSegment)}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                >
+                  {SEGMENTS.map((seg) => (
+                    <option key={seg} value={seg}>
+                      {t.leads.segments[seg]}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  value={newValue}
+                  onChange={(e) => setNewValue(e.target.value)}
+                  placeholder="VND"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num text-slate-900 dark:text-white"
+                />
+              </div>
+              <input
+                type="text"
+                value={newTags}
+                onChange={(e) => setNewTags(e.target.value)}
+                placeholder={lang === 'vi' ? 'Thẻ: zalo, vip, upsell' : 'Tags: zalo, vip, upsell'}
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              />
+              <select
+                value={newAssignedTo}
+                onChange={(e) => setNewAssignedTo(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              >
+                <option value="">
+                  {lang === 'vi' ? 'Nhân viên phụ trách (tùy chọn)' : 'Assigned Sales Rep (optional)'}
+                </option>
+                {salesTeam.map((rep) => (
+                  <option key={rep} value={rep}>
+                    {rep}
+                  </option>
+                ))}
+              </select>
+              <textarea
+                rows={3}
+                value={newNotes}
+                onChange={(e) => setNewNotes(e.target.value)}
+                placeholder={lang === 'vi' ? 'Ghi chú nhu cầu khách hàng...' : 'Customer notes...'}
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+              >
+                {t.common.save}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

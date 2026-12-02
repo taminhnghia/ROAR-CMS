@@ -1,0 +1,6 @@
+{
+  "name": "KovaCRM — Omni-Channel Sales & Customer Care",
+  "description": "Công cụ tìm kiếm khách hàng đa kênh Zalo, Facebook, Instagram, tự động kịch bản chào hàng & upsell, quản lý đơn hàng thanh toán VietQR/quốc tế, lịch nhắc giọng nói và đồng bộ đa thiết bị.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
