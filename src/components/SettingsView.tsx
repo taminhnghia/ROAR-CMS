@@ -21,6 +21,8 @@ import {
 } from '../utils/totpUtils';
 import { requestBrowserNotificationPermission } from '../utils/voiceAndPush';
 import { PWAInstallButton } from './PWAControls';
+import { WorkspaceBackupPanel } from './WorkspaceBackupPanel';
+import { TeamShiftsPermissionsPanel } from './TeamShiftsPermissionsPanel';
 
 interface SettingsViewProps {
   uid: string;
@@ -335,6 +337,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </button>
         </div>
       </section>
+
+      {/* Section 4: Team Shifts Check-in & Granular Staff Permissions */}
+      <TeamShiftsPermissionsPanel
+        lang={lang}
+        effectiveRole={profile.role}
+        staffName={profile.displayName || 'Sales'}
+        staffEmail={security.email || ''}
+      />
+
+      {/* Section 5: Full Workspace JSON Backup & Restore */}
+      <WorkspaceBackupPanel lang={lang} effectiveRole={profile.role} />
     </div>
   );
 };

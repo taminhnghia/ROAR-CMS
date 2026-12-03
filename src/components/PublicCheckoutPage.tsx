@@ -14,6 +14,7 @@ import type { PublicStoreConfig } from '../types';
 
 interface PublicCheckoutPageProps {
   source: string;
+  refCode?: string;
   onExitPublicView: () => void;
 }
 
@@ -30,6 +31,7 @@ interface SubmissionReceipt {
 
 export const PublicCheckoutPage: React.FC<PublicCheckoutPageProps> = ({
   source,
+  refCode = '',
   onExitPublicView,
 }) => {
   const [catalog, setCatalog] = useState<PublicStoreConfig | null>(null);
@@ -79,6 +81,7 @@ export const PublicCheckoutPage: React.FC<PublicCheckoutPageProps> = ({
           quantity,
           notes,
           source,
+          refCode,
           mode,
         }),
       });

@@ -222,4 +222,523 @@ export interface LoyaltyConfig {
   discountPercent: number;
 }
 
+export interface ProductItem {
+  id: string;
+  sku: string;
+  name: string;
+  category: string;
+  unit: string;
+  costPrice: number;
+  salePrice: number;
+  stock: number;
+  lowStockThreshold: number;
+  updatedAt: string;
+}
+
+export interface MonthlyTargetConfig {
+  month: string; // YYYY-MM
+  teamTargetVnd: number;
+  defaultCogsPercent: number;
+  repTargets: Record<string, number>;
+}
+
+export interface QuoteLineItem {
+  id: string;
+  name: string;
+  unit: string;
+  qty: number;
+  unitPrice: number;
+}
+
+export interface ParsedVoiceCommand {
+  intent: 'create_task' | 'search_lead' | 'navigate' | 'morning_briefing' | 'unknown';
+  summary: string;
+  targetTab?: 'dashboard' | 'leads' | 'inbox' | 'campaigns' | 'orders' | 'inventory' | 'tasks' | 'automation' | 'reports' | 'settings';
+  searchQuery?: string;
+  taskTitle?: string;
+  taskCustomerName?: string;
+  taskHoursFromNow?: number;
+  taskPriority?: TaskPriority;
+}
+
+export interface ScannedPaymentSlip {
+  amountVnd: number;
+  bankName: string;
+  senderName: string;
+  transferMemo: string;
+  detectedOrderCode: string;
+  matchedOrderId: string;
+  confidence: 'high' | 'medium' | 'low';
+  thankYouMessage: string;
+  warning?: string;
+}
+
+export type LoyaltyTier = 'bronze' | 'silver' | 'gold' | 'diamond';
+
+export interface CustomerPortalOrderSummary {
+  orderCode: string;
+  itemsSummary: string;
+  amount: number;
+  currency: 'VND' | 'USD';
+  paymentStatus: PaymentStatus;
+  orderStatus: OrderStatus;
+  createdAtIso: string;
+}
+
+export interface CustomerPortalProfile {
+  normalizedPhone: string;
+  displayPhone: string;
+  fullName: string;
+  tier: LoyaltyTier;
+  points: number;
+  totalSpentVnd: number;
+  nextTierTargetVnd: number;
+  orders: CustomerPortalOrderSummary[];
+  updatedAt: string;
+}
+
+export interface DeliveryAddressRecord {
+  key: string; // orderId or normalizedPhone
+  address: string;
+  district: string;
+  note: string;
+  updatedAt: string;
+}
+
+export type AuditActionType =
+  | 'order_created'
+  | 'order_paid'
+  | 'order_status'
+  | 'slip_verified'
+  | 'stock_updated'
+  | 'rfm_winback'
+  | 'route_dispatched'
+  | 'portal_shared';
+
+export interface AuditLogEntry {
+  id: string;
+  actor: string;
+  action: AuditActionType;
+  entityLabel: string;
+  detail: string;
+  createdAt: string;
+}
+
+export type RoleplayPersonaId =
+  | 'price_skeptic'
+  | 'b2b_wholesale'
+  | 'delay_staller'
+  | 'past_complaint';
+
+export interface RoleplayMessage {
+  role: 'customer' | 'sales';
+  text: string;
+  score?: number;
+  feedback?: string;
+  betterReply?: string;
+}
+
+export interface RoleplayTurnResult {
+  customerReply: string;
+  turnScore: number;
+  coachingFeedback: string;
+  betterReplyExample: string;
+  dealProgressPct: number;
+  dealClosed: boolean;
+}
+
+export type ExpenseCategory = 'ads' | 'shipping' | 'packaging' | 'rent' | 'salary' | 'other';
+
+export interface ExpenseItem {
+  id: string;
+  date: string;
+  category: ExpenseCategory;
+  description: string;
+  amountVnd: number;
+  createdAt: string;
+}
+
+export type ShippingCarrier = 'GHN' | 'GHTK' | 'ViettelPost' | 'J&T' | 'GrabExpress' | 'Ahamove';
+
+export interface ShipmentRecord {
+  orderId: string;
+  orderCode: string;
+  carrier: ShippingCarrier;
+  trackingCode: string;
+  codAmount: number;
+  note: string;
+  updatedAt: string;
+}
+
+export interface AffiliatePartner {
+  id: string;
+  name: string;
+  phone: string;
+  code: string;
+  commissionPct: number;
+  ordersCount: number;
+  referredRevenueVnd: number;
+  createdAt: string;
+}
+
+export interface CannedSnippet {
+  id: string;
+  title: string;
+  category: 'greeting' | 'order' | 'shipping' | 'review' | 'followup';
+  bodyVi: string;
+  bodyEn: string;
+  isCustom?: boolean;
+}
+
+export interface CallSummaryResult {
+  summaryBullets: string[];
+  sentiment: 'positive' | 'neutral' | 'hesitant';
+  suggestedStatus: OutreachStatus;
+  nextTaskTitle: string;
+  nextTaskHours: number;
+}
+
+export interface CallLogEntry {
+  id: string;
+  normalizedPhone: string;
+  customerName: string;
+  rawTranscript: string;
+  summaryBullets: string[];
+  sentiment: 'positive' | 'neutral' | 'hesitant';
+  nextTaskTitle: string;
+  createdAt: string;
+}
+
+export type TicketCategory = 'warranty' | 'return' | 'delivery_issue' | 'complaint';
+export type TicketPriority = 'urgent' | 'normal' | 'low';
+export type TicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+
+export interface SupportTicket {
+  id: string;
+  ticketCode: string;
+  orderCode: string;
+  customerName: string;
+  customerPhone: string;
+  category: TicketCategory;
+  priority: TicketPriority;
+  status: TicketStatus;
+  subject: string;
+  description: string;
+  resolutionNote: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProposalLineItem {
+  name: string;
+  unit: string;
+  qty: number;
+  unitPrice: number;
+}
+
+export interface ProposalQuote {
+  id: string;
+  quoteCode: string;
+  customerName: string;
+  customerPhone: string;
+  items: ProposalLineItem[];
+  discountPct: number;
+  subtotalVnd: number;
+  totalVnd: number;
+  terms: string;
+  validUntil: string;
+  status: 'pending' | 'signed' | 'converted';
+  signerName?: string;
+  signatureDataUrl?: string;
+  signedAt?: string;
+  createdAt: string;
+}
+
+export type MilestoneType = 'birthday' | 'anniversary' | 'store_opening';
+
+export interface CustomerMilestone {
+  id: string;
+  customerName: string;
+  phone: string;
+  milestoneType: MilestoneType;
+  monthDay: string; // MM-DD
+  year?: number;
+  giftNote: string;
+  createdAt: string;
+}
+
+export type BillingCycle = 'weekly' | 'biweekly' | 'monthly' | 'quarterly';
+export type ContractStatus = 'active' | 'paused' | 'ended';
+
+export interface RecurringContract {
+  id: string;
+  contractCode: string;
+  customerName: string;
+  customerPhone: string;
+  planName: string;
+  itemsSummary: string;
+  amountVnd: number;
+  cycle: BillingCycle;
+  nextBillingDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  status: ContractStatus;
+  ordersGeneratedCount: number;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BookingConfig {
+  title: string;
+  subtitle: string;
+  location: string;
+  slotDurationMinutes: number;
+  workStartHour: number;
+  workEndHour: number;
+  services: string[];
+}
+
+export type BookingStatus = 'confirmed' | 'completed' | 'cancelled';
+
+export interface BookingRecord {
+  id: string;
+  bookingCode: string;
+  customerName: string;
+  customerPhone: string;
+  service: string;
+  date: string; // YYYY-MM-DD
+  timeSlot: string; // HH:mm
+  notes: string;
+  status: BookingStatus;
+  createdAt: string;
+}
+
+export type CustomerTierKey = 'retail' | 'vip' | 'agent_2' | 'agent_1';
+
+export interface PriceListConfig {
+  tierDiscounts: Record<CustomerTierKey, number>;
+  volumeBreaks: Array<{ minQty: number; extraDiscountPct: number }>;
+  skuOverrides: Record<string, Partial<Record<CustomerTierKey, number>>>;
+  updatedAt: string;
+}
+
+export interface CsatSurveyRecord {
+  id: string;
+  orderCode: string;
+  customerName: string;
+  customerPhone: string;
+  rating: number; // 1..5
+  comment: string;
+  tags: string[];
+  autoTicketCode?: string;
+  createdAt: string;
+}
+
+export interface SupplierItem {
+  id: string;
+  name: string;
+  contactName: string;
+  phone: string;
+  category: string;
+  paymentTerms: string;
+  notes: string;
+  createdAt: string;
+}
+
+export interface PurchaseOrderLine {
+  productId?: string;
+  sku: string;
+  name: string;
+  qty: number;
+  unitCost: number;
+}
+
+export type PurchaseOrderStatus = 'ordered' | 'received' | 'cancelled';
+
+export interface PurchaseOrder {
+  id: string;
+  poCode: string;
+  supplierId: string;
+  supplierName: string;
+  items: PurchaseOrderLine[];
+  totalCostVnd: number;
+  status: PurchaseOrderStatus;
+  paymentStatus: 'unpaid' | 'paid';
+  expectedDate: string;
+  receivedAt?: string;
+  notes: string;
+  createdAt: string;
+}
+
+export interface StaffPermissionConfig {
+  canViewCostPrice: boolean;
+  canEditDiscounts: boolean;
+  canExportExcel: boolean;
+  canDeleteRecords: boolean;
+  canManageInventory: boolean;
+  maxDiscountPct: number;
+  updatedAt: string;
+}
+
+export interface ShiftAttendanceRecord {
+  id: string;
+  staffName: string;
+  staffEmail: string;
+  role: UserRole;
+  clockInAt: string;
+  clockOutAt?: string;
+  durationMinutes?: number;
+  note: string;
+}
+
+// 1. Unified Omnichannel Inbox & SLA
+export type InboxChannel = 'zalo' | 'facebook' | 'webchat' | 'sms';
+export type InboxStatus = 'open' | 'resolved';
+
+export interface InboxMessage {
+  id: string;
+  sender: 'customer' | 'agent';
+  senderName: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface InboxThread {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  channel: InboxChannel;
+  status: InboxStatus;
+  tags: string[];
+  assignedTo: string;
+  unreadCount: number;
+  firstCustomerAt: string;
+  firstAgentReplyAt?: string;
+  firstResponseSeconds?: number;
+  lastMessageAt: string;
+  messages: InboxMessage[];
+}
+
+// 2. Lead Scoring Engine & Round-Robin Auto-Routing
+export interface LeadScoringConfig {
+  pointsHasPhone: number;
+  pointsVipOrHot: number;
+  pointsHighValue: number;
+  highValueThresholdVnd: number;
+  pointsMultiChannel: number;
+  pointsBookedAppointment: number;
+  penaltyInactiveDays: number;
+  inactiveDaysThreshold: number;
+  gradeAMin: number;
+  gradeBMin: number;
+  roundRobinEnabled: boolean;
+  onlyClockedInReps: boolean;
+  maxActiveLeadsPerRep: number;
+  slaReclaimMinutes: number;
+  lastRoundRobinIndex: number;
+  updatedAt: string;
+}
+
+// 3. Multi-Level Approval Workflows
+export type ApprovalType = 'discount_override' | 'credit_limit' | 'refund' | 'large_po';
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
+
+export interface ApprovalRequest {
+  id: string;
+  requestCode: string;
+  type: ApprovalType;
+  title: string;
+  referenceCode: string;
+  customerOrSupplier: string;
+  amountVnd: number;
+  requestedDiscountPct?: number;
+  requestedBy: string;
+  reason: string;
+  status: ApprovalStatus;
+  reviewedBy?: string;
+  reviewNote?: string;
+  reviewedAt?: string;
+  createdAt: string;
+}
+
+// 4. Weighted Sales Forecast & Tiered Commission Engine
+export interface CommissionBracket {
+  id: string;
+  label: string;
+  minAttainmentPct: number;
+  ratePct: number;
+}
+
+export interface CommissionForecastConfig {
+  stageProbabilities: Record<OutreachStatus, number>;
+  brackets: CommissionBracket[];
+  recurringBonusPct: number;
+  quarterlyMultiplier: number;
+  updatedAt: string;
+}
+
+// 5. Barcode/QR Stocktake & Batch/Expiry (FEFO)
+export interface InventoryBatch {
+  id: string;
+  productId: string;
+  sku: string;
+  productName: string;
+  batchCode: string;
+  mfgDate: string; // YYYY-MM-DD
+  expiryDate: string; // YYYY-MM-DD
+  qty: number;
+  binLocation: string;
+  createdAt: string;
+}
+
+export interface StocktakeLine {
+  productId: string;
+  sku: string;
+  name: string;
+  systemQty: number;
+  countedQty: number;
+  variance: number;
+  costPrice: number;
+  varianceValueVnd: number;
+}
+
+export interface StocktakeSession {
+  id: string;
+  code: string;
+  conductedBy: string;
+  reconciled: boolean;
+  totalVarianceUnits: number;
+  totalVarianceValueVnd: number;
+  lines: StocktakeLine[];
+  note: string;
+  createdAt: string;
+}
+
+// 6. Sales Playbook & Trackable Document/Catalogue Hub
+export type SalesDocCategory = 'catalogue' | 'battlecard' | 'playbook' | 'contract_template';
+
+export interface SalesDocViewEvent {
+  id: string;
+  viewerName: string;
+  source: string;
+  openedAt: string;
+  dwellSeconds: number;
+}
+
+export interface SalesDocItem {
+  id: string;
+  docCode: string;
+  title: string;
+  category: SalesDocCategory;
+  summary: string;
+  content: string;
+  highlights: string[];
+  externalUrl?: string;
+  totalViews: number;
+  totalDwellSeconds: number;
+  lastViewedAt?: string;
+  viewLogs: SalesDocViewEvent[];
+  createdAt: string;
+  updatedAt: string;
+}
 

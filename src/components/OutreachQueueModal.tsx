@@ -56,6 +56,7 @@ export const OutreachQueueModal: React.FC<OutreachQueueModalProps> = ({
   );
   const [copiedBanner, setCopiedBanner] = useState('');
   const [scheduledBanner, setScheduledBanner] = useState('');
+  const [processedIds, setProcessedIds] = useState<string[]>([]);
 
   const currentLead = leads[index] ?? null;
   const attachedMedia = useMemo(
@@ -63,13 +64,29 @@ export const OutreachQueueModal: React.FC<OutreachQueueModalProps> = ({
     [mediaAssets, selectedMediaId]
   );
 
+  const personalVoucher = useMemo(() => {
+    if (!currentLead) return 'VIP-15';
+    const initials =
+      currentLead.fullName
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-zA-Z]/g, '')
+        .slice(0, 4)
+        .toUpperCase() || 'KH';
+    const tail = currentLead.normalizedPhone.slice(-3) || '888';
+    return `VIP-${initials}${tail}-15`;
+  }, [currentLead]);
+
   const personalizedMessage = useMemo(() => {
     let base = customMessage;
     if (currentLead) {
       base = customMessage
-        .replace(/\{name\}/gi, currentLead.fullName)
-        .replace(/\{phone\}/gi, currentLead.phone)
-        .replace(/\{segment\}/gi, t.leads.segments[currentLead.segment]);
+        .replace(/\{name\}|\{ten_khach\}/gi, currentLead.fullName)
+        .replace(/\{phone\}|\{sdt\}/gi, currentLead.phone)
+        .replace(/\{segment\}|\{nhom\}/gi, t.leads.segments[currentLead.segment])
+        .replace(/\{carrier\}|\{nha_mang\}/gi, currentLead.carrier)
+        .replace(/\{voucher\}/gi, personalVoucher)
+        .replace(/\{gia_tri\}|\{value\}/gi, formatCurrency(currentLead.estimatedValue, 'VND'));
     }
     if (attachedMedia) {
       const absUrl = `${window.location.origin}${attachedMedia.url}`;
@@ -77,7 +94,7 @@ export const OutreachQueueModal: React.FC<OutreachQueueModalProps> = ({
       return `${base}${captionLine}\n${absUrl}`;
     }
     return base;
-  }, [customMessage, currentLead, t, attachedMedia]);
+  }, [customMessage, currentLead, t, attachedMedia, personalVoucher]);
 
   if (!currentLead) {
     return null;
@@ -113,18 +130,22 @@ export const OutreachQueueModal: React.FC<OutreachQueueModalProps> = ({
   const handleCopyAndLaunch = async (
     channelName: string,
     url: string,
-    autoStatus: OutreachStatus
+    autoStatus: OutreachStatus,
+    advanceAfter = false
   ) => {
     try {
       await navigator.clipboard.writeText(personalizedMessage);
       setCopiedBanner(
         lang === 'vi'
-          ? `Đã sao chép tin nhắn${attachedMedia ? ' + link ảnh' : ''} & mở ${channelName} cho ${currentLead.fullName}`
-          : `Copied message${attachedMedia ? ' + image link' : ''} & opened ${channelName} for ${currentLead.fullName}`
+          ? `Đã sao chép tin cá nhân hóa${attachedMedia ? ' + link ảnh' : ''} & mở ${channelName} cho ${currentLead.fullName}`
+          : `Copied personalized message${attachedMedia ? ' + image link' : ''} & opened ${channelName} for ${currentLead.fullName}`
       );
       setTimeout(() => setCopiedBanner(''), 2500);
     } catch {
       // clipboard fallback
+    }
+    if (!processedIds.includes(currentLead.id)) {
+      setProcessedIds((prev) => [...prev, currentLead.id]);
     }
     if (currentLead.outreachStatus === 'new') {
       applyStageWithDrip(autoStatus).catch(() => {});
@@ -134,6 +155,14 @@ export const OutreachQueueModal: React.FC<OutreachQueueModalProps> = ({
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.click();
+    if (advanceAfter && index + 1 < leads.length) {
+      setIndex((i) => i + 1);
+    }
+  };
+
+  const insertVariable = (token: string) => {
+    setSelectedCampaignId('custom');
+    setCustomMessage((prev) => (prev.endsWith(' ') || prev.length === 0 ? `${prev}${token}` : `${prev} ${token}`));
   };
 
   const handleScheduleFollowUp = async () => {
@@ -228,8 +257,8 @@ export const OutreachQueueModal: React.FC<OutreachQueueModalProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
                 {lang === 'vi'
-                  ? 'Chọn kịch bản (tự điền {name}, {phone})'
-                  : 'Select Script (auto-fills {name}, {phone})'}
+                  ? `Chọn kịch bản & chèn biến tự động (Đã xử lý ${processedIds.length}/${leads.length})`
+                  : `Script & Auto-Merge Variables (Processed ${processedIds.length}/${leads.length})`}
               </label>
               {campaigns.length > 0 && (
                 <select
@@ -245,6 +274,27 @@ export const OutreachQueueModal: React.FC<OutreachQueueModalProps> = ({
                   <option value="custom">{lang === 'vi' ? 'Tự nhập nội dung' : 'Custom message'}</option>
                 </select>
               )}
+            </div>
+
+            {/* Clickable variable insertion toolbar */}
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="text-slate-400">{lang === 'vi' ? 'Chèn nhanh:' : 'Insert:'}</span>
+              {[
+                { token: '{ten_khach}', label: lang === 'vi' ? 'Tên khách' : 'Name' },
+                { token: '{sdt}', label: lang === 'vi' ? 'SĐT' : 'Phone' },
+                { token: '{nha_mang}', label: lang === 'vi' ? 'Nhà mạng' : 'Carrier' },
+                { token: '{voucher}', label: 'Voucher VIP' },
+                { token: '{gia_tri}', label: lang === 'vi' ? 'Giá trị' : 'Value' },
+              ].map((v) => (
+                <button
+                  key={v.token}
+                  type="button"
+                  onClick={() => insertVariable(v.token)}
+                  className="rounded border border-slate-200 dark:border-slate-700 px-2 py-0.5 font-mono-num text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  +{v.label}
+                </button>
+              ))}
             </div>
 
             <textarea
@@ -343,15 +393,32 @@ export const OutreachQueueModal: React.FC<OutreachQueueModalProps> = ({
             </div>
           )}
 
-          {/* 1-Click Copy + Open Social Channels */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          {/* Power Mode 1-Tap Copy + Zalo + Auto Advance */}
+          <div className="space-y-2">
             <button
-              onClick={() => handleCopyAndLaunch('Zalo', urls.zalo, 'friend_sent')}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2.5 text-xs font-medium text-white hover:bg-blue-700 transition-colors whitespace-nowrap cursor-pointer"
+              onClick={() => handleCopyAndLaunch('Zalo', urls.zalo, 'pitched', true)}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 transition-colors cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Copy & Mở Zalo' : 'Copy & Zalo'}</span>
+              <span>
+                {index + 1 < leads.length
+                  ? lang === 'vi'
+                    ? `Power Queue: Copy tin + Mở Zalo & Qua khách tiếp (${index + 2}/${leads.length})`
+                    : `Power Queue: Copy + Open Zalo & Next Lead (${index + 2}/${leads.length})`
+                  : lang === 'vi'
+                    ? 'Power Queue: Copy tin + Mở Zalo khách cuối'
+                    : 'Power Queue: Copy + Open Zalo (Last Lead)'}
+              </span>
             </button>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <button
+                onClick={() => handleCopyAndLaunch('Zalo', urls.zalo, 'friend_sent')}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-700 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{lang === 'vi' ? 'Copy & Mở Zalo' : 'Copy & Zalo'}</span>
+              </button>
             <button
               onClick={() => handleCopyAndLaunch('Facebook', urls.facebook, 'pitched')}
               className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
@@ -373,6 +440,7 @@ export const OutreachQueueModal: React.FC<OutreachQueueModalProps> = ({
               <span>WhatsApp</span>
               <ExternalLink className="w-3 h-3" />
             </button>
+            </div>
           </div>
 
           {/* 1-Click Stage Update & Auto-Next */}

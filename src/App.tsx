@@ -4,14 +4,17 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import {
   BarChart3,
   Bell,
+  Boxes,
   CalendarClock,
   CheckSquare,
   Globe,
+  Inbox,
   LayoutDashboard,
   LogOut,
   Menu,
   MessageSquareText,
   Moon,
+  Search,
   Settings,
   ShoppingBag,
   Sun,
@@ -27,8 +30,10 @@ import type {
   Lead,
   LeadSegment,
   MediaAsset,
+  MonthlyTargetConfig,
   NotificationItem,
   Order,
+  ProductItem,
   TaskReminder,
   ThemeMode,
   UserPrivateSecurity,
@@ -52,20 +57,31 @@ import { DashboardView } from './components/DashboardView';
 import { LeadsView } from './components/LeadsView';
 import { CampaignsView } from './components/CampaignsView';
 import { OrdersView } from './components/OrdersView';
+import { InventoryView } from './components/InventoryView';
 import { QuickTaskWidget, TasksView } from './components/TasksAndWidgetView';
 import { AutomationHubView } from './components/AutomationHubView';
 import { ReportsView } from './components/ReportsView';
 import { SettingsView } from './components/SettingsView';
 import { PublicCheckoutPage } from './components/PublicCheckoutPage';
+import { CustomerPortalPage } from './components/CustomerPortalPage';
+import { PublicQuoteSignPage } from './components/PublicQuoteSignPage';
+import { PublicBookingPage } from './components/PublicBookingPage';
+import { PublicCsatPage } from './components/PublicCsatPage';
+import { PublicDocViewerPage } from './components/PublicDocViewerPage';
+import { OmnichannelInboxView } from './components/OmnichannelInboxView';
+import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { speakReminder } from './utils/voiceAndPush';
+import { buildCustomerPortalProfiles } from './utils/operationsHelpers';
 
 type NavTab =
   | 'dashboard'
   | 'leads'
+  | 'inbox'
   | 'campaigns'
   | 'orders'
+  | 'inventory'
   | 'tasks'
   | 'automation'
   | 'reports'
@@ -95,6 +111,66 @@ function KovaCRMWorkspace() {
     const params = new URLSearchParams(window.location.search);
     return params.get('src') || 'direct';
   });
+  const [publicRefCode] = useState<string>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('ref') || '').trim().toUpperCase();
+  });
+
+  // Public Customer Loyalty Portal Mode (?portal=0909234891)
+  const [portalPhone, setPortalPhone] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const p = params.get('portal');
+    return p ? p.trim() : null;
+  });
+
+  // Public Online E-Sign Proposal Mode (?quote=QT-123456)
+  const [publicQuoteId, setPublicQuoteId] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get('quote');
+    return q ? q.trim() : null;
+  });
+
+  // Public Online Appointment Booking Mode (?book=1)
+  const [publicBookingMode, setPublicBookingMode] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return Boolean(params.get('book'));
+  });
+
+  // Public Post-Sale CSAT Survey Mode (?rate=KV-123456&name=...&phone=...)
+  const [publicCsat, setPublicCsat] = useState<{
+    orderCode: string;
+    customerName: string;
+    customerPhone: string;
+  } | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('rate');
+    if (!code) return null;
+    return {
+      orderCode: code.trim(),
+      customerName: (params.get('name') || '').trim(),
+      customerPhone: (params.get('phone') || '').trim(),
+    };
+  });
+
+  // Public Trackable Catalogue / Sales Document Mode (?doc=DOC-CAT2026&viewer=...&src=...)
+  const [publicDoc, setPublicDoc] = useState<{
+    docId: string;
+    viewerName?: string;
+    source?: string;
+  } | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('doc');
+    if (!id) return null;
+    return {
+      docId: id.trim(),
+      viewerName: (params.get('viewer') || '').trim() || undefined,
+      source: (params.get('src') || '').trim() || undefined,
+    };
+  });
+
+  // Global Ctrl+K Command Palette & Cross-Tab Triggers
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [slipScannerSignal, setSlipScannerSignal] = useState(0);
 
   // Synced Firestore collections
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -103,10 +179,18 @@ function KovaCRMWorkspace() {
   const [tasks, setTasks] = useState<TaskReminder[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
+  const [products, setProducts] = useState<ProductItem[]>([]);
+  const [targetConfig, setTargetConfig] = useState<MonthlyTargetConfig>({
+    month: new Date().toISOString().slice(0, 7),
+    teamTargetVnd: 100_000_000,
+    defaultCogsPercent: 45,
+    repTargets: {},
+  });
 
   // Cross-tab prefill helpers
   const [scriptPrefillLead, setScriptPrefillLead] = useState<Lead | null>(null);
   const [orderPrefillLead, setOrderPrefillLead] = useState<Lead | null>(null);
+  const [leadSearchFromVoice, setLeadSearchFromVoice] = useState<string>('');
   const [loadingSample, setLoadingSample] = useState(false);
   const announcedTaskIds = useRef<Set<string>>(new Set());
   const ordersRef = useRef<Order[]>([]);
@@ -122,6 +206,49 @@ function KovaCRMWorkspace() {
       if (!res.ok) return;
       const data = await res.json();
       setMediaAssets(Array.isArray(data.items) ? (data.items as MediaAsset[]) : []);
+    } catch {
+      // ignore offline
+    }
+  };
+
+  const refreshProducts = async () => {
+    try {
+      const res = await fetch('/api/inventory');
+      if (!res.ok) return;
+      const data = await res.json();
+      setProducts(Array.isArray(data.items) ? (data.items as ProductItem[]) : []);
+    } catch {
+      // ignore offline
+    }
+  };
+
+  const refreshTargets = async () => {
+    try {
+      const res = await fetch('/api/targets');
+      if (!res.ok) return;
+      const data = await res.json();
+      const loaded = data.config ?? data.targets;
+      if (loaded) {
+        setTargetConfig(loaded as MonthlyTargetConfig);
+      }
+    } catch {
+      // ignore offline
+    }
+  };
+
+  const saveTargets = async (next: MonthlyTargetConfig) => {
+    setTargetConfig(next);
+    try {
+      const res = await fetch('/api/targets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(next),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const saved = data.config ?? data.targets;
+        if (saved) setTargetConfig(saved as MonthlyTargetConfig);
+      }
     } catch {
       // ignore offline
     }
@@ -345,16 +472,43 @@ function KovaCRMWorkspace() {
     return () => window.clearInterval(interval);
   }, [tasks, profile?.voiceReminderEnabled, twoFactorVerified, lang]);
 
-  // Load Media Library & poll incoming Website/VietQR Webhooks every 12 seconds
+  // Load Media Library, Inventory, Targets & poll incoming Website/VietQR Webhooks every 12 seconds
   useEffect(() => {
     if (!authReady || !user || !twoFactorVerified) return;
     refreshMedia();
+    refreshProducts();
+    refreshTargets();
     syncPendingWebhooks();
     const timer = window.setInterval(() => {
       syncPendingWebhooks();
     }, 12_000);
     return () => window.clearInterval(timer);
   }, [authReady, user, twoFactorVerified]);
+
+  // Silently sync sanitized Customer Loyalty Portal snapshots whenever leads/orders change
+  useEffect(() => {
+    if (!authReady || !user || !twoFactorVerified) return;
+    if (leads.length === 0 && orders.length === 0) return;
+    const profiles = buildCustomerPortalProfiles(leads, orders);
+    if (profiles.length === 0) return;
+    fetch('/api/portal/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profiles }),
+    }).catch(() => {});
+  }, [authReady, user, twoFactorVerified, leads, orders]);
+
+  // Global Ctrl+K / Cmd+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const effectiveRole: UserRole =
     profile?.role === 'manager' && !staffPreviewMode ? 'manager' : 'staff';
@@ -365,8 +519,10 @@ function KovaCRMWorkspace() {
     const items: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
       { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
       { id: 'leads', label: t.nav.leads, icon: Users },
+      { id: 'inbox', label: lang === 'vi' ? 'Hộp thư Đa kênh' : 'Omnichannel Inbox', icon: Inbox },
       { id: 'campaigns', label: t.nav.campaigns, icon: MessageSquareText },
       { id: 'orders', label: t.nav.orders, icon: ShoppingBag },
+      { id: 'inventory', label: lang === 'vi' ? 'Kho & Sản phẩm' : 'Inventory', icon: Boxes },
       { id: 'tasks', label: t.nav.tasks, icon: CalendarClock },
       { id: 'automation', label: t.nav.automation, icon: Zap },
     ];
@@ -375,7 +531,7 @@ function KovaCRMWorkspace() {
     }
     items.push({ id: 'settings', label: t.nav.settings, icon: Settings });
     return items;
-  }, [effectiveRole, t]);
+  }, [effectiveRole, t, lang]);
 
   const handleToggleLang = () => {
     const next: Language = lang === 'vi' ? 'en' : 'vi';
@@ -415,11 +571,32 @@ function KovaCRMWorkspace() {
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
+  // Render Public Customer Loyalty Portal (?portal=PHONE) without requiring CRM login
+  if (portalPhone) {
+    return (
+      <CustomerPortalPage
+        initialPhone={portalPhone}
+        onExitPortal={
+          user
+            ? () => {
+                setPortalPhone(null);
+                if (window.location.search.includes('portal=')) {
+                  window.history.replaceState({}, '', window.location.pathname);
+                }
+                if (twoFactorVerified) syncPendingWebhooks();
+              }
+            : undefined
+        }
+      />
+    );
+  }
+
   // Render Public Mini-Order & Lead Intake page without requiring CRM login
   if (publicMode) {
     return (
       <PublicCheckoutPage
         source={publicSource}
+        refCode={publicRefCode}
         onExitPublicView={() => {
           setPublicMode(false);
           if (window.location.search.includes('public=order')) {
@@ -429,6 +606,73 @@ function KovaCRMWorkspace() {
             syncPendingWebhooks();
           }
         }}
+      />
+    );
+  }
+
+  if (publicQuoteId) {
+    return (
+      <PublicQuoteSignPage
+        quoteId={publicQuoteId}
+        onExitQuoteView={() => {
+          setPublicQuoteId(null);
+          if (window.location.search.includes('quote=')) {
+            window.history.replaceState({}, '', window.location.pathname);
+          }
+        }}
+      />
+    );
+  }
+
+  if (publicBookingMode) {
+    return (
+      <PublicBookingPage
+        onExit={() => {
+          setPublicBookingMode(false);
+          if (window.location.search.includes('book=')) {
+            window.history.replaceState({}, '', window.location.pathname);
+          }
+          if (user && twoFactorVerified) {
+            syncPendingWebhooks();
+          }
+        }}
+      />
+    );
+  }
+
+  if (publicCsat) {
+    return (
+      <PublicCsatPage
+        orderCode={publicCsat.orderCode}
+        initialCustomerName={publicCsat.customerName}
+        initialCustomerPhone={publicCsat.customerPhone}
+        onExit={() => {
+          setPublicCsat(null);
+          if (window.location.search.includes('rate=')) {
+            window.history.replaceState({}, '', window.location.pathname);
+          }
+        }}
+      />
+    );
+  }
+
+  if (publicDoc) {
+    return (
+      <PublicDocViewerPage
+        docId={publicDoc.docId}
+        viewerName={publicDoc.viewerName}
+        source={publicDoc.source}
+        onExit={
+          user
+            ? () => {
+                setPublicDoc(null);
+                if (window.location.search.includes('doc=')) {
+                  window.history.replaceState({}, '', window.location.pathname);
+                }
+                if (twoFactorVerified) syncPendingWebhooks();
+              }
+            : undefined
+        }
       />
     );
   }
@@ -617,6 +861,19 @@ function KovaCRMWorkspace() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+              title="Ctrl+K"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">{lang === 'vi' ? 'Tìm nhanh' : 'Search'}</span>
+              <kbd className="hidden md:inline font-mono-num text-[10px] text-slate-400 border border-slate-200 dark:border-slate-700 rounded px-1">
+                Ctrl+K
+              </kbd>
+            </button>
+
             <div className="hidden md:block">
               <PWAInstallButton lang={lang} compact />
             </div>
@@ -715,13 +972,21 @@ function KovaCRMWorkspace() {
         <main className="flex-1 p-4 md:p-6 lg:p-8 pb-24 lg:pb-8 max-w-[1400px] w-full mx-auto">
           {activeTab === 'dashboard' && (
             <DashboardView
+              uid={user.uid}
               lang={lang}
               effectiveRole={effectiveRole}
               leads={leads}
               campaigns={campaigns}
               orders={orders}
               tasks={tasks}
+              products={products}
+              targetConfig={targetConfig}
+              onSaveTargetConfig={saveTargets}
               onNavigate={(tab) => setActiveTab(tab as NavTab)}
+              onSearchLead={(q) => {
+                setLeadSearchFromVoice(q);
+                setActiveTab('leads');
+              }}
               onLoadSample={handleLoadSample}
               loadingSample={loadingSample}
             />
@@ -730,11 +995,16 @@ function KovaCRMWorkspace() {
           {activeTab === 'leads' && (
             <LeadsView
               uid={user.uid}
+              actorName={profile?.displayName || user.displayName || 'Sales'}
               lang={lang}
               effectiveRole={effectiveRole}
               leads={leads}
               campaigns={campaigns}
+              orders={orders}
+              tasks={tasks}
               mediaAssets={mediaAssets}
+              externalSearchQuery={leadSearchFromVoice}
+              onClearExternalSearch={() => setLeadSearchFromVoice('')}
               onQuickScriptForLead={(lead) => {
                 setScriptPrefillLead(lead);
                 setActiveTab('campaigns');
@@ -743,7 +1013,24 @@ function KovaCRMWorkspace() {
                 setOrderPrefillLead(lead);
                 setActiveTab('orders');
               }}
+              onOpenPortalPreview={(phone) => setPortalPhone(phone)}
               onLoadSample={handleLoadSample}
+            />
+          )}
+
+          {activeTab === 'inbox' && (
+            <OmnichannelInboxView
+              uid={user.uid}
+              actorName={profile?.displayName || user.displayName || 'Sales'}
+              lang={lang}
+              effectiveRole={effectiveRole}
+              leads={leads}
+              orders={orders}
+              products={products}
+              onCreateOrderForLead={(lead) => {
+                setOrderPrefillLead(lead);
+                setActiveTab('orders');
+              }}
             />
           )}
 
@@ -761,11 +1048,26 @@ function KovaCRMWorkspace() {
           {activeTab === 'orders' && (
             <OrdersView
               uid={user.uid}
+              actorName={profile?.displayName || user.displayName || 'Sales'}
               lang={lang}
               effectiveRole={effectiveRole}
               orders={orders}
+              products={products}
+              onRefreshProducts={refreshProducts}
               prefillLead={orderPrefillLead}
               onClearPrefill={() => setOrderPrefillLead(null)}
+              openSlipScannerSignal={slipScannerSignal}
+              onOpenQuotePreview={(quoteId) => setPublicQuoteId(quoteId)}
+              onOpenCsatPreview={(params) => setPublicCsat(params)}
+            />
+          )}
+
+          {activeTab === 'inventory' && (
+            <InventoryView
+              lang={lang}
+              effectiveRole={effectiveRole}
+              products={products}
+              onRefreshProducts={refreshProducts}
             />
           )}
 
@@ -774,6 +1076,7 @@ function KovaCRMWorkspace() {
           {activeTab === 'automation' && (
             <AutomationHubView
               uid={user.uid}
+              actorName={profile?.displayName || user.displayName || 'Sales'}
               lang={lang}
               effectiveRole={effectiveRole}
               leads={leads}
@@ -785,6 +1088,10 @@ function KovaCRMWorkspace() {
                 setPublicSource(src || 'preview');
                 setPublicMode(true);
               }}
+              onOpenBookingPreview={() => setPublicBookingMode(true)}
+              onOpenDocPreview={(docId, viewerName) =>
+                setPublicDoc({ docId, viewerName, source: 'preview' })
+              }
             />
           )}
 
@@ -799,6 +1106,9 @@ function KovaCRMWorkspace() {
               campaigns={campaigns}
               orders={orders}
               tasks={tasks}
+              products={products}
+              targetConfig={targetConfig}
+              onSaveTargetConfig={saveTargets}
             />
           )}
 
@@ -844,6 +1154,27 @@ function KovaCRMWorkspace() {
           );
         })}
       </nav>
+
+      {/* Global Ctrl+K Command Palette */}
+      <CommandPaletteModal
+        open={paletteOpen}
+        lang={lang}
+        effectiveRole={effectiveRole}
+        leads={leads}
+        orders={orders}
+        products={products}
+        tasks={tasks}
+        onClose={() => setPaletteOpen(false)}
+        onNavigate={(tab) => setActiveTab(tab as NavTab)}
+        onSelectLeadSearch={(q) => {
+          setLeadSearchFromVoice(q);
+          setActiveTab('leads');
+        }}
+        onTriggerSlipScanner={() => {
+          setActiveTab('orders');
+          setSlipScannerSignal((s) => s + 1);
+        }}
+      />
 
       {/* Floating Quick-Task Widget & Offline Indicator */}
       <QuickTaskWidget

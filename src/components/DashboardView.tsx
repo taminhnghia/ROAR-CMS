@@ -9,14 +9,18 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  AlertTriangle,
   ArrowRight,
   Check,
   CheckSquare,
   Database,
   Loader2,
+  Save,
   Send,
   Sparkles,
   Square,
+  Target,
+  TrendingUp,
   Volume2,
 } from 'lucide-react';
 import { formatCurrency, getT } from '../i18n';
@@ -26,34 +30,48 @@ import type {
   Language,
   Lead,
   LeadSegment,
+  MonthlyTargetConfig,
   Order,
+  ProductItem,
   TaskReminder,
   UserRole,
 } from '../types';
 import { toggleTaskCompleted } from '../services/crmService';
 import { speakReminder } from '../utils/voiceAndPush';
 import { getSocialLookupUrls } from '../utils/phoneUtils';
+import { VoiceAssistantBar } from './VoiceAssistantBar';
+import { DailySalesSprintBar } from './DailySalesSprintBar';
 
 interface DashboardViewProps {
+  uid: string;
   lang: Language;
   effectiveRole: UserRole;
   leads: Lead[];
   campaigns: Campaign[];
   orders: Order[];
   tasks: TaskReminder[];
+  products: ProductItem[];
+  targetConfig: MonthlyTargetConfig;
+  onSaveTargetConfig: (next: MonthlyTargetConfig) => Promise<void>;
   onNavigate: (tab: string) => void;
+  onSearchLead: (query: string) => void;
   onLoadSample: () => Promise<void>;
   loadingSample: boolean;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
+  uid,
   lang,
   effectiveRole,
   leads,
   campaigns,
   orders,
   tasks,
+  products,
+  targetConfig,
+  onSaveTargetConfig,
   onNavigate,
+  onSearchLead,
   onLoadSample,
   loadingSample,
 }) => {
@@ -63,6 +81,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [priorityLoading, setPriorityLoading] = useState(false);
   const [priorityError, setPriorityError] = useState('');
   const [copiedLeadId, setCopiedLeadId] = useState<string | null>(null);
+
+  const [editingTarget, setEditingTarget] = useState(false);
+  const [targetInput, setTargetInput] = useState<string>(String(targetConfig.teamTargetVnd));
+  const [savingTarget, setSavingTarget] = useState(false);
 
   const activeLeadsForAi = useMemo(
     () => leads.filter((l) => l.outreachStatus !== 'closed'),
@@ -147,6 +169,128 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }));
   }, [leads, t]);
 
+  const okrMetrics = useMemo(() => {
+    const paidVnd = orders
+      .filter((o) => o.currency === 'VND' && o.paymentStatus === 'paid')
+      .reduce((acc, o) => acc + o.amount, 0);
+    const targetVnd = Math.max(1, targetConfig.teamTargetVnd || 100_000_000);
+    const attainmentPct = (paidVnd / targetVnd) * 100;
+
+    const now = new Date();
+    const dayOfMonth = Math.max(1, now.getDate());
+    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const remainingDays = Math.max(1, daysInMonth - dayOfMonth);
+
+    const projectedRunRateVnd = Math.round((paidVnd / dayOfMonth) * daysInMonth);
+    const remainingVnd = Math.max(0, targetVnd - paidVnd);
+    const dailyNeededVnd = Math.round(remainingVnd / remainingDays);
+    const onTrack = projectedRunRateVnd >= targetVnd;
+
+    return {
+      paidVnd,
+      targetVnd,
+      attainmentPct,
+      dayOfMonth,
+      daysInMonth,
+      remainingDays,
+      projectedRunRateVnd,
+      dailyNeededVnd,
+      onTrack,
+    };
+  }, [orders, targetConfig.teamTargetVnd]);
+
+  const funnelMetrics = useMemo(() => {
+    const total = leads.length;
+    const contacted = leads.filter((l) => l.outreachStatus !== 'new').length;
+    const pitched = leads.filter((l) =>
+      l.outreachStatus === 'pitched' ||
+      l.outreachStatus === 'replied' ||
+      l.outreachStatus === 'closed'
+    ).length;
+    const closedLeads = leads.filter((l) => l.outreachStatus === 'closed').length;
+    const paidOrdersCount = orders.filter((o) => o.paymentStatus === 'paid').length;
+    const won = Math.max(closedLeads, paidOrdersCount);
+
+    const stages = [
+      {
+        key: 'total',
+        label: lang === 'vi' ? '1. Tổng SĐT tiếp cận' : '1. Total Leads Captured',
+        count: total,
+        pctOfTop: total > 0 ? 100 : 0,
+        stepConversion: 100,
+      },
+      {
+        key: 'contacted',
+        label: lang === 'vi' ? '2. Đã kết bạn / Phản hồi' : '2. Contacted / Connected',
+        count: contacted,
+        pctOfTop: total > 0 ? Math.min(100, (contacted / total) * 100) : 0,
+        stepConversion: total > 0 ? (contacted / total) * 100 : 0,
+      },
+      {
+        key: 'pitched',
+        label: lang === 'vi' ? '3. Đã chào hàng / Báo giá' : '3. Pitched / Quoted',
+        count: pitched,
+        pctOfTop: total > 0 ? Math.min(100, (pitched / total) * 100) : 0,
+        stepConversion: contacted > 0 ? (pitched / contacted) * 100 : 0,
+      },
+      {
+        key: 'won',
+        label: lang === 'vi' ? '4. Đã chốt đơn / Đã thu tiền' : '4. Closed / Paid Deals',
+        count: won,
+        pctOfTop: total > 0 ? Math.min(100, (won / total) * 100) : 0,
+        stepConversion: pitched > 0 ? Math.min(100, (won / pitched) * 100) : 0,
+      },
+    ];
+
+    let bottleneckText = '';
+    if (total > 0) {
+      const transitions = [
+        {
+          drop: Math.max(0, 100 - stages[1].stepConversion),
+          text:
+            lang === 'vi'
+              ? `Khâu rớt khách lớn nhất: Tiếp cận → Kết bạn/Phản hồi (chỉ ${stages[1].stepConversion.toFixed(0)}% chuyển tiếp). Hãy dùng Power Queue để đẩy nhanh kết bạn Zalo.`
+              : `Biggest drop-off: Leads → Contacted (${stages[1].stepConversion.toFixed(0)}%). Use Power Queue to speed up outreach.`,
+        },
+        {
+          drop: contacted > 0 ? Math.max(0, 100 - stages[2].stepConversion) : 0,
+          text:
+            lang === 'vi'
+              ? `Khâu rớt khách lớn nhất: Kết bạn → Chào hàng/Báo giá (${stages[2].stepConversion.toFixed(0)}% chuyển tiếp). Hãy gửi kịch bản AI & Báo giá PDF kèm VietQR.`
+              : `Biggest drop-off: Contacted → Pitched (${stages[2].stepConversion.toFixed(0)}%). Send AI scripts & VietQR Quotes.`,
+        },
+        {
+          drop: pitched > 0 ? Math.max(0, 100 - stages[3].stepConversion) : 0,
+          text:
+            lang === 'vi'
+              ? `Khâu rớt khách lớn nhất: Chào hàng → Chốt thanh toán (${stages[3].stepConversion.toFixed(0)}% chuyển tiếp). Hãy bật Drip Follow-up & AI Xử lý từ chối.`
+              : `Biggest drop-off: Pitched → Paid (${stages[3].stepConversion.toFixed(0)}%). Trigger Drip Follow-up & Objection Playbook.`,
+        },
+      ];
+      transitions.sort((a, b) => b.drop - a.drop);
+      if (transitions[0].drop > 0) {
+        bottleneckText = transitions[0].text;
+      }
+    }
+
+    return { stages, bottleneckText };
+  }, [leads, orders, lang]);
+
+  const handleSaveTeamTarget = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = Math.max(1_000_000, Number(targetInput) || 100_000_000);
+    setSavingTarget(true);
+    try {
+      await onSaveTargetConfig({
+        ...targetConfig,
+        teamTargetVnd: parsed,
+      });
+      setEditingTarget(false);
+    } finally {
+      setSavingTarget(false);
+    }
+  };
+
   const upcomingTasks = tasks.filter((item) => !item.completed).slice(0, 5);
   const isEmpty = leads.length === 0 && campaigns.length === 0 && orders.length === 0;
 
@@ -196,6 +340,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* AI Morning Briefing (30s Voice) & Natural Voice Command Bar */}
+      <VoiceAssistantBar
+        uid={uid}
+        lang={lang}
+        leads={leads}
+        orders={orders}
+        tasks={tasks}
+        products={products}
+        targetConfig={targetConfig}
+        onNavigate={onNavigate}
+        onSearchLead={onSearchLead}
+      />
+
+      {/* Daily Sales Sprint Timer (25m Pomodoro + Outreach Quota + Confetti) */}
+      <DailySalesSprintBar
+        lang={lang}
+        todayClosedCount={orders.filter((o) => o.paymentStatus === 'paid').length}
+      />
 
       {/* 4-Column KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -251,6 +414,205 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span>{lang === 'vi' ? 'Mở lịch nhắc' : 'Open calendar'}</span>
             <ArrowRight className="w-3 h-3" />
           </button>
+        </div>
+      </div>
+
+      {/* Executive Growth Strip: Monthly Sales Target OKR & Run-Rate + 4-Stage Conversion Funnel */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+        {/* Monthly OKR & Run-Rate Forecast */}
+        <div className="xl:col-span-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col justify-between space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <Target className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                <span>
+                  {lang === 'vi'
+                    ? 'Mục tiêu Doanh số Tháng (OKR) & Dự báo Run-Rate'
+                    : 'Monthly Sales Target (OKR) & Run-Rate Forecast'}
+                </span>
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {lang === 'vi'
+                  ? `Ngày ${okrMetrics.dayOfMonth}/${okrMetrics.daysInMonth} trong tháng · Tính theo đơn đã thanh toán (VND)`
+                  : `Day ${okrMetrics.dayOfMonth} of ${okrMetrics.daysInMonth} · Based on paid VND orders`}
+              </p>
+            </div>
+
+            {!editingTarget ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setTargetInput(String(targetConfig.teamTargetVnd));
+                  setEditingTarget(true);
+                }}
+                className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
+              >
+                {lang === 'vi' ? 'Chỉnh chỉ tiêu' : 'Edit Target'}
+              </button>
+            ) : (
+              <form onSubmit={handleSaveTeamTarget} className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min={1000000}
+                  step={1000000}
+                  value={targetInput}
+                  onChange={(e) => setTargetInput(e.target.value)}
+                  className="w-32 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs font-mono-num text-slate-900 dark:text-white"
+                />
+                <button
+                  type="submit"
+                  disabled={savingTarget}
+                  className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                >
+                  <Save className="w-3 h-3" />
+                  <span>{t.common.save}</span>
+                </button>
+              </form>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-baseline justify-between gap-2">
+              <div className="font-mono-num text-xl font-bold text-slate-900 dark:text-white">
+                {formatCurrency(okrMetrics.paidVnd, 'VND')}
+                <span className="text-xs font-normal text-slate-500 dark:text-slate-400 ml-1.5">
+                  / {formatCurrency(okrMetrics.targetVnd, 'VND')}
+                </span>
+              </div>
+              <span
+                className={`font-mono-num text-sm font-bold ${
+                  okrMetrics.attainmentPct >= 100
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-blue-600 dark:text-blue-400'
+                }`}
+              >
+                {okrMetrics.attainmentPct.toFixed(1)}%
+              </span>
+            </div>
+            <div className="h-2.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  okrMetrics.attainmentPct >= 100 ? 'bg-emerald-600' : 'bg-blue-600'
+                }`}
+                style={{ width: `${Math.min(100, okrMetrics.attainmentPct)}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+            <div className="rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 p-3">
+              <div className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <TrendingUp className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <span>{lang === 'vi' ? 'Dự báo cuối tháng (Run-Rate)' : 'End-of-Month Run-Rate'}</span>
+              </div>
+              <div
+                className={`mt-1 font-mono-num text-base font-bold ${
+                  okrMetrics.onTrack
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-amber-700 dark:text-amber-400'
+                }`}
+              >
+                {formatCurrency(okrMetrics.projectedRunRateVnd, 'VND')}
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                {okrMetrics.onTrack
+                  ? lang === 'vi'
+                    ? 'Đúng tốc độ vượt chỉ tiêu tháng'
+                    : 'On track to beat monthly goal'
+                  : lang === 'vi'
+                    ? 'Cần tăng tốc chốt đơn tuần này'
+                    : 'Needs faster closing pace'}
+              </div>
+            </div>
+
+            <div className="rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 p-3">
+              <div className="text-slate-500 dark:text-slate-400">
+                {lang === 'vi'
+                  ? `Cần thu mỗi ngày (${okrMetrics.remainingDays} ngày còn lại)`
+                  : `Daily Pace Needed (${okrMetrics.remainingDays}d left)`}
+              </div>
+              <div className="mt-1 font-mono-num text-base font-bold text-slate-900 dark:text-white">
+                {formatCurrency(okrMetrics.dailyNeededVnd, 'VND')}
+                <span className="text-[11px] font-normal text-slate-500">
+                  {lang === 'vi' ? '/ngày' : '/day'}
+                </span>
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                {okrMetrics.dailyNeededVnd === 0
+                  ? lang === 'vi'
+                    ? 'Đã hoàn thành 100% chỉ tiêu!'
+                    : '100% target achieved!'
+                  : lang === 'vi'
+                    ? 'Để chạm đích 100% KPI tháng'
+                    : 'To reach 100% monthly KPI'}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Real-Time 4-Stage Conversion Funnel & Bottleneck Detector */}
+        <div className="xl:col-span-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col justify-between space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+                {lang === 'vi'
+                  ? 'Phễu Chuyển Đổi Real-time (4 Giai Đoạn)'
+                  : 'Real-Time 4-Stage Conversion Funnel'}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {lang === 'vi'
+                  ? 'Tự động đo tỷ lệ chuyển tiếp giữa từng khâu và cảnh báo điểm nghẽn.'
+                  : 'Tracks stage-to-stage conversion rates and surfaces the largest bottleneck.'}
+              </p>
+            </div>
+            <button
+              onClick={() => onNavigate('leads')}
+              className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
+            >
+              {lang === 'vi' ? 'Mở Kanban' : 'Open Kanban'}
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            {funnelMetrics.stages.map((st, idx) => (
+              <div key={st.key} className="space-y-1">
+                <div className="flex items-center justify-between text-xs gap-2">
+                  <span className="font-medium text-slate-700 dark:text-slate-300 truncate">
+                    {st.label}
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0 font-mono-num">
+                    <span className="font-semibold text-slate-900 dark:text-white">{st.count}</span>
+                    {idx > 0 && (
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        ({st.stepConversion.toFixed(0)}% {lang === 'vi' ? 'từ bước trước' : 'step'})
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${
+                      idx === 3
+                        ? 'bg-emerald-600'
+                        : idx === 2
+                          ? 'bg-blue-600'
+                          : idx === 1
+                            ? 'bg-sky-500'
+                            : 'bg-slate-700 dark:bg-slate-300'
+                    }`}
+                    style={{ width: `${Math.max(st.count > 0 ? 6 : 0, st.pctOfTop)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {funnelMetrics.bottleneckText && (
+            <div className="rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <span>{funnelMetrics.bottleneckText}</span>
+            </div>
+          )}
         </div>
       </div>
 

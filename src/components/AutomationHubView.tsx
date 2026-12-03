@@ -2,6 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   AlertTriangle,
+  Award,
+  BookOpen,
+  Cake,
   CalendarPlus,
   Check,
   Copy,
@@ -15,6 +18,8 @@ import {
   RefreshCw,
   Save,
   Send,
+  Share2,
+  Sparkles,
   Trash2,
   Volume2,
   Webhook,
@@ -49,9 +54,16 @@ import {
 import { createTask, pushNotification, updateLead } from '../services/crmService';
 import { getSocialLookupUrls } from '../utils/phoneUtils';
 import { speakReminder } from '../utils/voiceAndPush';
+import { RfmWinbackPanel } from './RfmWinbackPanel';
+import { VisualVoucherStudio } from './VisualVoucherStudio';
+import { AffiliateTrackerPanel } from './AffiliateTrackerPanel';
+import { BirthdayRadarPanel } from './BirthdayRadarPanel';
+import { BookingManagerPanel } from './BookingManagerPanel';
+import { SalesDocsHubPanel } from './SalesDocsHubPanel';
 
 interface AutomationHubViewProps {
   uid: string;
+  actorName?: string;
   lang: Language;
   effectiveRole: UserRole;
   leads: Lead[];
@@ -60,6 +72,8 @@ interface AutomationHubViewProps {
   onRefreshMedia: () => Promise<void>;
   onSyncWebhooksNow: () => Promise<number>;
   onOpenPublicPreview: (utmSource: string) => void;
+  onOpenBookingPreview?: () => void;
+  onOpenDocPreview?: (docId: string, viewerName?: string) => void;
 }
 
 interface WebhookConfig {
@@ -68,10 +82,23 @@ interface WebhookConfig {
   paymentEndpoint: string;
 }
 
-type HubSubTab = 'drip' | 'sla' | 'loyalty' | 'public' | 'media' | 'webhooks';
+type HubSubTab =
+  | 'drip'
+  | 'sla'
+  | 'rfm'
+  | 'loyalty'
+  | 'milestones'
+  | 'booking'
+  | 'docs'
+  | 'voucher'
+  | 'affiliate'
+  | 'public'
+  | 'media'
+  | 'webhooks';
 
 export const AutomationHubView: React.FC<AutomationHubViewProps> = ({
   uid,
+  actorName = 'Sales',
   lang,
   effectiveRole,
   leads,
@@ -80,6 +107,8 @@ export const AutomationHubView: React.FC<AutomationHubViewProps> = ({
   onRefreshMedia,
   onSyncWebhooksNow,
   onOpenPublicPreview,
+  onOpenBookingPreview,
+  onOpenDocPreview,
 }) => {
   const [subTab, setSubTab] = useState<HubSubTab>('drip');
   const [drip, setDrip] = useState<DripAutomationConfig>(() => loadDripConfig());
@@ -534,9 +563,39 @@ export const AutomationHubView: React.FC<AutomationHubViewProps> = ({
       icon: AlertTriangle,
     },
     {
+      id: 'rfm',
+      label: lang === 'vi' ? 'RFM & Cứu khách' : 'RFM Win-Back',
+      icon: Award,
+    },
+    {
       id: 'loyalty',
       label: lang === 'vi' ? `Tái mua & Voucher (${loyaltyCandidates.length})` : `Loyalty (${loyaltyCandidates.length})`,
       icon: Gift,
+    },
+    {
+      id: 'milestones',
+      label: lang === 'vi' ? 'Sinh nhật & VIP' : 'VIP Milestones',
+      icon: Cake,
+    },
+    {
+      id: 'booking',
+      label: lang === 'vi' ? 'Đặt lịch Hẹn Online' : 'Online Booking',
+      icon: CalendarPlus,
+    },
+    {
+      id: 'docs',
+      label: lang === 'vi' ? 'Tài liệu & Catalogue' : 'Sales Docs & Playbook',
+      icon: BookOpen,
+    },
+    {
+      id: 'voucher',
+      label: lang === 'vi' ? 'Studio Ảnh Voucher PNG' : 'Voucher PNG Studio',
+      icon: Sparkles,
+    },
+    {
+      id: 'affiliate',
+      label: lang === 'vi' ? 'CTV & Giới thiệu' : 'Affiliates',
+      icon: Share2,
     },
     { id: 'public', label: lang === 'vi' ? 'Link đặt hàng QR' : 'Public Order QR', icon: QrCode },
     {
@@ -583,6 +642,54 @@ export const AutomationHubView: React.FC<AutomationHubViewProps> = ({
           })}
         </div>
       </div>
+
+      {/* SUBTAB RFM: Customer RFM Scoring & Churn Win-Back */}
+      {subTab === 'rfm' && (
+        <RfmWinbackPanel
+          uid={uid}
+          actorName={actorName}
+          lang={lang}
+          leads={leads}
+          orders={orders}
+        />
+      )}
+
+      {/* SUBTAB VOUCHER: Visual Voucher / E-Gift Card PNG Studio */}
+      {subTab === 'voucher' && <VisualVoucherStudio lang={lang} />}
+
+      {/* SUBTAB AFFILIATE: Referral & Commission Tracker */}
+      {subTab === 'affiliate' && (
+        <AffiliateTrackerPanel lang={lang} effectiveRole={effectiveRole} />
+      )}
+
+      {/* SUBTAB MILESTONES: VIP Birthday & Store Opening Radar */}
+      {subTab === 'milestones' && (
+        <BirthdayRadarPanel
+          uid={uid}
+          lang={lang}
+          effectiveRole={effectiveRole}
+          leads={leads}
+        />
+      )}
+
+      {/* SUBTAB BOOKING: Online Appointment Booking Manager */}
+      {subTab === 'booking' && (
+        <BookingManagerPanel
+          uid={uid}
+          lang={lang}
+          effectiveRole={effectiveRole}
+          onOpenBookingPreview={onOpenBookingPreview}
+        />
+      )}
+
+      {/* SUBTAB DOCS: Trackable Sales Playbook & Catalogue Hub */}
+      {subTab === 'docs' && (
+        <SalesDocsHubPanel
+          lang={lang}
+          effectiveRole={effectiveRole}
+          onOpenDocPreview={onOpenDocPreview}
+        />
+      )}
 
       {/* SUBTAB 1: Rule-based Drip Automation */}
       {subTab === 'drip' && (

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   FileSpreadsheet,
@@ -9,6 +9,7 @@ import {
   Save,
   Send,
   Sparkles,
+  TrendingUp,
   Users,
   X,
 } from 'lucide-react';
@@ -18,7 +19,9 @@ import type {
   Campaign,
   Language,
   Lead,
+  MonthlyTargetConfig,
   Order,
+  ProductItem,
   TaskReminder,
   UserPrivateSecurity,
   UserProfile,
@@ -35,6 +38,10 @@ import {
 import { loadSalesTeam, saveSalesTeam } from '../utils/automationEngine';
 import { sendGmailMessage } from '../utils/workspaceClient';
 import { ConfirmActionModal } from './ConfirmActionModal';
+import { AuditLogPanel } from './AuditLogPanel';
+import { CashflowExpensePanel } from './CashflowExpensePanel';
+import { ChannelAttributionPanel } from './ChannelAttributionPanel';
+import { ForecastCommissionPanel } from './ForecastCommissionPanel';
 
 interface ReportsViewProps {
   uid: string;
@@ -46,6 +53,9 @@ interface ReportsViewProps {
   campaigns: Campaign[];
   orders: Order[];
   tasks: TaskReminder[];
+  products: ProductItem[];
+  targetConfig: MonthlyTargetConfig;
+  onSaveTargetConfig: (next: MonthlyTargetConfig) => Promise<void>;
 }
 
 export const ReportsView: React.FC<ReportsViewProps> = ({
@@ -58,6 +68,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   campaigns,
   orders,
   tasks,
+  products,
+  targetConfig,
+  onSaveTargetConfig,
 }) => {
   const t = getT(lang);
 
@@ -76,10 +89,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [gmailStatus, setGmailStatus] = useState('');
   const [gmailError, setGmailError] = useState('');
 
-  // Sales Team KPI & Commission Calculator state
+  // Sales Team KPI, Targets & Gross Profit state
   const [teamMembers, setTeamMembers] = useState<string[]>(() => loadSalesTeam());
   const [newMemberName, setNewMemberName] = useState('');
   const [commissionRate, setCommissionRate] = useState<number>(5);
+  const [cogsPctInput, setCogsPctInput] = useState<number>(targetConfig.defaultCogsPercent ?? 45);
+  const [savingTargets, setSavingTargets] = useState(false);
+  const [repTargetDrafts, setRepTargetDrafts] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (typeof targetConfig.defaultCogsPercent === 'number') {
+      setCogsPctInput(targetConfig.defaultCogsPercent);
+    }
+  }, [targetConfig.defaultCogsPercent]);
 
   const paidVnd = orders
     .filter((o) => o.currency === 'VND' && o.paymentStatus === 'paid')
@@ -120,6 +142,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         const paidRevenueVnd = repPaidOrders.reduce((s, o) => s + o.amount, 0);
         const conversionPct = repLeads.length > 0 ? (closedLeads / repLeads.length) * 100 : 0;
         const commissionVnd = Math.round((paidRevenueVnd * commissionRate) / 100);
+        const monthlyTargetVnd = targetConfig.repTargets?.[rep] || 15_000_000;
+        const targetAttainmentPct =
+          monthlyTargetVnd > 0 ? (paidRevenueVnd / monthlyTargetVnd) * 100 : 0;
         return {
           rep,
           assignedLeads: repLeads.length,
@@ -128,10 +153,86 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           conversionPct,
           paidRevenueVnd,
           commissionVnd,
+          monthlyTargetVnd,
+          targetAttainmentPct,
         };
       })
       .sort((a, b) => b.paidRevenueVnd - a.paidRevenueVnd || b.closedLeads - a.closedLeads);
-  }, [teamMembers, leads, orders, commissionRate]);
+  }, [teamMembers, leads, orders, commissionRate, targetConfig.repTargets]);
+
+  // Real Gross Profit Breakdown (Paid VND Revenue - Matched SKU/Fallback COGS - Sales Commission)
+  const profitSummary = useMemo(() => {
+    const paidVndOrders = orders.filter(
+      (o) => o.currency === 'VND' && o.paymentStatus === 'paid'
+    );
+    let totalCogsVnd = 0;
+    let skuMatchedOrders = 0;
+
+    for (const order of paidVndOrders) {
+      const text = (order.itemsSummary || '').toLowerCase();
+      const matchedProduct = products.find(
+        (p) =>
+          (p.sku && text.includes(p.sku.toLowerCase())) ||
+          (p.name && text.includes(p.name.toLowerCase()))
+      );
+      if (matchedProduct) {
+        skuMatchedOrders += 1;
+        const qtyMatch = text.match(/[x×]\s*(\d+)/i);
+        const qty = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
+        totalCogsVnd += matchedProduct.costPrice * qty;
+      } else {
+        totalCogsVnd += Math.round((order.amount * cogsPctInput) / 100);
+      }
+    }
+
+    const totalCommissionVnd = teamLeaderboard.reduce((sum, r) => sum + r.commissionVnd, 0);
+    const netGrossProfitVnd = paidVnd - totalCogsVnd - totalCommissionVnd;
+    const netMarginPct = paidVnd > 0 ? (netGrossProfitVnd / paidVnd) * 100 : 0;
+
+    return {
+      totalCogsVnd,
+      totalCommissionVnd,
+      netGrossProfitVnd,
+      netMarginPct,
+      skuMatchedOrders,
+      totalPaidOrders: paidVndOrders.length,
+    };
+  }, [orders, products, cogsPctInput, teamLeaderboard, paidVnd]);
+
+  const handleSaveDefaultCogs = async () => {
+    setSavingTargets(true);
+    try {
+      await onSaveTargetConfig({
+        ...targetConfig,
+        defaultCogsPercent: Math.max(0, Math.min(95, Number(cogsPctInput) || 45)),
+      });
+    } finally {
+      setSavingTargets(false);
+    }
+  };
+
+  const handleSaveRepTarget = async (rep: string) => {
+    const raw = repTargetDrafts[rep];
+    if (raw === undefined) return;
+    const numeric = Math.max(1_000_000, Number(raw) || 15_000_000);
+    setSavingTargets(true);
+    try {
+      await onSaveTargetConfig({
+        ...targetConfig,
+        repTargets: {
+          ...(targetConfig.repTargets || {}),
+          [rep]: numeric,
+        },
+      });
+      setRepTargetDrafts((prev) => {
+        const next = { ...prev };
+        delete next[rep];
+        return next;
+      });
+    } finally {
+      setSavingTargets(false);
+    }
+  };
 
   const handleAddMember = (e: React.FormEvent) => {
     e.preventDefault();
@@ -348,6 +449,105 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
       </div>
 
+      {/* Real Gross Profit Breakdown (Paid Revenue - COGS - Sales Commission) */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <span>
+                {lang === 'vi'
+                  ? 'Báo cáo Lợi Nhuận Gộp Thực Tế (Doanh Thu − Giá Vốn − Hoa Hồng)'
+                  : 'Real Gross Profit Report (Paid Revenue − COGS − Commission)'}
+              </span>
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              {lang === 'vi'
+                ? `Đã khớp giá vốn trực tiếp từ Kho SKU cho ${profitSummary.skuMatchedOrders}/${profitSummary.totalPaidOrders} đơn đã thu tiền. Các đơn không gắn SKU áp dụng tỷ lệ giá vốn mặc định.`
+                : `Matched exact SKU cost on ${profitSummary.skuMatchedOrders}/${profitSummary.totalPaidOrders} paid orders; unmatched orders use default COGS %.`}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 text-xs">
+            <label className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+              <span>{lang === 'vi' ? 'Giá vốn mặc định (%):' : 'Default COGS %:'}</span>
+              <input
+                type="number"
+                min={0}
+                max={95}
+                value={cogsPctInput}
+                onChange={(e) => setCogsPctInput(Math.max(0, Math.min(95, Number(e.target.value) || 0)))}
+                className="w-16 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs font-mono-num text-slate-900 dark:text-white"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={handleSaveDefaultCogs}
+              disabled={savingTargets}
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 dark:bg-white px-3 py-1.5 text-xs font-medium text-white dark:text-slate-900 hover:opacity-90 disabled:opacity-50 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{t.common.save}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-4 border-t border-slate-100 dark:border-slate-800 text-xs">
+          <div>
+            <div className="text-slate-500 dark:text-slate-400">
+              {lang === 'vi' ? 'Doanh thu thực thu (VND)' : 'Paid Revenue (VND)'}
+            </div>
+            <div className="mt-1 font-mono-num text-base font-semibold text-slate-900 dark:text-white">
+              {formatCurrency(paidVnd, 'VND')}
+            </div>
+          </div>
+          <div>
+            <div className="text-slate-500 dark:text-slate-400">
+              {lang === 'vi' ? 'Tổng giá vốn hàng bán (COGS)' : 'Total COGS'}
+            </div>
+            <div className="mt-1 font-mono-num text-base font-semibold text-amber-700 dark:text-amber-400">
+              − {formatCurrency(profitSummary.totalCogsVnd, 'VND')}
+            </div>
+          </div>
+          <div>
+            <div className="text-slate-500 dark:text-slate-400">
+              {lang === 'vi' ? `Tổng hoa hồng Sales (${commissionRate}%)` : `Sales Commission (${commissionRate}%)`}
+            </div>
+            <div className="mt-1 font-mono-num text-base font-semibold text-slate-700 dark:text-slate-300">
+              − {formatCurrency(profitSummary.totalCommissionVnd, 'VND')}
+            </div>
+          </div>
+          <div>
+            <div className="text-slate-500 dark:text-slate-400">
+              {lang === 'vi' ? 'Lợi nhuận gộp ròng' : 'Net Gross Profit'}
+            </div>
+            <div
+              className={`mt-1 font-mono-num text-base font-bold ${
+                profitSummary.netGrossProfitVnd >= 0
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-red-600 dark:text-red-400'
+              }`}
+            >
+              {formatCurrency(profitSummary.netGrossProfitVnd, 'VND')}{' '}
+              <span className="text-xs font-medium">
+                ({profitSummary.netMarginPct.toFixed(1)}%)
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Cashflow Operating Expenses & True Net Profit (P&L) */}
+      <CashflowExpensePanel
+        lang={lang}
+        effectiveRole={effectiveRole}
+        paidRevenueVnd={paidVnd}
+        grossProfitVnd={profitSummary.netGrossProfitVnd}
+      />
+
+      {/* Channel Attribution & Marketing ROI Analytics */}
+      <ChannelAttributionPanel lang={lang} leads={leads} orders={orders} />
+
       {/* Team KPI Leaderboard & Commission Calculator */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="p-6 border-b border-slate-200 dark:border-slate-800 space-y-4">
@@ -435,6 +635,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 <th className="py-3 px-4 text-right">{lang === 'vi' ? 'Đã chốt' : 'Closed'}</th>
                 <th className="py-3 px-4 text-right">{lang === 'vi' ? 'Tỷ lệ chốt' : 'Conv. %'}</th>
                 <th className="py-3 px-4 text-right">{lang === 'vi' ? 'Doanh thu thực thu' : 'Paid Revenue'}</th>
+                <th className="py-3 px-4 text-right">{lang === 'vi' ? 'Chỉ tiêu tháng / % KPI' : 'Monthly Target / %'}</th>
                 <th className="py-3 px-4 text-right">
                   {lang === 'vi' ? `Hoa hồng (${commissionRate}%)` : `Commission (${commissionRate}%)`}
                 </th>
@@ -443,37 +644,87 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {teamLeaderboard.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                  <td colSpan={8} className="py-8 text-center text-slate-400">
                     {t.common.noData}
                   </td>
                 </tr>
               ) : (
-                teamLeaderboard.map((row, idx) => (
-                  <tr key={row.rep} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                    <td className="py-3 px-4 font-mono-num text-slate-500">{idx + 1}</td>
-                    <td className="py-3 px-4 font-medium text-slate-900 dark:text-white">{row.rep}</td>
-                    <td className="py-3 px-4 text-right font-mono-num text-slate-700 dark:text-slate-300">
-                      {row.assignedLeads}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono-num text-slate-700 dark:text-slate-300">
-                      {row.closedLeads}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono-num text-blue-600 dark:text-blue-400">
-                      {row.conversionPct.toFixed(1)}%
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono-num font-medium text-slate-900 dark:text-white">
-                      {formatCurrency(row.paidRevenueVnd, 'VND')}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono-num font-semibold text-emerald-700 dark:text-emerald-400">
-                      {formatCurrency(row.commissionVnd, 'VND')}
-                    </td>
-                  </tr>
-                ))
+                teamLeaderboard.map((row, idx) => {
+                  const draftVal = repTargetDrafts[row.rep];
+                  const isDirty = draftVal !== undefined;
+                  return (
+                    <tr key={row.rep} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-3 px-4 font-mono-num text-slate-500">{idx + 1}</td>
+                      <td className="py-3 px-4 font-medium text-slate-900 dark:text-white">{row.rep}</td>
+                      <td className="py-3 px-4 text-right font-mono-num text-slate-700 dark:text-slate-300">
+                        {row.assignedLeads}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono-num text-slate-700 dark:text-slate-300">
+                        {row.closedLeads}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono-num text-blue-600 dark:text-blue-400">
+                        {row.conversionPct.toFixed(1)}%
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono-num font-medium text-slate-900 dark:text-white">
+                        {formatCurrency(row.paidRevenueVnd, 'VND')}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <input
+                            type="number"
+                            min={1000000}
+                            step={1000000}
+                            value={isDirty ? draftVal : String(row.monthlyTargetVnd)}
+                            onChange={(e) =>
+                              setRepTargetDrafts((prev) => ({
+                                ...prev,
+                                [row.rep]: e.target.value,
+                              }))
+                            }
+                            className="w-24 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-0.5 text-right text-[11px] font-mono-num text-slate-900 dark:text-white"
+                          />
+                          {isDirty && (
+                            <button
+                              type="button"
+                              onClick={() => handleSaveRepTarget(row.rep)}
+                              disabled={savingTargets}
+                              className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-blue-700 cursor-pointer"
+                            >
+                              {t.common.save}
+                            </button>
+                          )}
+                          <span
+                            className={`font-mono-num font-semibold min-w-[42px] ${
+                              row.targetAttainmentPct >= 100
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : row.targetAttainmentPct >= 60
+                                  ? 'text-blue-600 dark:text-blue-400'
+                                  : 'text-amber-700 dark:text-amber-400'
+                            }`}
+                          >
+                            {row.targetAttainmentPct.toFixed(0)}%
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono-num font-semibold text-emerald-700 dark:text-emerald-400">
+                        {formatCurrency(row.commissionVnd, 'VND')}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       </div>
+
+      {/* Weighted Pipeline Forecast & Progressive Commission Engine */}
+      <ForecastCommissionPanel
+        lang={lang}
+        leads={leads}
+        orders={orders}
+        targetConfig={targetConfig}
+      />
 
       {/* Weekly Automated Email Report & AI Summary */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -602,6 +853,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Operational Audit Log */}
+      <AuditLogPanel lang={lang} />
 
       <ConfirmActionModal
         open={confirmGmailOpen}

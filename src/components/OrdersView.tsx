@@ -1,15 +1,27 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   Check,
   CheckCircle2,
+  ClipboardCheck,
+  Clock,
   Copy,
   CreditCard,
+  FileDown,
+  FileSignature,
   Mail,
   Plus,
+  Printer,
   QrCode,
+  Repeat,
+  ScanLine,
+  Search,
   Send,
+  ShoppingBag,
+  Star,
   Trash2,
+  Truck,
+  Wrench,
   X,
 } from 'lucide-react';
 import { formatCurrency, getT } from '../i18n';
@@ -19,6 +31,8 @@ import type {
   Order,
   OrderStatus,
   PaymentMethod,
+  ProductItem,
+  ShipmentRecord,
   UserRole,
 } from '../types';
 import { createOrder, deleteOrder, updateOrderStatus } from '../services/crmService';
@@ -32,14 +46,32 @@ import { getSocialLookupUrls } from '../utils/phoneUtils';
 import { loadSalesTeam } from '../utils/automationEngine';
 import { sendGmailMessage } from '../utils/workspaceClient';
 import { ConfirmActionModal } from './ConfirmActionModal';
+import { QuoteInvoiceModal } from './QuoteInvoiceModal';
+import { PaymentSlipScannerModal } from './PaymentSlipScannerModal';
+import { ReceivablesAgingPanel } from './ReceivablesAgingPanel';
+import { DeliveryRoutePanel } from './DeliveryRoutePanel';
+import { ShippingLabelModal } from './ShippingLabelModal';
+import { SupportTicketsPanel } from './SupportTicketsPanel';
+import { ProposalsPanel } from './ProposalsPanel';
+import { RecurringContractsPanel } from './RecurringContractsPanel';
+import { CsatFeedbackPanel } from './CsatFeedbackPanel';
+import { ApprovalWorkflowPanel } from './ApprovalWorkflowPanel';
+import { exportSingleOrderInvoicePdf } from '../utils/quotePdfGenerator';
+import { recordAuditLog } from '../utils/operationsHelpers';
 
 interface OrdersViewProps {
   uid: string;
+  actorName: string;
   lang: Language;
   effectiveRole: UserRole;
   orders: Order[];
+  products: ProductItem[];
+  onRefreshProducts: () => Promise<void>;
   prefillLead: Lead | null;
   onClearPrefill: () => void;
+  openSlipScannerSignal?: number;
+  onOpenQuotePreview?: (quoteId: string) => void;
+  onOpenCsatPreview?: (params: { orderCode: string; customerName: string; customerPhone: string }) => void;
 }
 
 const PAYMENT_METHODS: PaymentMethod[] = [
@@ -73,24 +105,70 @@ const USD_VND_RATE = 25400;
 
 export const OrdersView: React.FC<OrdersViewProps> = ({
   uid,
+  actorName,
   lang,
   effectiveRole,
   orders,
+  products,
+  onRefreshProducts,
   prefillLead,
   onClearPrefill,
+  openSlipScannerSignal = 0,
+  onOpenQuotePreview,
+  onOpenCsatPreview,
 }) => {
   const t = getT(lang);
 
+  const [orderTab, setOrderTab] = useState<
+    'ledger' | 'aging' | 'routes' | 'quotes' | 'contracts' | 'approvals' | 'tickets' | 'csat'
+  >('ledger');
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
+  const [orderSearch, setOrderSearch] = useState('');
+  const [paymentFilter, setPaymentFilter] = useState<'all' | 'unpaid' | 'paid' | 'refunded'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showQuoteModal, setShowQuoteModal] = useState(false);
+  const [showSlipScanner, setShowSlipScanner] = useState(false);
   const [showBankConfig, setShowBankConfig] = useState(false);
   const [bankConfig, setBankConfig] = useState<MerchantBankConfig>(() => loadMerchantBankConfig());
   const [bankSaved, setBankSaved] = useState(false);
 
   const [qrOrder, setQrOrder] = useState<Order | null>(null);
+  const [labelOrder, setLabelOrder] = useState<Order | null>(null);
+  const [shipmentsMap, setShipmentsMap] = useState<Record<string, ShipmentRecord>>({});
   const [qrImageUrl, setQrImageUrl] = useState('');
   const [qrPayload, setQrPayload] = useState('');
   const [copiedPayload, setCopiedPayload] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/shipments')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.shipments && typeof d.shipments === 'object') {
+          setShipmentsMap(d.shipments as Record<string, ShipmentRecord>);
+        }
+      })
+      .catch(() => {});
+
+    fetch('/api/approvals')
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d?.items)) {
+          const pending = (d.items as Array<{ status?: string }>).filter(
+            (i) => i.status === 'pending'
+          ).length;
+          setPendingApprovalsCount(pending);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (openSlipScannerSignal > 0) {
+      setShowSlipScanner(true);
+    }
+  }, [openSlipScannerSignal]);
 
   // Gmail receipt sending state
   const [emailOrder, setEmailOrder] = useState<Order | null>(null);
@@ -104,6 +182,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const salesTeam = loadSalesTeam();
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [selectedProductId, setSelectedProductId] = useState('');
+  const [productQty, setProductQty] = useState(1);
   const [itemsSummary, setItemsSummary] = useState('');
   const [amount, setAmount] = useState('2500000');
   const [currency, setCurrency] = useState<'VND' | 'USD'>('VND');
@@ -152,8 +232,31 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         bankCode,
         assignedTo: assignedTo.trim() || undefined,
       });
+      await recordAuditLog({
+        actor: actorName,
+        action: 'order_created',
+        entityLabel: customerName,
+        detail: `Tạo đơn mới: ${itemsSummary || 'Gói sản phẩm'} (${formatCurrency(Number(amount) || 0, currency)}).`,
+      });
+      if (selectedProductId) {
+        const picked = products.find((p) => p.id === selectedProductId);
+        await fetch('/api/inventory/deduct', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ productId: selectedProductId, quantity: productQty }),
+        }).catch(() => {});
+        await recordAuditLog({
+          actor: actorName,
+          action: 'stock_updated',
+          entityLabel: picked ? `[${picked.sku}] ${picked.name}` : selectedProductId,
+          detail: `Tự động trừ tồn kho -${productQty} khi tạo đơn cho ${customerName}.`,
+        });
+        await onRefreshProducts();
+      }
       setCustomerName('');
       setCustomerPhone('');
+      setSelectedProductId('');
+      setProductQty(1);
       setItemsSummary('');
       setAssignedTo('');
       setShowCreateModal(false);
@@ -276,6 +379,25 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     .filter((o) => o.currency === 'USD' && o.paymentStatus === 'paid')
     .reduce((acc, o) => acc + o.amount, 0);
 
+  const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (paymentFilter !== 'all' && o.paymentStatus !== paymentFilter) return false;
+      if (statusFilter !== 'all' && o.orderStatus !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        o.orderCode.toLowerCase().includes(q) ||
+        o.customerName.toLowerCase().includes(q) ||
+        o.customerPhone.toLowerCase().includes(q) ||
+        o.itemsSummary.toLowerCase().includes(q) ||
+        (o.assignedTo || '').toLowerCase().includes(q)
+      );
+    });
+  }, [orders, orderSearch, paymentFilter, statusFilter]);
+
+  const hasActiveFilter =
+    orderSearch.trim().length > 0 || paymentFilter !== 'all' || statusFilter !== 'all';
+
   const numericAmount = Number(amount) || 0;
   const convertedPreview =
     currency === 'VND'
@@ -294,13 +416,27 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            onClick={() => setShowSlipScanner(true)}
+            className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 whitespace-nowrap cursor-pointer"
+          >
+            <ScanLine className="w-4 h-4" />
+            <span>{lang === 'vi' ? 'AI Quét Bill CK' : 'AI Scan Slip'}</span>
+          </button>
+          <button
+            onClick={() => setShowQuoteModal(true)}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+          >
+            <FileDown className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            <span>{lang === 'vi' ? 'Báo Giá / Hóa Đơn PDF' : 'Quote / Invoice PDF'}</span>
+          </button>
           <button
             onClick={() => setShowBankConfig((v) => !v)}
             className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
           >
             <Building2 className="w-4 h-4" />
-            <span>{lang === 'vi' ? 'Cấu hình TK VietQR / Ví' : 'Merchant QR Account'}</span>
+            <span>{lang === 'vi' ? 'TK VietQR' : 'Merchant QR'}</span>
           </button>
           <button
             onClick={() => setShowCreateModal(true)}
@@ -310,6 +446,114 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             <span>{t.orders.newOrder}</span>
           </button>
         </div>
+      </div>
+
+      {/* Sub-navigation: Ledger | AR Aging | Delivery Route Planner */}
+      <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto max-w-full">
+        <button
+          type="button"
+          onClick={() => setOrderTab('ledger')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            orderTab === 'ledger'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <ShoppingBag className="w-3.5 h-3.5" />
+          <span>{lang === 'vi' ? `Sổ Đơn Hàng (${orders.length})` : `Order Ledger (${orders.length})`}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setOrderTab('aging')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            orderTab === 'aging'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Clock className="w-3.5 h-3.5" />
+          <span>
+            {lang === 'vi'
+              ? `Công nợ & Tuổi nợ (${orders.filter((o) => o.paymentStatus === 'unpaid' && o.orderStatus !== 'cancelled').length})`
+              : `AR Aging (${orders.filter((o) => o.paymentStatus === 'unpaid' && o.orderStatus !== 'cancelled').length})`}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setOrderTab('routes')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            orderTab === 'routes'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Truck className="w-3.5 h-3.5" />
+          <span>{lang === 'vi' ? 'Tuyến Giao Hàng (Maps)' : 'Delivery Routes (Maps)'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setOrderTab('quotes')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            orderTab === 'quotes'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <FileSignature className="w-3.5 h-3.5" />
+          <span>{lang === 'vi' ? 'Báo giá Ký Online' : 'E-Sign Proposals'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setOrderTab('contracts')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            orderTab === 'contracts'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Repeat className="w-3.5 h-3.5" />
+          <span>{lang === 'vi' ? 'Hợp đồng Định kỳ' : 'Recurring Contracts'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setOrderTab('approvals')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            orderTab === 'approvals'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <ClipboardCheck className="w-3.5 h-3.5" />
+          <span>
+            {lang === 'vi'
+              ? `Phê duyệt (${pendingApprovalsCount})`
+              : `Approvals (${pendingApprovalsCount})`}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setOrderTab('tickets')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            orderTab === 'tickets'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Wrench className="w-3.5 h-3.5" />
+          <span>{lang === 'vi' ? 'Bảo hành & Khiếu nại (RMA)' : 'Warranty & RMA Tickets'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setOrderTab('csat')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            orderTab === 'csat'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Star className="w-3.5 h-3.5" />
+          <span>{lang === 'vi' ? 'Khảo sát CSAT / NPS' : 'CSAT / NPS'}</span>
+        </button>
       </div>
 
       {/* Collapsible Merchant VietQR / E-Wallet Configuration */}
@@ -421,7 +665,130 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         </div>
       )}
 
+      {orderTab === 'aging' && (
+        <ReceivablesAgingPanel
+          uid={uid}
+          actorName={actorName}
+          lang={lang}
+          orders={orders}
+          onOpenQr={openQrModal}
+        />
+      )}
+
+      {orderTab === 'routes' && (
+        <DeliveryRoutePanel actorName={actorName} lang={lang} orders={orders} />
+      )}
+
+      {orderTab === 'quotes' && (
+        <ProposalsPanel
+          uid={uid}
+          actorName={actorName}
+          lang={lang}
+          effectiveRole={effectiveRole}
+          products={products}
+          onOpenQuotePreview={onOpenQuotePreview}
+        />
+      )}
+
+      {orderTab === 'contracts' && (
+        <RecurringContractsPanel
+          uid={uid}
+          actorName={actorName}
+          lang={lang}
+          effectiveRole={effectiveRole}
+        />
+      )}
+
+      {orderTab === 'approvals' && (
+        <ApprovalWorkflowPanel
+          lang={lang}
+          effectiveRole={effectiveRole}
+          actorName={actorName}
+          orders={orders}
+          onPendingCountChange={setPendingApprovalsCount}
+        />
+      )}
+
+      {orderTab === 'tickets' && (
+        <SupportTicketsPanel lang={lang} effectiveRole={effectiveRole} orders={orders} />
+      )}
+
+      {orderTab === 'csat' && (
+        <CsatFeedbackPanel
+          lang={lang}
+          effectiveRole={effectiveRole}
+          orders={orders}
+          onOpenCsatPreview={onOpenCsatPreview}
+        />
+      )}
+
       {/* Orders Table */}
+      {orderTab === 'ledger' && (
+      <div className="space-y-3">
+        {/* Quick Search & Filter Toolbar */}
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 flex flex-col md:flex-row md:items-center gap-2.5">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={orderSearch}
+              onChange={(e) => setOrderSearch(e.target.value)}
+              placeholder={
+                lang === 'vi'
+                  ? 'Tìm nhanh mã đơn, tên khách, SĐT, sản phẩm, nhân viên...'
+                  : 'Search order code, customer, phone, item, or rep...'
+              }
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <select
+              value={paymentFilter}
+              onChange={(e) =>
+                setPaymentFilter(e.target.value as 'all' | 'unpaid' | 'paid' | 'refunded')
+              }
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+            >
+              <option value="all">
+                {lang === 'vi' ? 'Mọi thanh toán' : 'All Payments'}
+              </option>
+              <option value="unpaid">{t.orders.paymentStatuses.unpaid}</option>
+              <option value="paid">{t.orders.paymentStatuses.paid}</option>
+              <option value="refunded">{t.orders.paymentStatuses.refunded}</option>
+            </select>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'all' | OrderStatus)}
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+            >
+              <option value="all">
+                {lang === 'vi' ? 'Mọi trạng thái đơn' : 'All Statuses'}
+              </option>
+              {ORDER_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {t.orders.orderStatuses[st]}
+                </option>
+              ))}
+            </select>
+            <span className="font-mono-num text-[11px] text-slate-500 dark:text-slate-400 px-1">
+              {filteredOrders.length}/{orders.length}
+            </span>
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOrderSearch('');
+                  setPaymentFilter('all');
+                  setStatusFilter('all');
+                }}
+                className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
+              >
+                {lang === 'vi' ? 'Xóa lọc' : 'Reset'}
+              </button>
+            )}
+          </div>
+        </div>
+
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         {orders.length === 0 ? (
           <div className="p-12 text-center space-y-3">
@@ -431,6 +798,25 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 cursor-pointer"
             >
               {t.orders.newOrder}
+            </button>
+          </div>
+        ) : filteredOrders.length === 0 ? (
+          <div className="p-10 text-center space-y-2">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {lang === 'vi'
+                ? 'Không tìm thấy đơn hàng nào khớp bộ lọc hiện tại.'
+                : 'No orders match the current filter.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setOrderSearch('');
+                setPaymentFilter('all');
+                setStatusFilter('all');
+              }}
+              className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+            >
+              {lang === 'vi' ? 'Hiển thị tất cả đơn hàng' : 'Show all orders'}
             </button>
           </div>
         ) : (
@@ -447,7 +833,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {orders.map((order) => {
+                {filteredOrders.map((order) => {
                   const isTerminal =
                     (order.orderStatus === 'completed' || order.orderStatus === 'cancelled') &&
                     effectiveRole !== 'manager';
@@ -460,6 +846,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                           {order.customerPhone} · {order.itemsSummary}
                           {order.assignedTo ? ` · Sales: ${order.assignedTo}` : ''}
+                          {shipmentsMap[order.id]?.trackingCode
+                            ? ` · ${shipmentsMap[order.id].carrier}: ${shipmentsMap[order.id].trackingCode}`
+                            : ''}
                         </div>
                       </td>
 
@@ -492,11 +881,18 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         <select
                           disabled={isTerminal}
                           value={order.orderStatus}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const nextStatus = e.target.value as OrderStatus;
                             updateOrderStatus(uid, order, {
-                              orderStatus: e.target.value as OrderStatus,
-                            })
-                          }
+                              orderStatus: nextStatus,
+                            });
+                            recordAuditLog({
+                              actor: actorName,
+                              action: 'order_status',
+                              entityLabel: `${order.orderCode} · ${order.customerName}`,
+                              detail: `Chuyển trạng thái đơn từ ${order.orderStatus} → ${nextStatus}.`,
+                            });
+                          }}
                           className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-800 dark:text-slate-200 disabled:opacity-50"
                         >
                           {ORDER_STATUSES.map((st) => (
@@ -517,6 +913,22 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                             <span>QR</span>
                           </button>
                           <button
+                            onClick={() => exportSingleOrderInvoicePdf(order)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                            title={lang === 'vi' ? 'Xuất Hóa đơn PDF có mã VietQR' : 'Export Invoice PDF with VietQR'}
+                          >
+                            <FileDown className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+                            <span>PDF</span>
+                          </button>
+                          <button
+                            onClick={() => setLabelOrder(order)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                            title={lang === 'vi' ? 'In tem giao hàng A6 & lưu mã vận đơn' : 'Print A6 Shipping Label & Tracking'}
+                          >
+                            <Printer className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+                            <span>{lang === 'vi' ? 'Tem' : 'Label'}</span>
+                          </button>
+                          <button
                             onClick={() => {
                               setReceiptErr('');
                               setEmailOrder(order);
@@ -529,13 +941,19 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           </button>
                           {order.paymentStatus === 'unpaid' && !isTerminal && (
                             <button
-                              onClick={() =>
+                              onClick={() => {
                                 updateOrderStatus(uid, order, {
                                   paymentStatus: 'paid',
                                   orderStatus:
                                     order.orderStatus === 'pending' ? 'confirmed' : order.orderStatus,
-                                })
-                              }
+                                });
+                                recordAuditLog({
+                                  actor: actorName,
+                                  action: 'order_paid',
+                                  entityLabel: `${order.orderCode} · ${order.customerName}`,
+                                  detail: `Xác nhận đã thu tiền ${formatCurrency(order.amount, order.currency)}.`,
+                                });
+                              }}
                               className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700 whitespace-nowrap cursor-pointer"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
@@ -561,6 +979,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           </div>
         )}
       </div>
+      </div>
+      )}
 
       {/* Create Order Modal */}
       {showCreateModal && (
@@ -600,6 +1020,53 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num text-slate-900 dark:text-white"
               />
             </div>
+
+            {products.length > 0 && (
+              <div className="grid grid-cols-12 gap-2">
+                <select
+                  value={selectedProductId}
+                  onChange={(e) => {
+                    const pid = e.target.value;
+                    setSelectedProductId(pid);
+                    const found = products.find((p) => p.id === pid);
+                    if (found) {
+                      setItemsSummary(`${found.name} x${productQty}`);
+                      setAmount(String(found.salePrice * productQty));
+                      setCurrency('VND');
+                    }
+                  }}
+                  className="col-span-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                >
+                  <option value="">
+                    {lang === 'vi'
+                      ? '-- Chọn từ Kho hàng (tự trừ tồn kho) --'
+                      : '-- Pick from Inventory (auto-deduct stock) --'}
+                  </option>
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      [{p.sku}] {p.name} ({formatCurrency(p.salePrice, 'VND')} · Tồn {p.stock})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  max={999}
+                  value={productQty}
+                  onChange={(e) => {
+                    const q = Math.max(1, Number(e.target.value) || 1);
+                    setProductQty(q);
+                    const found = products.find((p) => p.id === selectedProductId);
+                    if (found) {
+                      setItemsSummary(`${found.name} x${q}`);
+                      setAmount(String(found.salePrice * q));
+                    }
+                  }}
+                  className="col-span-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs font-mono-num text-center text-slate-900 dark:text-white"
+                  title={lang === 'vi' ? 'Số lượng' : 'Quantity'}
+                />
+              </div>
+            )}
 
             <input
               type="text"
@@ -887,6 +1354,41 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         onConfirm={handleConfirmSendOrderGmail}
         onCancel={() => setConfirmReceiptOpen(false)}
       />
+      {/* Quote / Invoice PDF Builder Modal */}
+      {showQuoteModal && (
+        <QuoteInvoiceModal
+          lang={lang}
+          products={products}
+          onClose={() => setShowQuoteModal(false)}
+        />
+      )}
+
+      {/* Thermal A6 Shipping Label & Carrier Tracking Modal */}
+      {labelOrder && (
+        <ShippingLabelModal
+          lang={lang}
+          order={labelOrder}
+          existingShipment={shipmentsMap[labelOrder.id]}
+          onSaved={(rec) =>
+            setShipmentsMap((prev) => ({
+              ...prev,
+              [rec.orderId]: rec,
+            }))
+          }
+          onClose={() => setLabelOrder(null)}
+        />
+      )}
+
+      {/* AI Payment Slip Scanner Modal */}
+      {showSlipScanner && (
+        <PaymentSlipScannerModal
+          uid={uid}
+          actorName={actorName}
+          lang={lang}
+          orders={orders}
+          onClose={() => setShowSlipScanner(false)}
+        />
+      )}
     </div>
   );
 };

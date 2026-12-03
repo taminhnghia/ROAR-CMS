@@ -1,10 +1,12 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Award,
   Check,
   Copy,
   ExternalLink,
   FileSpreadsheet,
+  GitMerge,
   Kanban,
   List,
   MessageSquarePlus,
@@ -25,7 +27,9 @@ import type {
   Lead,
   LeadSegment,
   MediaAsset,
+  Order,
   OutreachStatus,
+  TaskReminder,
   UserRole,
 } from '../types';
 import {
@@ -42,16 +46,25 @@ import {
 } from '../utils/automationEngine';
 import { OutreachQueueModal } from './OutreachQueueModal';
 import { AILeadIntakeModal } from './AILeadIntakeModal';
+import { Customer360Drawer } from './Customer360Drawer';
+import { LeadDedupeModal, findDuplicateLeadClusters } from './LeadDedupeModal';
+import { LeadScoringRoutingPanel } from './LeadScoringRoutingPanel';
 
 interface LeadsViewProps {
   uid: string;
+  actorName?: string;
   lang: Language;
   effectiveRole: UserRole;
   leads: Lead[];
   campaigns: Campaign[];
+  orders: Order[];
+  tasks: TaskReminder[];
   mediaAssets: MediaAsset[];
+  externalSearchQuery?: string;
+  onClearExternalSearch?: () => void;
   onQuickScriptForLead: (lead: Lead) => void;
   onCreateOrderForLead: (lead: Lead) => void;
+  onOpenPortalPreview?: (phone: string) => void;
   onLoadSample: () => Promise<void>;
 }
 
@@ -60,26 +73,52 @@ const STATUSES: OutreachStatus[] = ['new', 'friend_sent', 'connected', 'pitched'
 
 export const LeadsView: React.FC<LeadsViewProps> = ({
   uid,
+  actorName,
   lang,
   effectiveRole,
   leads,
   campaigns,
+  orders,
+  tasks,
   mediaAssets,
+  externalSearchQuery,
+  onClearExternalSearch,
   onQuickScriptForLead,
   onCreateOrderForLead,
+  onOpenPortalPreview,
   onLoadSample,
 }) => {
   const t = getT(lang);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const salesTeam = useMemo(() => loadSalesTeam(), []);
 
-  const [viewMode, setViewMode] = useState<'table' | 'pipeline'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'pipeline' | 'scoring'>('table');
   const [searchQuery, setSearchQuery] = useState('');
   const [segmentFilter, setSegmentFilter] = useState<'all' | LeadSegment>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | OutreachStatus>('all');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showOutreachQueue, setShowOutreachQueue] = useState(false);
   const [showAiIntake, setShowAiIntake] = useState(false);
+  const [showDedupeModal, setShowDedupeModal] = useState(false);
+  const [activeProfileLeadId, setActiveProfileLeadId] = useState<string | null>(null);
+  const duplicateClustersCount = useMemo(
+    () => findDuplicateLeadClusters(leads).length,
+    [leads]
+  );
+  const [draggingLeadId, setDraggingLeadId] = useState<string | null>(null);
+  const [dragOverStage, setDragOverStage] = useState<OutreachStatus | null>(null);
+
+  useEffect(() => {
+    if (externalSearchQuery && externalSearchQuery.trim()) {
+      setSearchQuery(externalSearchQuery.trim());
+      onClearExternalSearch?.();
+    }
+  }, [externalSearchQuery, onClearExternalSearch]);
+
+  const activeProfileLead = useMemo(
+    () => leads.find((l) => l.id === activeProfileLeadId) ?? null,
+    [leads, activeProfileLeadId]
+  );
 
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -369,6 +408,25 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
               </span>
             </button>
           )}
+          <button
+            onClick={() => setShowDedupeModal(true)}
+            className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              duplicateClustersCount > 0
+                ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 hover:bg-amber-100'
+                : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <GitMerge className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            <span>
+              {lang === 'vi'
+                ? duplicateClustersCount > 0
+                  ? `Dọn trùng (${duplicateClustersCount})`
+                  : 'Kiểm tra trùng'
+                : duplicateClustersCount > 0
+                  ? `Dedupe (${duplicateClustersCount})`
+                  : 'Check Duplicates'}
+            </span>
+          </button>
           {effectiveRole === 'manager' && filteredLeads.length > 0 && (
             <button
               disabled={busy}
@@ -455,6 +513,17 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
             >
               <Kanban className="w-3.5 h-3.5" />
               <span>{lang === 'vi' ? 'Phễu bán hàng' : 'Pipeline'}</span>
+            </button>
+            <button
+              onClick={() => setViewMode('scoring')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'scoring'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <Award className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Chấm điểm & Chia Lead' : 'Scoring & Routing'}</span>
             </button>
           </div>
         </div>
@@ -575,8 +644,14 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
         </div>
       )}
 
-      {/* Main Content: Table View vs Pipeline Kanban View */}
-      {viewMode === 'table' ? (
+      {/* Main Content: Scoring & Routing | Table View | Pipeline Kanban View */}
+      {viewMode === 'scoring' ? (
+        <LeadScoringRoutingPanel
+          lang={lang}
+          effectiveRole={effectiveRole}
+          leads={leads}
+        />
+      ) : viewMode === 'table' ? (
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
           {filteredLeads.length === 0 ? (
             <div className="p-12 text-center space-y-4">
@@ -643,9 +718,14 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
                           />
                         </td>
                         <td className="py-3 px-3 align-top">
-                          <div className="font-medium text-slate-900 dark:text-white">
+                          <button
+                            type="button"
+                            onClick={() => setActiveProfileLeadId(lead.id)}
+                            className="font-medium text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 text-left cursor-pointer"
+                            title={lang === 'vi' ? 'Mở hồ sơ khách hàng 360°' : 'Open Customer 360° Profile'}
+                          >
                             {lead.fullName}
-                          </div>
+                          </button>
                           <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-1.5">
                             <select
                               value={lead.segment}
@@ -825,93 +905,157 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
           )}
         </div>
       ) : (
-        /* Kanban Pipeline Board */
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 gap-4 items-start">
-          {STATUSES.map((stage) => {
-            const stageLeads = filteredLeads.filter((l) => l.outreachStatus === stage);
-            const stageValue = stageLeads.reduce((s, l) => s + l.estimatedValue, 0);
-            return (
-              <div
-                key={stage}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
-              >
-                <div className="px-3.5 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-900 dark:text-white">
-                    <span>{t.leads.statuses[stage]}</span>
-                    <span className="font-mono-num text-slate-500">{stageLeads.length}</span>
+        /* Interactive Drag-and-Drop Kanban Pipeline Board */
+        <div className="space-y-2">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {lang === 'vi'
+              ? 'Kéo thả thẻ khách hàng sang cột mới để cập nhật trạng thái & tự chạy chuỗi Drip Follow-up. Bấm vào tên khách để mở hồ sơ 360°.'
+              : 'Drag and drop customer cards across stages to auto-trigger Drip follow-ups. Click any name to open Customer 360°.'}
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 gap-4 items-start">
+            {STATUSES.map((stage) => {
+              const stageLeads = filteredLeads.filter((l) => l.outreachStatus === stage);
+              const stageValue = stageLeads.reduce((s, l) => s + l.estimatedValue, 0);
+              const isDropTarget = dragOverStage === stage;
+              return (
+                <div
+                  key={stage}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (dragOverStage !== stage) setDragOverStage(stage);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverStage === stage) setDragOverStage(null);
+                  }}
+                  onDrop={async (e) => {
+                    e.preventDefault();
+                    const droppedId = e.dataTransfer.getData('text/plain') || draggingLeadId;
+                    setDraggingLeadId(null);
+                    setDragOverStage(null);
+                    if (!droppedId) return;
+                    const droppedLead = leads.find((l) => l.id === droppedId);
+                    if (droppedLead && droppedLead.outreachStatus !== stage) {
+                      await handleStatusChangeWithDrip(droppedLead, stage);
+                    }
+                  }}
+                  className={`rounded-xl border bg-white dark:bg-slate-900 overflow-hidden transition-colors min-h-[180px] ${
+                    isDropTarget
+                      ? 'border-blue-500 ring-2 ring-blue-500/25'
+                      : 'border-slate-200 dark:border-slate-800'
+                  }`}
+                >
+                  <div className="px-3.5 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-900 dark:text-white">
+                      <span>{t.leads.statuses[stage]}</span>
+                      <span className="font-mono-num text-slate-500">{stageLeads.length}</span>
+                    </div>
+                    <div className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400 mt-0.5">
+                      {formatCurrency(stageValue, 'VND')}
+                    </div>
                   </div>
-                  <div className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400 mt-0.5">
-                    {formatCurrency(stageValue, 'VND')}
-                  </div>
-                </div>
 
-                <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                  {stageLeads.length === 0 ? (
-                    <div className="p-4 text-center text-xs text-slate-400">—</div>
-                  ) : (
-                    stageLeads.map((lead) => {
-                      const urls = getSocialLookupUrls(lead.normalizedPhone, lead.fullName);
-                      return (
-                        <div key={lead.id} className="p-3 space-y-2">
-                          <div>
-                            <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                              {lead.fullName}
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {stageLeads.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-slate-400">
+                        {lang === 'vi' ? 'Thả thẻ vào đây' : 'Drop card here'}
+                      </div>
+                    ) : (
+                      stageLeads.map((lead) => {
+                        const urls = getSocialLookupUrls(lead.normalizedPhone, lead.fullName);
+                        return (
+                          <div
+                            key={lead.id}
+                            draggable
+                            onDragStart={(e) => {
+                              setDraggingLeadId(lead.id);
+                              e.dataTransfer.setData('text/plain', lead.id);
+                            }}
+                            onDragEnd={() => {
+                              setDraggingLeadId(null);
+                              setDragOverStage(null);
+                            }}
+                            className={`p-3 space-y-2 cursor-grab active:cursor-grabbing hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors ${
+                              draggingLeadId === lead.id ? 'opacity-50' : ''
+                            }`}
+                          >
+                            <div>
+                              <button
+                                type="button"
+                                onClick={() => setActiveProfileLeadId(lead.id)}
+                                className="text-xs font-semibold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 truncate text-left w-full cursor-pointer"
+                              >
+                                {lead.fullName}
+                              </button>
+                              <div className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400">
+                                {lead.phone} · {t.leads.segments[lead.segment]}
+                                {lead.assignedTo ? ` · ${lead.assignedTo}` : ''}
+                              </div>
+                              <div className="text-[11px] font-mono-num font-medium text-slate-700 dark:text-slate-300 mt-0.5">
+                                {formatCurrency(lead.estimatedValue, 'VND')}
+                              </div>
                             </div>
-                            <div className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400">
-                              {lead.phone} · {t.leads.segments[lead.segment]}
-                              {lead.assignedTo ? ` · ${lead.assignedTo}` : ''}
-                            </div>
-                            <div className="text-[11px] font-mono-num font-medium text-slate-700 dark:text-slate-300 mt-0.5">
-                              {formatCurrency(lead.estimatedValue, 'VND')}
+                            <div className="flex items-center justify-between gap-2 pt-1">
+                              <div className="flex items-center gap-2 text-[11px] font-medium">
+                                <a
+                                  href={urls.zalo}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-blue-600 dark:text-blue-400 hover:underline"
+                                >
+                                  Zalo
+                                </a>
+                                <a
+                                  href={urls.facebook}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-slate-600 dark:text-slate-400 hover:underline"
+                                >
+                                  FB
+                                </a>
+                              </div>
+                              {stage !== 'closed' ? (
+                                <button
+                                  onClick={() => advanceStage(lead)}
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                                  title={lang === 'vi' ? 'Chuyển bước tiếp theo' : 'Advance stage'}
+                                >
+                                  <span>{lang === 'vi' ? 'Tiếp' : 'Next'}</span>
+                                  <ArrowRight className="w-3 h-3" />
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => onCreateOrderForLead(lead)}
+                                  className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                >
+                                  {t.leads.createOrder}
+                                </button>
+                              )}
                             </div>
                           </div>
-                          <div className="flex items-center justify-between gap-2 pt-1">
-                            <div className="flex items-center gap-2 text-[11px] font-medium">
-                              <a
-                                href={urls.zalo}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-blue-600 dark:text-blue-400 hover:underline"
-                              >
-                                Zalo
-                              </a>
-                              <a
-                                href={urls.facebook}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-slate-600 dark:text-slate-400 hover:underline"
-                              >
-                                FB
-                              </a>
-                            </div>
-                            {stage !== 'closed' ? (
-                              <button
-                                onClick={() => advanceStage(lead)}
-                                className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
-                                title={lang === 'vi' ? 'Chuyển bước tiếp theo' : 'Advance stage'}
-                              >
-                                <span>{lang === 'vi' ? 'Tiếp' : 'Next'}</span>
-                                <ArrowRight className="w-3 h-3" />
-                              </button>
-                            ) : (
-                              <button
-                                onClick={() => onCreateOrderForLead(lead)}
-                                className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                              >
-                                {t.leads.createOrder}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
+
+      {/* Customer 360 Timeline Drawer */}
+      <Customer360Drawer
+        uid={uid}
+        actorName={actorName}
+        lang={lang}
+        lead={activeProfileLead}
+        orders={orders}
+        tasks={tasks}
+        onClose={() => setActiveProfileLeadId(null)}
+        onQuickScriptForLead={onQuickScriptForLead}
+        onCreateOrderForLead={onCreateOrderForLead}
+        onOpenPortalPreview={onOpenPortalPreview}
+      />
 
       {/* Omni-Channel Outreach Queue Modal */}
       {showOutreachQueue && queueLeads.length > 0 && (
@@ -1133,6 +1277,20 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
             </div>
           </form>
         </div>
+      )}
+      {showDedupeModal && (
+        <LeadDedupeModal
+          lang={lang}
+          leads={leads}
+          onClose={() => setShowDedupeModal(false)}
+          onMerged={(mergedCount) =>
+            setFeedback(
+              lang === 'vi'
+                ? `Đã gộp sạch ${mergedCount} hồ sơ khách hàng trùng lặp.`
+                : `Merged ${mergedCount} duplicate lead records.`
+            )
+          }
+        />
       )}
     </div>
   );

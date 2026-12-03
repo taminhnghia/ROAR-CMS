@@ -27,6 +27,7 @@ import type {
   UserRole,
 } from '../types';
 import { createCampaign, deleteCampaign, updateCampaign } from '../services/crmService';
+import { SalesRoleplayArena } from './SalesRoleplayArena';
 
 interface CampaignsViewProps {
   uid: string;
@@ -46,6 +47,7 @@ export const CampaignsView: React.FC<CampaignsViewProps> = ({
   onClearPrefill,
 }) => {
   const t = getT(lang);
+  const [activeTool, setActiveTool] = useState<'studio' | 'roleplay'>('studio');
 
   // AI Script Generator state
   const [customerName, setCustomerName] = useState('');
@@ -254,15 +256,48 @@ export const CampaignsView: React.FC<CampaignsViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-          {t.campaigns.title}
-        </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-3xl">
-          {t.campaigns.subtitle}
-        </p>
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            {t.campaigns.title}
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-3xl">
+            {t.campaigns.subtitle}
+          </p>
+        </div>
+
+        <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shrink-0 self-start lg:self-auto">
+          <button
+            type="button"
+            onClick={() => setActiveTool('studio')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              activeTool === 'studio'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>{lang === 'vi' ? 'Kịch bản & Copilot AI' : 'Scripts & Deal Copilot'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTool('roleplay')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              activeTool === 'roleplay'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            <span>{lang === 'vi' ? 'Phòng Tập Chốt Đơn 1-1 (AI)' : 'AI Sales Roleplay 1-on-1'}</span>
+          </button>
+        </div>
       </div>
 
+      {activeTool === 'roleplay' ? (
+        <SalesRoleplayArena lang={lang} />
+      ) : (
+        <>
       {/* Two-Column AI Outreach Builder & Instant Customer Care */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <div className="xl:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
@@ -946,6 +981,8 @@ export const CampaignsView: React.FC<CampaignsViewProps> = ({
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 };

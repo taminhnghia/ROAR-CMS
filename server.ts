@@ -21,6 +21,34 @@ const MEDIA_INDEX_FILE = path.join(UPLOADS_DIR, 'media-index.json');
 const WEBHOOK_QUEUE_FILE = path.join(UPLOADS_DIR, 'webhook-events.json');
 const PLAYBOOKS_FILE = path.join(UPLOADS_DIR, 'playbooks.json');
 const PUBLIC_CATALOG_FILE = path.join(UPLOADS_DIR, 'public-catalog.json');
+const INVENTORY_FILE = path.join(UPLOADS_DIR, 'inventory.json');
+const TARGETS_FILE = path.join(UPLOADS_DIR, 'targets.json');
+const PORTAL_PROFILES_FILE = path.join(UPLOADS_DIR, 'customer-portal.json');
+const DELIVERY_ADDRESSES_FILE = path.join(UPLOADS_DIR, 'delivery-addresses.json');
+const AUDIT_LOGS_FILE = path.join(UPLOADS_DIR, 'audit-logs.json');
+const EXPENSES_FILE = path.join(UPLOADS_DIR, 'expenses.json');
+const SHIPMENTS_FILE = path.join(UPLOADS_DIR, 'shipments.json');
+const AFFILIATES_FILE = path.join(UPLOADS_DIR, 'affiliates.json');
+const CALL_LOGS_FILE = path.join(UPLOADS_DIR, 'call-logs.json');
+const TICKETS_FILE = path.join(UPLOADS_DIR, 'tickets.json');
+const QUOTES_FILE = path.join(UPLOADS_DIR, 'quotes.json');
+const MILESTONES_FILE = path.join(UPLOADS_DIR, 'milestones.json');
+const CONTRACTS_FILE = path.join(UPLOADS_DIR, 'contracts.json');
+const BOOKING_CONFIG_FILE = path.join(UPLOADS_DIR, 'booking-config.json');
+const BOOKINGS_FILE = path.join(UPLOADS_DIR, 'bookings.json');
+const PRICELISTS_FILE = path.join(UPLOADS_DIR, 'pricelists.json');
+const CSAT_FILE = path.join(UPLOADS_DIR, 'csat.json');
+const SUPPLIERS_FILE = path.join(UPLOADS_DIR, 'suppliers.json');
+const PURCHASE_ORDERS_FILE = path.join(UPLOADS_DIR, 'purchase-orders.json');
+const PERMISSIONS_FILE = path.join(UPLOADS_DIR, 'permissions.json');
+const SHIFTS_FILE = path.join(UPLOADS_DIR, 'shifts.json');
+const INBOX_FILE = path.join(UPLOADS_DIR, 'omnichannel-inbox.json');
+const LEAD_SCORING_FILE = path.join(UPLOADS_DIR, 'lead-scoring.json');
+const APPROVALS_FILE = path.join(UPLOADS_DIR, 'approvals.json');
+const COMMISSION_CONFIG_FILE = path.join(UPLOADS_DIR, 'commission-config.json');
+const BATCHES_FILE = path.join(UPLOADS_DIR, 'inventory-batches.json');
+const STOCKTAKES_FILE = path.join(UPLOADS_DIR, 'stocktakes.json');
+const SALES_DOCS_FILE = path.join(UPLOADS_DIR, 'sales-docs.json');
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
@@ -110,6 +138,88 @@ const DEFAULT_PLAYBOOKS: StoredPlaybookItem[] = [
   },
 ];
 
+interface StoredProductItem {
+  id: string;
+  sku: string;
+  name: string;
+  category: string;
+  unit: string;
+  costPrice: number;
+  salePrice: number;
+  stock: number;
+  lowStockThreshold: number;
+  updatedAt: string;
+}
+
+interface StoredTargetConfig {
+  month: string;
+  teamTargetVnd: number;
+  defaultCogsPercent: number;
+  repTargets: Record<string, number>;
+}
+
+const DEFAULT_INVENTORY: StoredProductItem[] = [
+  {
+    id: 'prd_roar_arabica',
+    sku: 'ROAR-ARA-500',
+    name: 'Cà Phê Hạt Arabica Cầu Đất Rang Mộc (500g)',
+    category: 'Cà phê hạt',
+    unit: 'Gói',
+    costPrice: 135000,
+    salePrice: 245000,
+    stock: 42,
+    lowStockThreshold: 15,
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'prd_roar_combo',
+    sku: 'ROAR-COMBO-01',
+    name: 'Combo Văn Phòng Gu Đậm (2kg + Phin Inox)',
+    category: 'Combo bán chạy',
+    unit: 'Combo',
+    costPrice: 480000,
+    salePrice: 890000,
+    stock: 18,
+    lowStockThreshold: 10,
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'prd_roar_b2b',
+    sku: 'ROAR-B2B-10KG',
+    name: 'Gói Sỉ Quán Espresso Blend (10kg)',
+    category: 'Khách sỉ B2B',
+    unit: 'Thùng',
+    costPrice: 1750000,
+    salePrice: 2850000,
+    stock: 6,
+    lowStockThreshold: 8,
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'prd_roar_gift',
+    sku: 'ROAR-GIFT-VIP',
+    name: 'Hộp Quà Tặng VIP Cold Brew & Specialty',
+    category: 'Quà tặng VIP',
+    unit: 'Hộp',
+    costPrice: 320000,
+    salePrice: 650000,
+    stock: 25,
+    lowStockThreshold: 10,
+    updatedAt: new Date().toISOString(),
+  },
+];
+
+const DEFAULT_TARGETS: StoredTargetConfig = {
+  month: new Date().toISOString().slice(0, 7),
+  teamTargetVnd: 150000000,
+  defaultCogsPercent: 52,
+  repTargets: {
+    'Minh Anh': 55000000,
+    'Quốc Hùng': 50000000,
+    'Thảo Linh': 45000000,
+  },
+};
+
 function readJsonFile<T>(filePath: string, fallback: T): T {
   try {
     if (!fs.existsSync(filePath)) return fallback;
@@ -131,6 +241,9 @@ const WEBHOOK_TOKEN =
 
 // Serve ONLY the public uploaded images directory, never internal JSON queues
 app.use('/uploads/media', express.static(MEDIA_DIR));
+app.use('/uploads', (_req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
 
 function getGeminiClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -883,6 +996,7 @@ app.post('/api/public/submit', (req, res) => {
     quantity = 1,
     notes = '',
     source = 'public-link',
+    refCode = '',
     mode = 'order',
   } = req.body ?? {};
 
@@ -899,16 +1013,22 @@ app.post('/api/public/submit', (req, res) => {
   const totalAmount = mode === 'lead' ? 0 : (selectedItem?.priceVnd || 0) * qty;
   const orderCode = `KV-${Math.floor(100000 + Math.random() * 900000)}`;
   const cleanSource = String(source || 'public-link').replace(/[^a-zA-Z0-9._\-]/g, '').slice(0, 48) || 'public-link';
+  const cleanRef = String(refCode || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 32);
   const itemsSummary =
     mode === 'lead'
       ? `Đăng ký tư vấn (${selectedItem?.name || 'Sản phẩm'})`
       : `${selectedItem?.name || 'Gói sản phẩm'} x${qty}`;
 
+  const noteSuffix = cleanRef ? ` [REF: ${cleanRef}]` : '';
   const event: PendingWebhookEvent = {
     id: `whpub_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
     kind: 'public_order',
     receivedAt: new Date().toISOString(),
-    source: cleanSource,
+    source: cleanRef ? `ref-${cleanRef}` : cleanSource,
     payload: {
       fullName: cleanName,
       phone: cleanPhone,
@@ -917,24 +1037,3186 @@ app.post('/api/public/submit', (req, res) => {
       amount: totalAmount,
       bankCode: catalog.bankCode,
       mode: mode === 'lead' ? 'lead' : 'order',
-      notes: String(notes || '').trim().slice(0, 500),
+      refCode: cleanRef || undefined,
+      notes: `${String(notes || '').trim().slice(0, 450)}${noteSuffix}`.trim(),
     },
   };
 
   const queue = readJsonFile<PendingWebhookEvent[]>(WEBHOOK_QUEUE_FILE, []);
   writeJsonFile(WEBHOOK_QUEUE_FILE, [event, ...queue].slice(0, 120));
 
+  // Auto-credit matching Affiliate / Referral partner if refCode was used
+  if (cleanRef && totalAmount > 0) {
+    const affiliates = readJsonFile<StoredAffiliatePartner[]>(AFFILIATES_FILE, []);
+    let matched = false;
+    const updatedAff = affiliates.map((a) => {
+      if (a.code.toUpperCase() === cleanRef) {
+        matched = true;
+        return {
+          ...a,
+          ordersCount: a.ordersCount + 1,
+          referredRevenueVnd: a.referredRevenueVnd + totalAmount,
+        };
+      }
+      return a;
+    });
+    if (matched) {
+      writeJsonFile(AFFILIATES_FILE, updatedAff);
+    }
+  }
+
   res.status(201).json({
     ok: true,
     orderCode,
     itemsSummary,
     amount: totalAmount,
+    refCode: cleanRef || undefined,
     bank: {
       bankCode: catalog.bankCode,
       accountNumber: catalog.accountNumber,
       accountName: catalog.accountName,
     },
   });
+});
+
+// ============================================================================
+// INVENTORY & COST-OF-GOODS (GROSS PROFIT) ROUTES
+// ============================================================================
+
+app.get('/api/inventory', (_req, res) => {
+  const items = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+  res.json({ items });
+});
+
+app.post('/api/inventory', (req, res) => {
+  const body = req.body || {};
+  const name = String(body.name || '').trim().slice(0, 140);
+  if (!name) {
+    res.status(400).json({ error: 'Tên sản phẩm không được để trống.' });
+    return;
+  }
+
+  const items = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+  const existingId = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : '';
+  const sku =
+    String(body.sku || '')
+      .trim()
+      .toUpperCase()
+      .slice(0, 36) || `SKU-${Date.now().toString(36).toUpperCase().slice(-5)}`;
+
+  const record: StoredProductItem = {
+    id: existingId || `prd_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    sku,
+    name,
+    category: String(body.category || 'Sản phẩm').trim().slice(0, 60),
+    unit: String(body.unit || 'Cái').trim().slice(0, 24),
+    costPrice: Math.max(0, Number(body.costPrice) || 0),
+    salePrice: Math.max(0, Number(body.salePrice) || 0),
+    stock: Math.max(0, Math.floor(Number(body.stock) || 0)),
+    lowStockThreshold: Math.max(0, Math.floor(Number(body.lowStockThreshold) || 5)),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const idx = items.findIndex((i) => i.id === record.id);
+  const updated =
+    idx >= 0 ? items.map((i, k) => (k === idx ? record : i)) : [record, ...items];
+  writeJsonFile(INVENTORY_FILE, updated.slice(0, 200));
+  res.status(idx >= 0 ? 200 : 201).json({ item: record, items: updated });
+});
+
+app.post('/api/inventory/deduct', (req, res) => {
+  const { productId, quantity } = req.body || {};
+  const qty = Math.max(1, Math.min(10000, Math.floor(Number(quantity) || 1)));
+  if (!productId || typeof productId !== 'string') {
+    res.status(400).json({ error: 'productId is required' });
+    return;
+  }
+  const items = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+  let matched: StoredProductItem | null = null;
+  const updated = items.map((item) => {
+    if (item.id === productId) {
+      matched = {
+        ...item,
+        stock: Math.max(0, item.stock - qty),
+        updatedAt: new Date().toISOString(),
+      };
+      return matched;
+    }
+    return item;
+  });
+  if (!matched) {
+    res.status(404).json({ error: 'Product not found' });
+    return;
+  }
+  writeJsonFile(INVENTORY_FILE, updated);
+  res.json({ item: matched, items: updated });
+});
+
+app.delete('/api/inventory/:id', (req, res) => {
+  const { id } = req.params;
+  const items = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+  const remaining = items.filter((i) => i.id !== id);
+  writeJsonFile(INVENTORY_FILE, remaining);
+  res.json({ ok: true, items: remaining });
+});
+
+// ============================================================================
+// MONTHLY TARGETS (OKR) & COGS CONFIG ROUTES
+// ============================================================================
+
+app.get('/api/targets', (_req, res) => {
+  const config = readJsonFile<StoredTargetConfig>(TARGETS_FILE, DEFAULT_TARGETS);
+  res.json({ config });
+});
+
+app.post('/api/targets', (req, res) => {
+  const raw = req.body?.config || req.body || {};
+  const current = readJsonFile<StoredTargetConfig>(TARGETS_FILE, DEFAULT_TARGETS);
+  const cleanRepTargets: Record<string, number> = {};
+  if (raw.repTargets && typeof raw.repTargets === 'object') {
+    for (const [k, v] of Object.entries(raw.repTargets as Record<string, unknown>)) {
+      const name = String(k).trim().slice(0, 80);
+      if (name) cleanRepTargets[name] = Math.max(0, Number(v) || 0);
+    }
+  } else {
+    Object.assign(cleanRepTargets, current.repTargets);
+  }
+
+  const next: StoredTargetConfig = {
+    month:
+      typeof raw.month === 'string' && /^\d{4}-\d{2}$/.test(raw.month)
+        ? raw.month
+        : current.month,
+    teamTargetVnd: Math.max(0, Number(raw.teamTargetVnd ?? current.teamTargetVnd) || 0),
+    defaultCogsPercent: Math.min(
+      95,
+      Math.max(0, Number(raw.defaultCogsPercent ?? current.defaultCogsPercent) || 50)
+    ),
+    repTargets: cleanRepTargets,
+  };
+  writeJsonFile(TARGETS_FILE, next);
+  res.json({ config: next });
+});
+
+// ============================================================================
+// AI VOICE COMMAND PARSER (NATURAL SPEECH -> CRM ACTION)
+// ============================================================================
+
+app.post('/api/ai/voice-command', async (req, res) => {
+  try {
+    const { transcript, language = 'vi' } = req.body || {};
+    const cleanText = String(transcript || '').trim().slice(0, 600);
+    if (!cleanText) {
+      res.status(400).json({ error: 'Nội dung lệnh giọng nói đang trống.' });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const prompt = `You are the voice command router inside KovaCRM (Vietnamese & English Sales CRM).
+Parse the user's spoken command into a single structured action:
+User command: "${cleanText}"
+Language: ${language === 'en' ? 'English' : 'Vietnamese'}
+
+Supported intents:
+- "create_task": user wants to schedule a reminder/call/meeting/follow-up (extract taskTitle, taskCustomerName, taskHoursFromNow default 2 or 24 if "ngày mai"/"tomorrow", taskPriority: high/medium/low).
+- "search_lead": user wants to find/lookup a customer by name or phone number (extract searchQuery, set targetTab="leads").
+- "navigate": user wants to open a tab (targetTab: dashboard | leads | campaigns | orders | inventory | tasks | automation | reports | settings).
+- "morning_briefing": user asks for today's briefing/summary/report aloud ("bản tin sáng", "báo cáo hôm nay", "morning briefing").
+- "unknown": command does not match any of the above.
+
+Return a short helpful "summary" in ${language === 'en' ? 'English' : 'Vietnamese'} confirming what will happen.`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            intent: {
+              type: Type.STRING,
+              enum: ['create_task', 'search_lead', 'navigate', 'morning_briefing', 'unknown'],
+            },
+            summary: { type: Type.STRING },
+            targetTab: {
+              type: Type.STRING,
+              enum: [
+                'dashboard',
+                'leads',
+                'campaigns',
+                'orders',
+                'inventory',
+                'tasks',
+                'automation',
+                'reports',
+                'settings',
+              ],
+            },
+            searchQuery: { type: Type.STRING },
+            taskTitle: { type: Type.STRING },
+            taskCustomerName: { type: Type.STRING },
+            taskHoursFromNow: { type: Type.NUMBER },
+            taskPriority: { type: Type.STRING, enum: ['low', 'medium', 'high'] },
+          },
+          required: ['intent', 'summary'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    res.json(parsed);
+  } catch (err) {
+    console.error('AI voice-command error:', err);
+    res.status(500).json({ error: 'Không phân tích được lệnh giọng nói. Vui lòng thử lại.' });
+  }
+});
+
+// ============================================================================
+// AI PAYMENT SLIP / BANK TRANSFER RECEIPT SCANNER (MULTIMODAL VISION)
+// ============================================================================
+
+app.post('/api/ai/scan-payment-slip', async (req, res) => {
+  try {
+    const { imageBase64, mimeType = 'image/jpeg', pendingOrders = [], language = 'vi' } =
+      req.body || {};
+
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
+      res.status(400).json({ error: 'Vui lòng dán hoặc tải lên ảnh bill chuyển khoản.' });
+      return;
+    }
+
+    const cleanedBase64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+    if (cleanedBase64.length < 100) {
+      res.status(400).json({ error: 'Ảnh bill không hợp lệ hoặc quá nhỏ.' });
+      return;
+    }
+
+    const safeMime = /^image\/(png|jpeg|jpg|webp|gif)$/i.test(String(mimeType))
+      ? String(mimeType).replace('image/jpg', 'image/jpeg')
+      : 'image/jpeg';
+
+    const compactPending = Array.isArray(pendingOrders)
+      ? pendingOrders.slice(0, 40).map((o: Record<string, unknown>) => ({
+          id: String(o.id || ''),
+          orderCode: String(o.orderCode || ''),
+          customerName: String(o.customerName || ''),
+          customerPhone: String(o.customerPhone || ''),
+          amount: Number(o.amount) || 0,
+          currency: String(o.currency || 'VND'),
+        }))
+      : [];
+
+    const ai = getGeminiClient();
+    const prompt = `You are a Vietnamese bank transfer & VietQR payment slip verification assistant for KovaCRM.
+Inspect the attached bank transfer screenshot carefully and extract:
+1. amountVnd (numeric integer in VND, e.g. 1250000; 0 if unreadable)
+2. bankName (e.g. Vietcombank, Techcombank, MB Bank, ACB, MoMo...)
+3. senderName (sender's name if visible, else "")
+4. transferMemo (exact transfer remark / nội dung chuyển khoản)
+5. detectedOrderCode (order code like KV-123456 if present in memo, else "")
+6. matchedOrderId: compare detectedOrderCode, transferMemo, senderName, and amountVnd against this list of currently UNPAID CRM orders:
+${JSON.stringify(compactPending)}
+Return the exact "id" of the best matching unpaid order, or "" if no order matches.
+7. confidence: "high" if order code or exact amount+name matches clearly; "medium" if amount matches partially; "low" if uncertain.
+8. thankYouMessage: a warm, natural 1-2 sentence ${language === 'en' ? 'English' : 'Vietnamese'} Zalo message confirming receipt of payment and thanking the customer.
+9. warning: optional short warning if the transferred amount differs from the matched order amount or if receipt looks incomplete, else "".`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: {
+        parts: [
+          {
+            inlineData: {
+              mimeType: safeMime,
+              data: cleanedBase64,
+            },
+          },
+          { text: prompt },
+        ],
+      },
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            amountVnd: { type: Type.NUMBER },
+            bankName: { type: Type.STRING },
+            senderName: { type: Type.STRING },
+            transferMemo: { type: Type.STRING },
+            detectedOrderCode: { type: Type.STRING },
+            matchedOrderId: { type: Type.STRING },
+            confidence: { type: Type.STRING, enum: ['high', 'medium', 'low'] },
+            thankYouMessage: { type: Type.STRING },
+            warning: { type: Type.STRING },
+          },
+          required: [
+            'amountVnd',
+            'bankName',
+            'senderName',
+            'transferMemo',
+            'detectedOrderCode',
+            'matchedOrderId',
+            'confidence',
+            'thankYouMessage',
+          ],
+        },
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    res.json({ result: parsed });
+  } catch (err) {
+    console.error('AI scan-payment-slip error:', err);
+    res.status(500).json({ error: 'Không quét được ảnh bill chuyển khoản. Vui lòng thử lại.' });
+  }
+});
+
+// ============================================================================
+// CUSTOMER LOYALTY PORTAL & 1-TAP RE-ORDER ROUTES
+// ============================================================================
+
+interface StoredPortalProfile {
+  normalizedPhone: string;
+  displayPhone: string;
+  fullName: string;
+  tier: 'bronze' | 'silver' | 'gold' | 'diamond';
+  points: number;
+  totalSpentVnd: number;
+  nextTierTargetVnd: number;
+  orders: Array<{
+    orderCode: string;
+    itemsSummary: string;
+    amount: number;
+    currency: 'VND' | 'USD';
+    paymentStatus: string;
+    orderStatus: string;
+    createdAtIso: string;
+  }>;
+  updatedAt: string;
+}
+
+function normalizePhoneDigits(raw: string): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.startsWith('84') && digits.length >= 10) {
+    return `0${digits.slice(2)}`;
+  }
+  return digits;
+}
+
+app.post('/api/portal/sync', (req, res) => {
+  const incoming = Array.isArray(req.body?.profiles) ? req.body.profiles : [];
+  const existing = readJsonFile<Record<string, StoredPortalProfile>>(PORTAL_PROFILES_FILE, {});
+  const next: Record<string, StoredPortalProfile> = { ...existing };
+
+  for (const raw of incoming.slice(0, 300)) {
+    const key = normalizePhoneDigits(String(raw.normalizedPhone || raw.displayPhone || ''));
+    if (key.length < 7) continue;
+    next[key] = {
+      normalizedPhone: key,
+      displayPhone: String(raw.displayPhone || key).slice(0, 32),
+      fullName: String(raw.fullName || 'Khách hàng thân thiết').slice(0, 120),
+      tier: ['bronze', 'silver', 'gold', 'diamond'].includes(raw.tier) ? raw.tier : 'bronze',
+      points: Math.max(0, Math.floor(Number(raw.points) || 0)),
+      totalSpentVnd: Math.max(0, Number(raw.totalSpentVnd) || 0),
+      nextTierTargetVnd: Math.max(0, Number(raw.nextTierTargetVnd) || 5_000_000),
+      orders: Array.isArray(raw.orders) ? raw.orders.slice(0, 30) : [],
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  writeJsonFile(PORTAL_PROFILES_FILE, next);
+  res.json({ ok: true, count: Object.keys(next).length });
+});
+
+app.get('/api/portal/:phone', (req, res) => {
+  const queryDigits = normalizePhoneDigits(req.params.phone || '');
+  if (queryDigits.length < 7) {
+    res.status(400).json({ error: 'Số điện thoại tra cứu không hợp lệ.' });
+    return;
+  }
+  const allProfiles = readJsonFile<Record<string, StoredPortalProfile>>(PORTAL_PROFILES_FILE, {});
+  let profile = allProfiles[queryDigits];
+  if (!profile) {
+    const tail = queryDigits.slice(-8);
+    const matchKey = Object.keys(allProfiles).find((k) => k.endsWith(tail));
+    if (matchKey) profile = allProfiles[matchKey];
+  }
+  const store = readJsonFile<PublicStoreConfig>(PUBLIC_CATALOG_FILE, DEFAULT_PUBLIC_CATALOG);
+  if (!profile) {
+    res.status(404).json({ error: 'Không tìm thấy thẻ thành viên cho số điện thoại này.', store });
+    return;
+  }
+  res.json({ profile, store });
+});
+
+app.post('/api/portal/reorder', (req, res) => {
+  const body = req.body || {};
+  const phone = String(body.phone || '').trim().slice(0, 32);
+  const fullName = String(body.fullName || 'Khách thành viên').trim().slice(0, 120);
+  const itemsSummary = String(body.itemsSummary || '').trim().slice(0, 350);
+  const amount = Math.max(0, Number(body.amount) || 0);
+  const notes = String(body.notes || '').trim().slice(0, 400);
+
+  if (!phone || !itemsSummary) {
+    res.status(400).json({ error: 'Thiếu thông tin đặt lại đơn.' });
+    return;
+  }
+
+  const store = readJsonFile<PublicStoreConfig>(PUBLIC_CATALOG_FILE, DEFAULT_PUBLIC_CATALOG);
+  const queue = readJsonFile<PendingWebhookEvent[]>(WEBHOOK_QUEUE_FILE, []);
+  const event: PendingWebhookEvent = {
+    id: `wh_reorder_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    kind: 'public_order',
+    receivedAt: new Date().toISOString(),
+    source: 'loyalty-portal',
+    payload: {
+      mode: 'order',
+      fullName,
+      phone,
+      itemsSummary: `[Đặt lại 1-chạm] ${itemsSummary}`,
+      amount,
+      notes,
+      bankCode: store.bankCode || 'VCB',
+    },
+  };
+  queue.push(event);
+  writeJsonFile(WEBHOOK_QUEUE_FILE, queue.slice(-200));
+  res.status(201).json({ ok: true, id: event.id, store });
+});
+
+// ============================================================================
+// DELIVERY ROUTE & FIELD ADDRESSES ROUTES
+// ============================================================================
+
+interface StoredDeliveryAddress {
+  key: string;
+  address: string;
+  district: string;
+  note: string;
+  updatedAt: string;
+}
+
+app.get('/api/routes/addresses', (_req, res) => {
+  const map = readJsonFile<Record<string, StoredDeliveryAddress>>(DELIVERY_ADDRESSES_FILE, {});
+  res.json({ addresses: map });
+});
+
+app.post('/api/routes/addresses', (req, res) => {
+  const body = req.body || {};
+  const key = String(body.key || '').trim().slice(0, 80);
+  if (!key) {
+    res.status(400).json({ error: 'key is required' });
+    return;
+  }
+  const map = readJsonFile<Record<string, StoredDeliveryAddress>>(DELIVERY_ADDRESSES_FILE, {});
+  map[key] = {
+    key,
+    address: String(body.address || '').trim().slice(0, 240),
+    district: String(body.district || '').trim().slice(0, 80),
+    note: String(body.note || '').trim().slice(0, 200),
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonFile(DELIVERY_ADDRESSES_FILE, map);
+  res.json({ item: map[key], addresses: map });
+});
+
+// ============================================================================
+// OPERATIONAL AUDIT LOG ROUTES
+// ============================================================================
+
+interface StoredAuditLog {
+  id: string;
+  actor: string;
+  action: string;
+  entityLabel: string;
+  detail: string;
+  createdAt: string;
+}
+
+app.get('/api/audit-logs', (_req, res) => {
+  const logs = readJsonFile<StoredAuditLog[]>(AUDIT_LOGS_FILE, []);
+  res.json({ logs });
+});
+
+app.post('/api/audit-logs', (req, res) => {
+  const body = req.body || {};
+  const action = String(body.action || 'system').trim().slice(0, 48);
+  const entityLabel = String(body.entityLabel || '').trim().slice(0, 120);
+  const detail = String(body.detail || '').trim().slice(0, 320);
+  if (!entityLabel && !detail) {
+    res.status(400).json({ error: 'Audit entry requires entityLabel or detail' });
+    return;
+  }
+  const logs = readJsonFile<StoredAuditLog[]>(AUDIT_LOGS_FILE, []);
+  const entry: StoredAuditLog = {
+    id: `aud_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    actor: String(body.actor || 'Hệ thống').trim().slice(0, 80),
+    action,
+    entityLabel,
+    detail,
+    createdAt: new Date().toISOString(),
+  };
+  const updated = [entry, ...logs].slice(0, 300);
+  writeJsonFile(AUDIT_LOGS_FILE, updated);
+  res.status(201).json({ entry, logs: updated });
+});
+
+// ============================================================================
+// AI SALES ROLEPLAY COACH (INTERACTIVE 1-ON-1 CLOSING SPARRING)
+// ============================================================================
+
+const ROLEPLAY_PERSONAS: Record<string, string> = {
+  price_skeptic:
+    'A sharp Vietnamese buyer who says your product is 25% more expensive than a competitor they saw on Shopee/Facebook and asks for a big discount before buying.',
+  b2b_wholesale:
+    'A busy coffee shop / retail store owner buying wholesale who demands 30-day credit terms, lowest wholesale unit cost, and proof of consistent supply quality.',
+  delay_staller:
+    'A polite but hesitant customer who keeps saying "để anh/chị suy nghĩ thêm" or "để hỏi ý kiến vợ/sếp đã" unless the sales rep creates real urgency and lowers risk.',
+  past_complaint:
+    'A returning customer who liked the product previously but was frustrated because the last shipment arrived 1 day late; needs empathy, reassurance, and a smart recovery offer.',
+};
+
+app.post('/api/ai/roleplay', async (req, res) => {
+  try {
+    const {
+      persona = 'price_skeptic',
+      productContext = 'Cà phê hạt rang mộc & Combo quà tặng cao cấp',
+      history = [],
+      salesMessage = '',
+      language = 'vi',
+    } = req.body || {};
+
+    const cleanSalesMsg = String(salesMessage || '').trim().slice(0, 800);
+    if (!cleanSalesMsg) {
+      res.status(400).json({ error: 'Vui lòng nhập câu trả lời chốt đơn của bạn.' });
+      return;
+    }
+
+    const personaDesc =
+      ROLEPLAY_PERSONAS[String(persona)] || ROLEPLAY_PERSONAS.price_skeptic;
+
+    const compactHistory = Array.isArray(history)
+      ? history.slice(-10).map((m: Record<string, unknown>) => ({
+          role: m.role === 'sales' ? 'Sales Rep' : 'Customer',
+          text: String(m.text || '').slice(0, 400),
+        }))
+      : [];
+
+    const ai = getGeminiClient();
+    const prompt = `You are playing TWO roles inside KovaCRM Sales Training Arena:
+1) A realistic tough buyer persona: ${personaDesc}
+   Product/Offer context: ${String(productContext).slice(0, 200)}
+2) A senior Vietnamese sales closing coach evaluating the sales rep's latest reply.
+
+Conversation so far:
+${JSON.stringify(compactHistory)}
+
+Sales rep's latest reply:
+"${cleanSalesMsg}"
+
+Instructions:
+- Language: ${language === 'en' ? 'English' : 'Vietnamese'}.
+- "customerReply": Reply naturally in character as the buyer (1-3 concise sentences). If the sales rep handled the objection brilliantly with empathy, value, and a clear CTA, soften up or agree to place an order (set dealClosed=true). Otherwise push back realistically.
+- "turnScore": Integer 0 to 100 grading the sales rep's latest reply (empathy, value framing, objection handling, clear CTA).
+- "coachingFeedback": 1-2 short, actionable coaching tips explaining what worked and what to sharpen.
+- "betterReplyExample": A crisp 10/10 model Zalo response the rep could have sent instead.
+- "dealProgressPct": Integer 0 to 100 showing how close the buyer is to closing right now.
+- "dealClosed": boolean true ONLY if the buyer explicitly agrees to order/transfer now.`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            customerReply: { type: Type.STRING },
+            turnScore: { type: Type.INTEGER },
+            coachingFeedback: { type: Type.STRING },
+            betterReplyExample: { type: Type.STRING },
+            dealProgressPct: { type: Type.INTEGER },
+            dealClosed: { type: Type.BOOLEAN },
+          },
+          required: [
+            'customerReply',
+            'turnScore',
+            'coachingFeedback',
+            'betterReplyExample',
+            'dealProgressPct',
+            'dealClosed',
+          ],
+        },
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    res.json({ result: parsed });
+  } catch (err) {
+    console.error('AI roleplay error:', err);
+    res.status(500).json({ error: 'Không kết nối được phòng tập AI. Vui lòng thử lại.' });
+  }
+});
+
+// ============================================================================
+// NATIVE VIETNAMESE & ENGLISH NEURAL TTS (Gemini 3.8 Flash Lite TTS)
+// ============================================================================
+
+const ttsCache = new Map<string, string>();
+
+app.post('/api/ai/tts', async (req, res) => {
+  try {
+    const { text = '', language = 'vi' } = req.body || {};
+    const cleanText = String(text || '').trim().slice(0, 700);
+    if (!cleanText) {
+      res.status(400).json({ error: 'Text is required for TTS.' });
+      return;
+    }
+    const lang: 'vi' | 'en' = language === 'en' ? 'en' : 'vi';
+    const cacheKey = `${lang}::${cleanText}`;
+    const cached = ttsCache.get(cacheKey);
+    if (cached) {
+      res.json({ audioBase64: cached, mimeType: 'audio/wav', cached: true });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured.' });
+      return;
+    }
+    const ttsAi = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+
+    const response = await ttsAi.models.generateContent({
+      model: 'gemini-3.8-flash-lite-tts',
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: cleanText }],
+        },
+      ],
+      config: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: lang === 'vi' ? 'Kore' : 'Zephyr' },
+          },
+        },
+      },
+    });
+
+    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    if (!base64Audio) {
+      res.status(502).json({ error: 'No audio returned from TTS model.' });
+      return;
+    }
+
+    if (ttsCache.size >= 24) {
+      const oldestKey = ttsCache.keys().next().value;
+      if (oldestKey) ttsCache.delete(oldestKey);
+    }
+    ttsCache.set(cacheKey, base64Audio);
+
+    res.json({ audioBase64: base64Audio, mimeType: 'audio/wav' });
+  } catch (err) {
+    console.error('AI TTS error:', err);
+    res.status(500).json({ error: 'TTS generation failed.' });
+  }
+});
+
+// ============================================================================
+// CASHFLOW OPERATING EXPENSES (NET P&L LEDGER)
+// ============================================================================
+
+interface StoredExpenseItem {
+  id: string;
+  date: string;
+  category: 'ads' | 'shipping' | 'packaging' | 'rent' | 'salary' | 'other';
+  description: string;
+  amountVnd: number;
+  createdAt: string;
+}
+
+const VALID_EXPENSE_CATEGORIES = new Set([
+  'ads',
+  'shipping',
+  'packaging',
+  'rent',
+  'salary',
+  'other',
+]);
+
+app.get('/api/expenses', (_req, res) => {
+  const items = readJsonFile<StoredExpenseItem[]>(EXPENSES_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/expenses', (req, res) => {
+  const body = req.body || {};
+  const description = String(body.description || '').trim().slice(0, 180);
+  const amountVnd = Math.max(0, Math.round(Number(body.amountVnd) || 0));
+  if (!description || amountVnd <= 0) {
+    res.status(400).json({ error: 'Vui lòng nhập nội dung chi và số tiền hợp lệ.' });
+    return;
+  }
+  const cat = VALID_EXPENSE_CATEGORIES.has(String(body.category))
+    ? (String(body.category) as StoredExpenseItem['category'])
+    : 'other';
+  const dateStr =
+    typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date)
+      ? body.date
+      : new Date().toISOString().slice(0, 10);
+
+  const item: StoredExpenseItem = {
+    id: `exp_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    date: dateStr,
+    category: cat,
+    description,
+    amountVnd,
+    createdAt: new Date().toISOString(),
+  };
+  const existing = readJsonFile<StoredExpenseItem[]>(EXPENSES_FILE, []);
+  const next = [item, ...existing].slice(0, 500);
+  writeJsonFile(EXPENSES_FILE, next);
+  res.status(201).json({ item, items: next });
+});
+
+app.delete('/api/expenses/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredExpenseItem[]>(EXPENSES_FILE, []);
+  const next = existing.filter((x) => x.id !== id);
+  writeJsonFile(EXPENSES_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ============================================================================
+// SHIPPING LABELS & CARRIER TRACKING CODES
+// ============================================================================
+
+interface StoredShipmentRecord {
+  orderId: string;
+  orderCode: string;
+  carrier: 'GHN' | 'GHTK' | 'ViettelPost' | 'J&T' | 'GrabExpress' | 'Ahamove';
+  trackingCode: string;
+  codAmount: number;
+  note: string;
+  updatedAt: string;
+}
+
+const VALID_CARRIERS = new Set(['GHN', 'GHTK', 'ViettelPost', 'J&T', 'GrabExpress', 'Ahamove']);
+
+app.get('/api/shipments', (_req, res) => {
+  const map = readJsonFile<Record<string, StoredShipmentRecord>>(SHIPMENTS_FILE, {});
+  res.json({ shipments: map });
+});
+
+app.post('/api/shipments', (req, res) => {
+  const body = req.body || {};
+  const orderId = String(body.orderId || '').trim().slice(0, 80);
+  if (!orderId) {
+    res.status(400).json({ error: 'orderId is required' });
+    return;
+  }
+  const carrier = VALID_CARRIERS.has(String(body.carrier))
+    ? (String(body.carrier) as StoredShipmentRecord['carrier'])
+    : 'GHN';
+  const record: StoredShipmentRecord = {
+    orderId,
+    orderCode: String(body.orderCode || '').trim().slice(0, 40),
+    carrier,
+    trackingCode: String(body.trackingCode || '').trim().toUpperCase().slice(0, 60),
+    codAmount: Math.max(0, Math.round(Number(body.codAmount) || 0)),
+    note: String(body.note || '').trim().slice(0, 220),
+    updatedAt: new Date().toISOString(),
+  };
+  const existing = readJsonFile<Record<string, StoredShipmentRecord>>(SHIPMENTS_FILE, {});
+  existing[orderId] = record;
+  writeJsonFile(SHIPMENTS_FILE, existing);
+  res.json({ shipment: record, shipments: existing });
+});
+
+// ============================================================================
+// AFFILIATE / REFERRAL PARTNER TRACKER
+// ============================================================================
+
+interface StoredAffiliatePartner {
+  id: string;
+  name: string;
+  phone: string;
+  code: string;
+  commissionPct: number;
+  ordersCount: number;
+  referredRevenueVnd: number;
+  createdAt: string;
+}
+
+app.get('/api/affiliates', (_req, res) => {
+  const items = readJsonFile<StoredAffiliatePartner[]>(AFFILIATES_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/affiliates', (req, res) => {
+  const body = req.body || {};
+  const name = String(body.name || '').trim().slice(0, 100);
+  const rawCode = String(body.code || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 24);
+  if (!name) {
+    res.status(400).json({ error: 'Vui lòng nhập tên cộng tác viên / người giới thiệu.' });
+    return;
+  }
+  const existing = readJsonFile<StoredAffiliatePartner[]>(AFFILIATES_FILE, []);
+  const code =
+    rawCode ||
+    `CTV${Math.floor(100 + Math.random() * 900)}`;
+
+  if (existing.some((a) => a.code.toUpperCase() === code)) {
+    res.status(409).json({ error: `Mã giới thiệu "${code}" đã tồn tại.` });
+    return;
+  }
+
+  const partner: StoredAffiliatePartner = {
+    id: `aff_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    name,
+    phone: String(body.phone || '').trim().slice(0, 24),
+    code,
+    commissionPct: Math.min(50, Math.max(1, Number(body.commissionPct) || 10)),
+    ordersCount: 0,
+    referredRevenueVnd: 0,
+    createdAt: new Date().toISOString(),
+  };
+  const next = [partner, ...existing].slice(0, 200);
+  writeJsonFile(AFFILIATES_FILE, next);
+  res.status(201).json({ item: partner, items: next });
+});
+
+app.post('/api/affiliates/record', (req, res) => {
+  const body = req.body || {};
+  const code = String(body.code || '').trim().toUpperCase();
+  const amountVnd = Math.max(0, Math.round(Number(body.amountVnd) || 0));
+  if (!code || amountVnd <= 0) {
+    res.status(400).json({ error: 'Mã CTV và giá trị đơn hàng là bắt buộc.' });
+    return;
+  }
+  const existing = readJsonFile<StoredAffiliatePartner[]>(AFFILIATES_FILE, []);
+  let found = false;
+  const next = existing.map((a) => {
+    if (a.code.toUpperCase() === code) {
+      found = true;
+      return {
+        ...a,
+        ordersCount: a.ordersCount + 1,
+        referredRevenueVnd: a.referredRevenueVnd + amountVnd,
+      };
+    }
+    return a;
+  });
+  if (!found) {
+    res.status(404).json({ error: 'Không tìm thấy mã cộng tác viên.' });
+    return;
+  }
+  writeJsonFile(AFFILIATES_FILE, next);
+  res.json({ items: next });
+});
+
+app.delete('/api/affiliates/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredAffiliatePartner[]>(AFFILIATES_FILE, []);
+  const next = existing.filter((a) => a.id !== id);
+  writeJsonFile(AFFILIATES_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ============================================================================
+// VOICE CALL LOGS + AI SUMMARY & NEXT-STEP SCHEDULER
+// ============================================================================
+
+interface StoredCallLogEntry {
+  id: string;
+  normalizedPhone: string;
+  customerName: string;
+  rawTranscript: string;
+  summaryBullets: string[];
+  sentiment: 'positive' | 'neutral' | 'hesitant';
+  nextTaskTitle: string;
+  createdAt: string;
+}
+
+app.get('/api/call-logs', (req, res) => {
+  const phoneFilter = String(req.query.phone || '').replace(/\D/g, '');
+  const logs = readJsonFile<StoredCallLogEntry[]>(CALL_LOGS_FILE, []);
+  const items = phoneFilter
+    ? logs.filter((l) => l.normalizedPhone.endsWith(phoneFilter.slice(-8)))
+    : logs;
+  res.json({ items: items.slice(0, 50) });
+});
+
+app.post('/api/call-logs', (req, res) => {
+  const body = req.body || {};
+  const normalizedPhone = String(body.normalizedPhone || '').replace(/\D/g, '').slice(0, 20);
+  const rawTranscript = String(body.rawTranscript || '').trim().slice(0, 2000);
+  if (!normalizedPhone || !rawTranscript) {
+    res.status(400).json({ error: 'Thiếu SĐT khách hoặc nội dung ghi chú cuộc gọi.' });
+    return;
+  }
+  const entry: StoredCallLogEntry = {
+    id: `call_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    normalizedPhone,
+    customerName: String(body.customerName || 'Khách hàng').trim().slice(0, 100),
+    rawTranscript,
+    summaryBullets: Array.isArray(body.summaryBullets)
+      ? body.summaryBullets.slice(0, 5).map((x: unknown) => String(x).slice(0, 220))
+      : [],
+    sentiment:
+      body.sentiment === 'positive' || body.sentiment === 'hesitant' ? body.sentiment : 'neutral',
+    nextTaskTitle: String(body.nextTaskTitle || '').trim().slice(0, 180),
+    createdAt: new Date().toISOString(),
+  };
+  const existing = readJsonFile<StoredCallLogEntry[]>(CALL_LOGS_FILE, []);
+  const next = [entry, ...existing].slice(0, 400);
+  writeJsonFile(CALL_LOGS_FILE, next);
+  res.status(201).json({ item: entry });
+});
+
+app.post('/api/ai/summarize-call', async (req, res) => {
+  try {
+    const { transcript = '', customerName = '', language = 'vi' } = req.body || {};
+    const cleanText = String(transcript || '').trim().slice(0, 2000);
+    if (!cleanText) {
+      res.status(400).json({ error: 'Vui lòng nhập hoặc nói nội dung cuộc gọi.' });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const prompt = `You are a CRM sales call analyst. Summarize this post-call note for customer "${String(customerName).slice(0, 80)}":
+"${cleanText}"
+
+Language: ${language === 'en' ? 'English' : 'Vietnamese'}.
+Return JSON:
+- summaryBullets: array of exactly 3 concise bullet points (needs, objections/price, commitment).
+- sentiment: "positive" | "neutral" | "hesitant"
+- suggestedStatus: one of "new" | "friend_sent" | "connected" | "pitched" | "replied" | "closed"
+- nextTaskTitle: clear short follow-up reminder title mentioning customer name
+- nextTaskHours: integer hours from now (e.g., 2, 4, 24, 48) for the best follow-up time.`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            summaryBullets: { type: Type.ARRAY, items: { type: Type.STRING } },
+            sentiment: { type: Type.STRING, enum: ['positive', 'neutral', 'hesitant'] },
+            suggestedStatus: {
+              type: Type.STRING,
+              enum: ['new', 'friend_sent', 'connected', 'pitched', 'replied', 'closed'],
+            },
+            nextTaskTitle: { type: Type.STRING },
+            nextTaskHours: { type: Type.INTEGER },
+          },
+          required: [
+            'summaryBullets',
+            'sentiment',
+            'suggestedStatus',
+            'nextTaskTitle',
+            'nextTaskHours',
+          ],
+        },
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    res.json({ result: parsed });
+  } catch (err) {
+    console.error('AI call summarize error:', err);
+    res.status(500).json({ error: 'Không thể tóm tắt cuộc gọi lúc này. Vui lòng thử lại.' });
+  }
+});
+
+// ============================================================================
+// SUPPORT TICKETS, WARRANTY & RMA CENTER
+// ============================================================================
+
+interface StoredSupportTicket {
+  id: string;
+  ticketCode: string;
+  orderCode: string;
+  customerName: string;
+  customerPhone: string;
+  category: 'warranty' | 'return' | 'delivery_issue' | 'complaint';
+  priority: 'urgent' | 'normal' | 'low';
+  status: 'open' | 'in_progress' | 'resolved' | 'closed';
+  subject: string;
+  description: string;
+  resolutionNote: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const VALID_TICKET_CATS = new Set(['warranty', 'return', 'delivery_issue', 'complaint']);
+const VALID_TICKET_PRIO = new Set(['urgent', 'normal', 'low']);
+const VALID_TICKET_STATUS = new Set(['open', 'in_progress', 'resolved', 'closed']);
+
+app.get('/api/tickets', (_req, res) => {
+  const items = readJsonFile<StoredSupportTicket[]>(TICKETS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/tickets', (req, res) => {
+  const body = req.body || {};
+  const customerName = String(body.customerName || '').trim().slice(0, 100);
+  const subject = String(body.subject || '').trim().slice(0, 160);
+  if (!customerName || !subject) {
+    res.status(400).json({ error: 'Vui lòng nhập tên khách hàng và tiêu đề phiếu hỗ trợ.' });
+    return;
+  }
+  const now = new Date().toISOString();
+  const ticket: StoredSupportTicket = {
+    id: `tkt_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    ticketCode: `BH-${Math.floor(10000 + Math.random() * 90000)}`,
+    orderCode: String(body.orderCode || '').trim().toUpperCase().slice(0, 32),
+    customerName,
+    customerPhone: String(body.customerPhone || '').trim().slice(0, 24),
+    category: VALID_TICKET_CATS.has(String(body.category))
+      ? (String(body.category) as StoredSupportTicket['category'])
+      : 'warranty',
+    priority: VALID_TICKET_PRIO.has(String(body.priority))
+      ? (String(body.priority) as StoredSupportTicket['priority'])
+      : 'normal',
+    status: 'open',
+    subject,
+    description: String(body.description || '').trim().slice(0, 600),
+    resolutionNote: '',
+    createdAt: now,
+    updatedAt: now,
+  };
+  const existing = readJsonFile<StoredSupportTicket[]>(TICKETS_FILE, []);
+  const next = [ticket, ...existing].slice(0, 400);
+  writeJsonFile(TICKETS_FILE, next);
+  res.status(201).json({ item: ticket, items: next });
+});
+
+app.patch('/api/tickets/:id', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const existing = readJsonFile<StoredSupportTicket[]>(TICKETS_FILE, []);
+  let found: StoredSupportTicket | null = null;
+  const next = existing.map((t) => {
+    if (t.id !== id) return t;
+    found = {
+      ...t,
+      status: VALID_TICKET_STATUS.has(String(body.status))
+        ? (String(body.status) as StoredSupportTicket['status'])
+        : t.status,
+      priority: VALID_TICKET_PRIO.has(String(body.priority))
+        ? (String(body.priority) as StoredSupportTicket['priority'])
+        : t.priority,
+      resolutionNote:
+        typeof body.resolutionNote === 'string'
+          ? body.resolutionNote.trim().slice(0, 600)
+          : t.resolutionNote,
+      updatedAt: new Date().toISOString(),
+    };
+    return found;
+  });
+  if (!found) {
+    res.status(404).json({ error: 'Không tìm thấy phiếu hỗ trợ.' });
+    return;
+  }
+  writeJsonFile(TICKETS_FILE, next);
+  res.json({ item: found, items: next });
+});
+
+app.delete('/api/tickets/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredSupportTicket[]>(TICKETS_FILE, []);
+  const next = existing.filter((t) => t.id !== id);
+  writeJsonFile(TICKETS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ============================================================================
+// ONLINE E-SIGN PROPOSALS & QUOTES
+// ============================================================================
+
+interface StoredProposalQuote {
+  id: string;
+  quoteCode: string;
+  customerName: string;
+  customerPhone: string;
+  items: Array<{ name: string; unit: string; qty: number; unitPrice: number }>;
+  discountPct: number;
+  subtotalVnd: number;
+  totalVnd: number;
+  terms: string;
+  validUntil: string;
+  status: 'pending' | 'signed' | 'converted';
+  signerName?: string;
+  signatureDataUrl?: string;
+  signedAt?: string;
+  createdAt: string;
+}
+
+app.get('/api/quotes', (_req, res) => {
+  const items = readJsonFile<StoredProposalQuote[]>(QUOTES_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/quotes', (req, res) => {
+  const body = req.body || {};
+  const customerName = String(body.customerName || '').trim().slice(0, 120);
+  const rawItems = Array.isArray(body.items) ? (body.items as Array<Record<string, unknown>>) : [];
+  const items: StoredProposalQuote['items'] = rawItems
+    .slice(0, 30)
+    .map((it) => ({
+      name: String(it.name || '').trim().slice(0, 140),
+      unit: String(it.unit || 'Cái').trim().slice(0, 24),
+      qty: Math.max(1, Math.min(10000, Math.round(Number(it.qty) || 1))),
+      unitPrice: Math.max(0, Math.round(Number(it.unitPrice) || 0)),
+    }))
+    .filter((x) => x.name.length > 0);
+
+  if (!customerName || items.length === 0) {
+    res.status(400).json({ error: 'Vui lòng nhập tên khách hàng và ít nhất 1 hạng mục báo giá.' });
+    return;
+  }
+
+  const discountPct = Math.min(80, Math.max(0, Number(body.discountPct) || 0));
+  const subtotalVnd = items.reduce((s, it) => s + it.qty * it.unitPrice, 0);
+  const totalVnd = Math.round(subtotalVnd * (1 - discountPct / 100));
+  const quoteCode = `QT-${Math.floor(100000 + Math.random() * 900000)}`;
+
+  const quote: StoredProposalQuote = {
+    id: quoteCode,
+    quoteCode,
+    customerName,
+    customerPhone: String(body.customerPhone || '').trim().slice(0, 24),
+    items,
+    discountPct,
+    subtotalVnd,
+    totalVnd,
+    terms: String(
+      body.terms ||
+        'Báo giá có hiệu lực trong 7 ngày. Giao hàng toàn quốc 24-48h sau khi xác nhận.'
+    )
+      .trim()
+      .slice(0, 800),
+    validUntil:
+      typeof body.validUntil === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.validUntil)
+        ? body.validUntil
+        : new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10),
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  };
+
+  const existing = readJsonFile<StoredProposalQuote[]>(QUOTES_FILE, []);
+  const next = [quote, ...existing].slice(0, 300);
+  writeJsonFile(QUOTES_FILE, next);
+  res.status(201).json({ item: quote, items: next });
+});
+
+app.patch('/api/quotes/:id/converted', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredProposalQuote[]>(QUOTES_FILE, []);
+  const next = existing.map((q) =>
+    q.id === id ? { ...q, status: 'converted' as const } : q
+  );
+  writeJsonFile(QUOTES_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+app.delete('/api/quotes/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredProposalQuote[]>(QUOTES_FILE, []);
+  const next = existing.filter((q) => q.id !== id);
+  writeJsonFile(QUOTES_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+app.get('/api/public/quote/:id', (req, res) => {
+  const cleanId = String(req.params.id || '').trim().toUpperCase().slice(0, 32);
+  const existing = readJsonFile<StoredProposalQuote[]>(QUOTES_FILE, []);
+  const found = existing.find((q) => q.id.toUpperCase() === cleanId);
+  if (!found) {
+    res.status(404).json({ error: 'Không tìm thấy báo giá này hoặc đường dẫn đã hết hạn.' });
+    return;
+  }
+  const catalog = readJsonFile<PublicStoreConfig>(PUBLIC_CATALOG_FILE, DEFAULT_PUBLIC_CATALOG);
+  res.json({ quote: found, storeName: catalog.storeName, bank: catalog });
+});
+
+app.post('/api/public/quote/:id/sign', (req, res) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkPublicRateLimit(clientIp)) {
+    res.status(429).json({ error: 'Bạn thao tác quá nhanh, vui lòng thử lại sau 1 phút.' });
+    return;
+  }
+  const cleanId = String(req.params.id || '').trim().toUpperCase().slice(0, 32);
+  const { signerName = '', signatureDataUrl = '' } = req.body || {};
+  const cleanSigner = String(signerName).trim().slice(0, 120);
+  const cleanSig = String(signatureDataUrl || '');
+  if (cleanSigner.length < 2) {
+    res.status(400).json({ error: 'Vui lòng nhập họ tên người ký xác nhận.' });
+    return;
+  }
+  if (!cleanSig.startsWith('data:image/png;base64,') || cleanSig.length > 450_000) {
+    res.status(400).json({ error: 'Chữ ký điện tử không hợp lệ.' });
+    return;
+  }
+
+  const existing = readJsonFile<StoredProposalQuote[]>(QUOTES_FILE, []);
+  let updatedItem: StoredProposalQuote | null = null;
+  const next = existing.map((q) => {
+    if (q.id.toUpperCase() !== cleanId) return q;
+    updatedItem = {
+      ...q,
+      status: q.status === 'converted' ? 'converted' : 'signed',
+      signerName: cleanSigner,
+      signatureDataUrl: cleanSig,
+      signedAt: new Date().toISOString(),
+    };
+    return updatedItem;
+  });
+
+  if (!updatedItem) {
+    res.status(404).json({ error: 'Không tìm thấy báo giá.' });
+    return;
+  }
+  writeJsonFile(QUOTES_FILE, next);
+  res.json({ ok: true, quote: updatedItem });
+});
+
+// ============================================================================
+// VIP MILESTONES & BIRTHDAY RADAR
+// ============================================================================
+
+interface StoredCustomerMilestone {
+  id: string;
+  customerName: string;
+  phone: string;
+  milestoneType: 'birthday' | 'anniversary' | 'store_opening';
+  monthDay: string;
+  year?: number;
+  giftNote: string;
+  createdAt: string;
+}
+
+const VALID_MILESTONE_TYPES = new Set(['birthday', 'anniversary', 'store_opening']);
+
+app.get('/api/milestones', (_req, res) => {
+  const items = readJsonFile<StoredCustomerMilestone[]>(MILESTONES_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/milestones', (req, res) => {
+  const body = req.body || {};
+  const customerName = String(body.customerName || '').trim().slice(0, 100);
+  const monthDay = String(body.monthDay || '').trim();
+  if (!customerName || !/^\d{2}-\d{2}$/.test(monthDay)) {
+    res.status(400).json({ error: 'Vui lòng nhập tên khách và ngày/tháng hợp lệ (MM-DD).' });
+    return;
+  }
+  const item: StoredCustomerMilestone = {
+    id: `ms_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    customerName,
+    phone: String(body.phone || '').trim().slice(0, 24),
+    milestoneType: VALID_MILESTONE_TYPES.has(String(body.milestoneType))
+      ? (String(body.milestoneType) as StoredCustomerMilestone['milestoneType'])
+      : 'birthday',
+    monthDay,
+    year: body.year ? Math.max(1920, Math.min(2100, Number(body.year) || 0)) : undefined,
+    giftNote: String(body.giftNote || 'Voucher sinh nhật giảm 15%').trim().slice(0, 200),
+    createdAt: new Date().toISOString(),
+  };
+  const existing = readJsonFile<StoredCustomerMilestone[]>(MILESTONES_FILE, []);
+  const next = [item, ...existing].slice(0, 400);
+  writeJsonFile(MILESTONES_FILE, next);
+  res.status(201).json({ item, items: next });
+});
+
+app.delete('/api/milestones/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredCustomerMilestone[]>(MILESTONES_FILE, []);
+  const next = existing.filter((m) => m.id !== id);
+  writeJsonFile(MILESTONES_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ============================================================================
+// 1. B2B RECURRING CONTRACTS & SUBSCRIPTIONS (MRR)
+// ============================================================================
+
+interface StoredRecurringContract {
+  id: string;
+  contractCode: string;
+  customerName: string;
+  customerPhone: string;
+  planName: string;
+  itemsSummary: string;
+  amountVnd: number;
+  cycle: 'weekly' | 'biweekly' | 'monthly' | 'quarterly';
+  nextBillingDate: string;
+  endDate: string;
+  status: 'active' | 'paused' | 'ended';
+  ordersGeneratedCount: number;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const VALID_CYCLES = new Set(['weekly', 'biweekly', 'monthly', 'quarterly']);
+const VALID_CONTRACT_STATUS = new Set(['active', 'paused', 'ended']);
+
+app.get('/api/contracts', (_req, res) => {
+  const items = readJsonFile<StoredRecurringContract[]>(CONTRACTS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/contracts', (req, res) => {
+  const body = req.body || {};
+  const customerName = String(body.customerName || '').trim().slice(0, 120);
+  const planName = String(body.planName || '').trim().slice(0, 140);
+  if (!customerName || !planName) {
+    res.status(400).json({ error: 'Vui lòng nhập tên khách hàng và tên gói hợp đồng định kỳ.' });
+    return;
+  }
+  const now = new Date().toISOString();
+  const nextDefault = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
+  const endDefault = new Date(Date.now() + 180 * 86400_000).toISOString().slice(0, 10);
+  const contract: StoredRecurringContract = {
+    id: `ctr_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    contractCode: `HD-${Math.floor(10000 + Math.random() * 90000)}`,
+    customerName,
+    customerPhone: String(body.customerPhone || '').trim().slice(0, 24),
+    planName,
+    itemsSummary: String(body.itemsSummary || planName).trim().slice(0, 350),
+    amountVnd: Math.max(0, Math.round(Number(body.amountVnd) || 0)),
+    cycle: VALID_CYCLES.has(String(body.cycle))
+      ? (String(body.cycle) as StoredRecurringContract['cycle'])
+      : 'monthly',
+    nextBillingDate:
+      typeof body.nextBillingDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.nextBillingDate)
+        ? body.nextBillingDate
+        : nextDefault,
+    endDate:
+      typeof body.endDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.endDate)
+        ? body.endDate
+        : endDefault,
+    status: 'active',
+    ordersGeneratedCount: 0,
+    notes: String(body.notes || '').trim().slice(0, 500),
+    createdAt: now,
+    updatedAt: now,
+  };
+  const existing = readJsonFile<StoredRecurringContract[]>(CONTRACTS_FILE, []);
+  const next = [contract, ...existing].slice(0, 300);
+  writeJsonFile(CONTRACTS_FILE, next);
+  res.status(201).json({ item: contract, items: next });
+});
+
+app.patch('/api/contracts/:id', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const existing = readJsonFile<StoredRecurringContract[]>(CONTRACTS_FILE, []);
+  let found: StoredRecurringContract | null = null;
+  const next = existing.map((c) => {
+    if (c.id !== id) return c;
+    found = {
+      ...c,
+      status: VALID_CONTRACT_STATUS.has(String(body.status))
+        ? (String(body.status) as StoredRecurringContract['status'])
+        : c.status,
+      nextBillingDate:
+        typeof body.nextBillingDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.nextBillingDate)
+          ? body.nextBillingDate
+          : c.nextBillingDate,
+      ordersGeneratedCount: body.incrementOrders
+        ? c.ordersGeneratedCount + 1
+        : c.ordersGeneratedCount,
+      updatedAt: new Date().toISOString(),
+    };
+    return found;
+  });
+  if (!found) {
+    res.status(404).json({ error: 'Không tìm thấy hợp đồng định kỳ.' });
+    return;
+  }
+  writeJsonFile(CONTRACTS_FILE, next);
+  res.json({ item: found, items: next });
+});
+
+app.delete('/api/contracts/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredRecurringContract[]>(CONTRACTS_FILE, []);
+  const next = existing.filter((c) => c.id !== id);
+  writeJsonFile(CONTRACTS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ============================================================================
+// 2. ONLINE APPOINTMENT BOOKING & PUBLIC CALENDAR (/?book=1)
+// ============================================================================
+
+interface StoredBookingConfig {
+  title: string;
+  subtitle: string;
+  location: string;
+  slotDurationMinutes: number;
+  workStartHour: number;
+  workEndHour: number;
+  services: string[];
+}
+
+interface StoredBookingRecord {
+  id: string;
+  bookingCode: string;
+  customerName: string;
+  customerPhone: string;
+  service: string;
+  date: string;
+  timeSlot: string;
+  notes: string;
+  status: 'confirmed' | 'completed' | 'cancelled';
+  createdAt: string;
+}
+
+const DEFAULT_BOOKING_CONFIG: StoredBookingConfig = {
+  title: 'Đặt lịch Tư vấn & Thử mẫu Trực tiếp',
+  subtitle: 'Chọn khung giờ phù hợp — chuyên viên sẽ chuẩn bị sẵn mẫu thử và bảng giá ưu đãi dành riêng cho bạn.',
+  location: 'Showroom TP.HCM / Tư vấn Online Zalo Video',
+  slotDurationMinutes: 60,
+  workStartHour: 9,
+  workEndHour: 18,
+  services: [
+    'Tư vấn mở đại lý & Báo giá sỉ B2B (30 phút)',
+    'Thử mẫu sản phẩm trực tiếp tại Showroom (45 phút)',
+    'Demo giải pháp & Lập báo giá theo nhu cầu',
+  ],
+};
+
+const VALID_BOOKING_STATUS = new Set(['confirmed', 'completed', 'cancelled']);
+
+app.get('/api/bookings/config', (_req, res) => {
+  const config = readJsonFile<StoredBookingConfig>(BOOKING_CONFIG_FILE, DEFAULT_BOOKING_CONFIG);
+  res.json({ config });
+});
+
+app.post('/api/bookings/config', (req, res) => {
+  const body = req.body || {};
+  const current = readJsonFile<StoredBookingConfig>(BOOKING_CONFIG_FILE, DEFAULT_BOOKING_CONFIG);
+  const rawServices = Array.isArray(body.services)
+    ? (body.services as unknown[]).map((s) => String(s || '').trim().slice(0, 120)).filter(Boolean).slice(0, 10)
+    : current.services;
+  const next: StoredBookingConfig = {
+    title: String(body.title ?? current.title).trim().slice(0, 140) || current.title,
+    subtitle: String(body.subtitle ?? current.subtitle).trim().slice(0, 300),
+    location: String(body.location ?? current.location).trim().slice(0, 160),
+    slotDurationMinutes: Math.min(180, Math.max(15, Number(body.slotDurationMinutes) || 60)),
+    workStartHour: Math.min(20, Math.max(6, Math.floor(Number(body.workStartHour) || 9))),
+    workEndHour: Math.min(22, Math.max(8, Math.floor(Number(body.workEndHour) || 18))),
+    services: rawServices.length > 0 ? rawServices : DEFAULT_BOOKING_CONFIG.services,
+  };
+  writeJsonFile(BOOKING_CONFIG_FILE, next);
+  res.json({ config: next });
+});
+
+app.get('/api/bookings', (_req, res) => {
+  const items = readJsonFile<StoredBookingRecord[]>(BOOKINGS_FILE, []);
+  res.json({ items });
+});
+
+app.patch('/api/bookings/:id', (req, res) => {
+  const { id } = req.params;
+  const status = String(req.body?.status || '');
+  const existing = readJsonFile<StoredBookingRecord[]>(BOOKINGS_FILE, []);
+  const next = existing.map((b) =>
+    b.id === id && VALID_BOOKING_STATUS.has(status)
+      ? { ...b, status: status as StoredBookingRecord['status'] }
+      : b
+  );
+  writeJsonFile(BOOKINGS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+app.delete('/api/bookings/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredBookingRecord[]>(BOOKINGS_FILE, []);
+  const next = existing.filter((b) => b.id !== id);
+  writeJsonFile(BOOKINGS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+app.get('/api/public/booking-info', (_req, res) => {
+  const config = readJsonFile<StoredBookingConfig>(BOOKING_CONFIG_FILE, DEFAULT_BOOKING_CONFIG);
+  const catalog = readJsonFile<PublicStoreConfig>(PUBLIC_CATALOG_FILE, DEFAULT_PUBLIC_CATALOG);
+  const bookings = readJsonFile<StoredBookingRecord[]>(BOOKINGS_FILE, []);
+  const takenSlots = bookings
+    .filter((b) => b.status === 'confirmed')
+    .map((b) => `${b.date} ${b.timeSlot}`);
+  res.json({ config, storeName: catalog.storeName, takenSlots });
+});
+
+app.post('/api/public/bookings', (req, res) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkPublicRateLimit(clientIp)) {
+    res.status(429).json({ error: 'Bạn thao tác quá nhanh, vui lòng thử lại sau 1 phút.' });
+    return;
+  }
+  const body = req.body || {};
+  const customerName = String(body.customerName || '').trim().slice(0, 120);
+  const customerPhone = String(body.customerPhone || '').trim().slice(0, 24);
+  const date = String(body.date || '').trim();
+  const timeSlot = String(body.timeSlot || '').trim();
+  const service = String(body.service || '').trim().slice(0, 140);
+
+  if (!customerName || customerPhone.replace(/\D/g, '').length < 8) {
+    res.status(400).json({ error: 'Vui lòng nhập họ tên và số điện thoại hợp lệ.' });
+    return;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(timeSlot)) {
+    res.status(400).json({ error: 'Vui lòng chọn ngày và khung giờ hẹn hợp lệ.' });
+    return;
+  }
+
+  const existing = readJsonFile<StoredBookingRecord[]>(BOOKINGS_FILE, []);
+  const conflict = existing.some(
+    (b) => b.status === 'confirmed' && b.date === date && b.timeSlot === timeSlot
+  );
+  if (conflict) {
+    res.status(409).json({ error: 'Khung giờ này vừa có khách đặt trước. Vui lòng chọn giờ khác!' });
+    return;
+  }
+
+  const record: StoredBookingRecord = {
+    id: `bk_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    bookingCode: `LH-${Math.floor(10000 + Math.random() * 90000)}`,
+    customerName,
+    customerPhone,
+    service: service || DEFAULT_BOOKING_CONFIG.services[0],
+    date,
+    timeSlot,
+    notes: String(body.notes || '').trim().slice(0, 400),
+    status: 'confirmed',
+    createdAt: new Date().toISOString(),
+  };
+
+  const next = [record, ...existing].slice(0, 400);
+  writeJsonFile(BOOKINGS_FILE, next);
+
+  // Also push a lead event into the webhook queue so CRM auto-captures the booking lead
+  const queue = readJsonFile<PendingWebhookEvent[]>(WEBHOOK_QUEUE_FILE, []);
+  queue.unshift({
+    id: `wh_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    kind: 'lead',
+    receivedAt: new Date().toISOString(),
+    source: 'booking-online',
+    payload: {
+      fullName: customerName,
+      phone: customerPhone,
+      segment: 'hot',
+      estimatedValue: 0,
+      notes: `Đặt lịch ${record.bookingCode} lúc ${timeSlot} ngày ${date} · ${record.service}${record.notes ? ` · ${record.notes}` : ''}`,
+    },
+  });
+  writeJsonFile(WEBHOOK_QUEUE_FILE, queue.slice(0, 200));
+
+  res.status(201).json({ ok: true, booking: record });
+});
+
+// ============================================================================
+// 3. TIERED WHOLESALE PRICE LISTS & VOLUME DISCOUNT RULES
+// ============================================================================
+
+interface StoredPriceListConfig {
+  tierDiscounts: { retail: number; vip: number; agent_2: number; agent_1: number };
+  volumeBreaks: Array<{ minQty: number; extraDiscountPct: number }>;
+  skuOverrides: Record<string, Partial<Record<'retail' | 'vip' | 'agent_2' | 'agent_1', number>>>;
+  updatedAt: string;
+}
+
+const DEFAULT_PRICELIST_CONFIG: StoredPriceListConfig = {
+  tierDiscounts: {
+    retail: 0,
+    vip: 8,
+    agent_2: 15,
+    agent_1: 25,
+  },
+  volumeBreaks: [
+    { minQty: 10, extraDiscountPct: 3 },
+    { minQty: 50, extraDiscountPct: 7 },
+    { minQty: 100, extraDiscountPct: 12 },
+  ],
+  skuOverrides: {},
+  updatedAt: new Date().toISOString(),
+};
+
+app.get('/api/pricelists', (_req, res) => {
+  const config = readJsonFile<StoredPriceListConfig>(PRICELISTS_FILE, DEFAULT_PRICELIST_CONFIG);
+  res.json({ config });
+});
+
+app.post('/api/pricelists', (req, res) => {
+  const body = req.body || {};
+  const current = readJsonFile<StoredPriceListConfig>(PRICELISTS_FILE, DEFAULT_PRICELIST_CONFIG);
+  const td = body.tierDiscounts || {};
+  const clampPct = (v: unknown, fallback: number) =>
+    Math.min(70, Math.max(0, Number.isFinite(Number(v)) ? Number(v) : fallback));
+
+  const rawBreaks = Array.isArray(body.volumeBreaks)
+    ? (body.volumeBreaks as Array<Record<string, unknown>>)
+        .slice(0, 8)
+        .map((b) => ({
+          minQty: Math.max(2, Math.floor(Number(b.minQty) || 10)),
+          extraDiscountPct: clampPct(b.extraDiscountPct, 0),
+        }))
+        .sort((a, b) => a.minQty - b.minQty)
+    : current.volumeBreaks;
+
+  const cleanOverrides: StoredPriceListConfig['skuOverrides'] = {};
+  if (body.skuOverrides && typeof body.skuOverrides === 'object' && !Array.isArray(body.skuOverrides)) {
+    for (const [skuId, tierObj] of Object.entries(body.skuOverrides as Record<string, unknown>).slice(0, 200)) {
+      if (!tierObj || typeof tierObj !== 'object') continue;
+      const entry: Partial<Record<'retail' | 'vip' | 'agent_2' | 'agent_1', number>> = {};
+      for (const k of ['retail', 'vip', 'agent_2', 'agent_1'] as const) {
+        const val = Number((tierObj as Record<string, unknown>)[k]);
+        if (Number.isFinite(val) && val > 0) entry[k] = Math.round(val);
+      }
+      if (Object.keys(entry).length > 0) cleanOverrides[skuId] = entry;
+    }
+  } else {
+    Object.assign(cleanOverrides, current.skuOverrides);
+  }
+
+  const next: StoredPriceListConfig = {
+    tierDiscounts: {
+      retail: clampPct(td.retail, current.tierDiscounts.retail),
+      vip: clampPct(td.vip, current.tierDiscounts.vip),
+      agent_2: clampPct(td.agent_2, current.tierDiscounts.agent_2),
+      agent_1: clampPct(td.agent_1, current.tierDiscounts.agent_1),
+    },
+    volumeBreaks: rawBreaks,
+    skuOverrides: cleanOverrides,
+    updatedAt: new Date().toISOString(),
+  };
+
+  writeJsonFile(PRICELISTS_FILE, next);
+  res.json({ config: next });
+});
+
+// ============================================================================
+// 4. POST-SALE CSAT / NPS FEEDBACK & AUTO-ESCALATION (/?rate=ORDERCODE)
+// ============================================================================
+
+interface StoredCsatSurvey {
+  id: string;
+  orderCode: string;
+  customerName: string;
+  customerPhone: string;
+  rating: number;
+  comment: string;
+  tags: string[];
+  autoTicketCode?: string;
+  createdAt: string;
+}
+
+app.get('/api/csat', (_req, res) => {
+  const items = readJsonFile<StoredCsatSurvey[]>(CSAT_FILE, []);
+  res.json({ items });
+});
+
+app.delete('/api/csat/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredCsatSurvey[]>(CSAT_FILE, []);
+  const next = existing.filter((s) => s.id !== id);
+  writeJsonFile(CSAT_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+app.get('/api/public/csat/:orderCode', (req, res) => {
+  const orderCode = String(req.params.orderCode || '').trim().toUpperCase().slice(0, 32);
+  const catalog = readJsonFile<PublicStoreConfig>(PUBLIC_CATALOG_FILE, DEFAULT_PUBLIC_CATALOG);
+  const existing = readJsonFile<StoredCsatSurvey[]>(CSAT_FILE, []);
+  const already = existing.find((s) => s.orderCode.toUpperCase() === orderCode) || null;
+  res.json({ orderCode, storeName: catalog.storeName, existing: already });
+});
+
+app.post('/api/public/csat', (req, res) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkPublicRateLimit(clientIp)) {
+    res.status(429).json({ error: 'Bạn thao tác quá nhanh, vui lòng thử lại sau 1 phút.' });
+    return;
+  }
+  const body = req.body || {};
+  const orderCode = String(body.orderCode || '').trim().toUpperCase().slice(0, 32);
+  const rating = Math.min(5, Math.max(1, Math.round(Number(body.rating) || 0)));
+  if (!orderCode || rating < 1 || rating > 5) {
+    res.status(400).json({ error: 'Vui lòng chọn số sao đánh giá (1-5) cho đơn hàng.' });
+    return;
+  }
+
+  const customerName = String(body.customerName || 'Khách hàng').trim().slice(0, 100);
+  const customerPhone = String(body.customerPhone || '').trim().slice(0, 24);
+  const comment = String(body.comment || '').trim().slice(0, 600);
+  const tags = Array.isArray(body.tags)
+    ? (body.tags as unknown[]).map((t) => String(t || '').trim().slice(0, 40)).filter(Boolean).slice(0, 6)
+    : [];
+
+  let autoTicketCode: string | undefined;
+  // Auto-escalate low ratings (1-3 stars) directly into an Urgent Support Ticket (4h SLA)!
+  if (rating <= 3) {
+    const now = new Date().toISOString();
+    const ticketCode = `BH-${Math.floor(10000 + Math.random() * 90000)}`;
+    const ticket: StoredSupportTicket = {
+      id: `tkt_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+      ticketCode,
+      orderCode,
+      customerName,
+      customerPhone,
+      category: 'complaint',
+      priority: 'urgent',
+      status: 'open',
+      subject: `[CSAT ${rating}★] Khách chưa hài lòng đơn ${orderCode}`,
+      description: comment || `Khách hàng đánh giá ${rating}/5 sao (${tags.join(', ') || 'Cần liên hệ chăm sóc ngay'}).`,
+      resolutionNote: '',
+      createdAt: now,
+      updatedAt: now,
+    };
+    const tickets = readJsonFile<StoredSupportTicket[]>(TICKETS_FILE, []);
+    writeJsonFile(TICKETS_FILE, [ticket, ...tickets].slice(0, 400));
+    autoTicketCode = ticketCode;
+  }
+
+  const survey: StoredCsatSurvey = {
+    id: `csat_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    orderCode,
+    customerName,
+    customerPhone,
+    rating,
+    comment,
+    tags,
+    autoTicketCode,
+    createdAt: new Date().toISOString(),
+  };
+
+  const existing = readJsonFile<StoredCsatSurvey[]>(CSAT_FILE, []);
+  const next = [survey, ...existing.filter((s) => s.orderCode.toUpperCase() !== orderCode)].slice(0, 500);
+  writeJsonFile(CSAT_FILE, next);
+  res.status(201).json({ ok: true, survey, autoTicketCode });
+});
+
+// ============================================================================
+// 5. SUPPLIERS & PURCHASE ORDERS (PO) WITH AUTO-RESTOCK
+// ============================================================================
+
+interface StoredSupplier {
+  id: string;
+  name: string;
+  contactName: string;
+  phone: string;
+  category: string;
+  paymentTerms: string;
+  notes: string;
+  createdAt: string;
+}
+
+interface StoredPurchaseOrderLine {
+  productId?: string;
+  sku: string;
+  name: string;
+  qty: number;
+  unitCost: number;
+}
+
+interface StoredPurchaseOrder {
+  id: string;
+  poCode: string;
+  supplierId: string;
+  supplierName: string;
+  items: StoredPurchaseOrderLine[];
+  totalCostVnd: number;
+  status: 'ordered' | 'received' | 'cancelled';
+  paymentStatus: 'unpaid' | 'paid';
+  expectedDate: string;
+  receivedAt?: string;
+  notes: string;
+  createdAt: string;
+}
+
+app.get('/api/suppliers', (_req, res) => {
+  const items = readJsonFile<StoredSupplier[]>(SUPPLIERS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/suppliers', (req, res) => {
+  const body = req.body || {};
+  const name = String(body.name || '').trim().slice(0, 120);
+  if (!name) {
+    res.status(400).json({ error: 'Vui lòng nhập tên Nhà cung cấp.' });
+    return;
+  }
+  const sup: StoredSupplier = {
+    id: `sup_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    name,
+    contactName: String(body.contactName || '').trim().slice(0, 100),
+    phone: String(body.phone || '').trim().slice(0, 24),
+    category: String(body.category || 'Nguyên liệu / Hàng hóa').trim().slice(0, 80),
+    paymentTerms: String(body.paymentTerms || 'Công nợ 15 ngày').trim().slice(0, 80),
+    notes: String(body.notes || '').trim().slice(0, 400),
+    createdAt: new Date().toISOString(),
+  };
+  const existing = readJsonFile<StoredSupplier[]>(SUPPLIERS_FILE, []);
+  const next = [sup, ...existing].slice(0, 200);
+  writeJsonFile(SUPPLIERS_FILE, next);
+  res.status(201).json({ item: sup, items: next });
+});
+
+app.delete('/api/suppliers/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredSupplier[]>(SUPPLIERS_FILE, []);
+  const next = existing.filter((s) => s.id !== id);
+  writeJsonFile(SUPPLIERS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+app.get('/api/purchase-orders', (_req, res) => {
+  const items = readJsonFile<StoredPurchaseOrder[]>(PURCHASE_ORDERS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/purchase-orders', (req, res) => {
+  const body = req.body || {};
+  const supplierName = String(body.supplierName || '').trim().slice(0, 120);
+  const rawItems = Array.isArray(body.items) ? (body.items as Array<Record<string, unknown>>) : [];
+  const items: StoredPurchaseOrderLine[] = rawItems
+    .slice(0, 40)
+    .map((it) => ({
+      productId: typeof it.productId === 'string' && it.productId ? it.productId : undefined,
+      sku: String(it.sku || '').trim().slice(0, 36),
+      name: String(it.name || '').trim().slice(0, 140),
+      qty: Math.max(1, Math.min(100000, Math.round(Number(it.qty) || 1))),
+      unitCost: Math.max(0, Math.round(Number(it.unitCost) || 0)),
+    }))
+    .filter((x) => x.name.length > 0);
+
+  if (!supplierName || items.length === 0) {
+    res.status(400).json({ error: 'Vui lòng chọn Nhà cung cấp và ít nhất 1 mặt hàng nhập kho.' });
+    return;
+  }
+
+  const totalCostVnd = items.reduce((s, it) => s + it.qty * it.unitCost, 0);
+  const po: StoredPurchaseOrder = {
+    id: `po_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    poCode: `PO-${Math.floor(100000 + Math.random() * 900000)}`,
+    supplierId: String(body.supplierId || '').trim().slice(0, 60),
+    supplierName,
+    items,
+    totalCostVnd,
+    status: 'ordered',
+    paymentStatus: 'unpaid',
+    expectedDate:
+      typeof body.expectedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.expectedDate)
+        ? body.expectedDate
+        : new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10),
+    notes: String(body.notes || '').trim().slice(0, 400),
+    createdAt: new Date().toISOString(),
+  };
+
+  const existing = readJsonFile<StoredPurchaseOrder[]>(PURCHASE_ORDERS_FILE, []);
+  const next = [po, ...existing].slice(0, 300);
+  writeJsonFile(PURCHASE_ORDERS_FILE, next);
+  res.status(201).json({ item: po, items: next });
+});
+
+app.patch('/api/purchase-orders/:id', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const existing = readJsonFile<StoredPurchaseOrder[]>(PURCHASE_ORDERS_FILE, []);
+  let found: StoredPurchaseOrder | null = null;
+  let shouldRestock: StoredPurchaseOrder | null = null;
+
+  const next = existing.map((po) => {
+    if (po.id !== id) return po;
+    const nextStatus =
+      body.status === 'ordered' || body.status === 'received' || body.status === 'cancelled'
+        ? (body.status as StoredPurchaseOrder['status'])
+        : po.status;
+    const nextPayment =
+      body.paymentStatus === 'paid' || body.paymentStatus === 'unpaid'
+        ? (body.paymentStatus as StoredPurchaseOrder['paymentStatus'])
+        : po.paymentStatus;
+
+    if (po.status !== 'received' && nextStatus === 'received') {
+      shouldRestock = po;
+    }
+
+    found = {
+      ...po,
+      status: nextStatus,
+      paymentStatus: nextPayment,
+      receivedAt: nextStatus === 'received' ? po.receivedAt || new Date().toISOString() : po.receivedAt,
+    };
+    return found;
+  });
+
+  if (!found) {
+    res.status(404).json({ error: 'Không tìm thấy phiếu nhập kho.' });
+    return;
+  }
+
+  let restockedCount = 0;
+  if (shouldRestock) {
+    const inv = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+    const poToApply = shouldRestock as StoredPurchaseOrder;
+    const updatedInv = inv.map((prod) => {
+      const matchedLine = poToApply.items.find(
+        (ln) => (ln.productId && ln.productId === prod.id) || (ln.sku && ln.sku === prod.sku)
+      );
+      if (!matchedLine) return prod;
+      restockedCount += matchedLine.qty;
+      return {
+        ...prod,
+        stock: prod.stock + matchedLine.qty,
+        costPrice: matchedLine.unitCost > 0 ? matchedLine.unitCost : prod.costPrice,
+        updatedAt: new Date().toISOString(),
+      };
+    });
+    writeJsonFile(INVENTORY_FILE, updatedInv);
+  }
+
+  writeJsonFile(PURCHASE_ORDERS_FILE, next);
+  res.json({ item: found, items: next, restockedCount });
+});
+
+app.delete('/api/purchase-orders/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredPurchaseOrder[]>(PURCHASE_ORDERS_FILE, []);
+  const next = existing.filter((po) => po.id !== id);
+  writeJsonFile(PURCHASE_ORDERS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ============================================================================
+// 6. GRANULAR STAFF PERMISSIONS & SHIFT CHECK-IN / CHECK-OUT
+// ============================================================================
+
+interface StoredStaffPermissionConfig {
+  canViewCostPrice: boolean;
+  canEditDiscounts: boolean;
+  canExportExcel: boolean;
+  canDeleteRecords: boolean;
+  canManageInventory: boolean;
+  maxDiscountPct: number;
+  updatedAt: string;
+}
+
+interface StoredShiftRecord {
+  id: string;
+  staffName: string;
+  staffEmail: string;
+  role: 'manager' | 'staff';
+  clockInAt: string;
+  clockOutAt?: string;
+  durationMinutes?: number;
+  note: string;
+}
+
+const DEFAULT_PERMISSIONS: StoredStaffPermissionConfig = {
+  canViewCostPrice: false,
+  canEditDiscounts: true,
+  canExportExcel: false,
+  canDeleteRecords: false,
+  canManageInventory: true,
+  maxDiscountPct: 10,
+  updatedAt: new Date().toISOString(),
+};
+
+app.get('/api/staff/permissions', (_req, res) => {
+  const config = readJsonFile<StoredStaffPermissionConfig>(PERMISSIONS_FILE, DEFAULT_PERMISSIONS);
+  res.json({ config });
+});
+
+app.post('/api/staff/permissions', (req, res) => {
+  const body = req.body || {};
+  const current = readJsonFile<StoredStaffPermissionConfig>(PERMISSIONS_FILE, DEFAULT_PERMISSIONS);
+  const next: StoredStaffPermissionConfig = {
+    canViewCostPrice: typeof body.canViewCostPrice === 'boolean' ? body.canViewCostPrice : current.canViewCostPrice,
+    canEditDiscounts: typeof body.canEditDiscounts === 'boolean' ? body.canEditDiscounts : current.canEditDiscounts,
+    canExportExcel: typeof body.canExportExcel === 'boolean' ? body.canExportExcel : current.canExportExcel,
+    canDeleteRecords: typeof body.canDeleteRecords === 'boolean' ? body.canDeleteRecords : current.canDeleteRecords,
+    canManageInventory: typeof body.canManageInventory === 'boolean' ? body.canManageInventory : current.canManageInventory,
+    maxDiscountPct: Math.min(80, Math.max(0, Number(body.maxDiscountPct ?? current.maxDiscountPct) || 0)),
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonFile(PERMISSIONS_FILE, next);
+  res.json({ config: next });
+});
+
+app.get('/api/staff/shifts', (_req, res) => {
+  const items = readJsonFile<StoredShiftRecord[]>(SHIFTS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/staff/shifts/clock-in', (req, res) => {
+  const body = req.body || {};
+  const staffName = String(body.staffName || 'Sales Staff').trim().slice(0, 100);
+  const staffEmail = String(body.staffEmail || '').trim().slice(0, 140);
+  const role = body.role === 'manager' ? 'manager' : 'staff';
+  const note = String(body.note || '').trim().slice(0, 200);
+
+  const existing = readJsonFile<StoredShiftRecord[]>(SHIFTS_FILE, []);
+  const openShift = existing.find(
+    (s) => !s.clockOutAt && ((staffEmail && s.staffEmail === staffEmail) || s.staffName === staffName)
+  );
+  if (openShift) {
+    res.json({ item: openShift, items: existing });
+    return;
+  }
+
+  const record: StoredShiftRecord = {
+    id: `shf_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    staffName,
+    staffEmail,
+    role,
+    clockInAt: new Date().toISOString(),
+    note,
+  };
+  const next = [record, ...existing].slice(0, 500);
+  writeJsonFile(SHIFTS_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+app.post('/api/staff/shifts/clock-out', (req, res) => {
+  const body = req.body || {};
+  const shiftId = String(body.shiftId || '').trim();
+  const note = String(body.note || '').trim().slice(0, 200);
+  const existing = readJsonFile<StoredShiftRecord[]>(SHIFTS_FILE, []);
+  let updated: StoredShiftRecord | null = null;
+  const nowIso = new Date().toISOString();
+
+  const next = existing.map((s) => {
+    if (s.id !== shiftId || s.clockOutAt) return s;
+    const mins = Math.max(1, Math.round((Date.now() - new Date(s.clockInAt).getTime()) / 60000));
+    updated = {
+      ...s,
+      clockOutAt: nowIso,
+      durationMinutes: mins,
+      note: note || s.note,
+    };
+    return updated;
+  });
+
+  if (!updated) {
+    res.status(404).json({ error: 'Không tìm thấy ca làm đang mở.' });
+    return;
+  }
+  writeJsonFile(SHIFTS_FILE, next);
+  res.json({ item: updated, items: next });
+});
+
+app.delete('/api/staff/shifts/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredShiftRecord[]>(SHIFTS_FILE, []);
+  const next = existing.filter((s) => s.id !== id);
+  writeJsonFile(SHIFTS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ============================================================================
+// 7. UNIFIED OMNICHANNEL INBOX & FIRST-RESPONSE SLA + AI INVENTORY REPLY
+// ============================================================================
+
+interface StoredInboxMessage {
+  id: string;
+  sender: 'customer' | 'agent';
+  senderName: string;
+  text: string;
+  createdAt: string;
+}
+
+interface StoredInboxThread {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  channel: 'zalo' | 'facebook' | 'webchat' | 'sms';
+  status: 'open' | 'resolved';
+  tags: string[];
+  assignedTo: string;
+  unreadCount: number;
+  firstCustomerAt: string;
+  firstAgentReplyAt?: string;
+  firstResponseSeconds?: number;
+  lastMessageAt: string;
+  messages: StoredInboxMessage[];
+}
+
+const VALID_INBOX_CHANNELS = new Set(['zalo', 'facebook', 'webchat', 'sms']);
+
+function getDefaultInboxThreads(): StoredInboxThread[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'th_seed_zalo',
+      customerName: 'Nguyễn Minh Quân',
+      customerPhone: '0909234891',
+      channel: 'zalo',
+      status: 'open',
+      tags: ['Hỏi giá', 'Đại lý B2B'],
+      assignedTo: '',
+      unreadCount: 1,
+      firstCustomerAt: new Date(now - 6 * 60_000).toISOString(),
+      lastMessageAt: new Date(now - 6 * 60_000).toISOString(),
+      messages: [
+        {
+          id: 'msg_s1',
+          sender: 'customer',
+          senderName: 'Nguyễn Minh Quân',
+          text: 'Chào shop, bên mình muốn lấy sỉ 30 gói Arabica Cầu Đất 500g cho quán cà phê ở Quận 3. Có chiết khấu đại lý và giao ngay hôm nay không bạn?',
+          createdAt: new Date(now - 6 * 60_000).toISOString(),
+        },
+      ],
+    },
+    {
+      id: 'th_seed_fb',
+      customerName: 'Trần Thị Thu Hà',
+      customerPhone: '0918765432',
+      channel: 'facebook',
+      status: 'open',
+      tags: ['Chốt đơn'],
+      assignedTo: 'Minh Anh',
+      unreadCount: 1,
+      firstCustomerAt: new Date(now - 24 * 60_000).toISOString(),
+      firstAgentReplyAt: new Date(now - 21 * 60_000).toISOString(),
+      firstResponseSeconds: 180,
+      lastMessageAt: new Date(now - 3 * 60_000).toISOString(),
+      messages: [
+        {
+          id: 'msg_s2',
+          sender: 'customer',
+          senderName: 'Trần Thị Thu Hà',
+          text: 'Mình muốn đặt Combo Bán Chạy gửi về Thủ Đức, thanh toán VietQR được freeship không ạ?',
+          createdAt: new Date(now - 24 * 60_000).toISOString(),
+        },
+        {
+          id: 'msg_s3',
+          sender: 'agent',
+          senderName: 'Minh Anh',
+          text: 'Dạ có chị Hà ơi, đơn Combo bên em freeship toàn quốc và giao nhanh 24h tại TP.HCM ạ!',
+          createdAt: new Date(now - 21 * 60_000).toISOString(),
+        },
+        {
+          id: 'msg_s4',
+          sender: 'customer',
+          senderName: 'Trần Thị Thu Hà',
+          text: 'Ok vậy lên đơn 2 combo giúp chị nhé, gửi mã QR để chị chuyển luôn.',
+          createdAt: new Date(now - 3 * 60_000).toISOString(),
+        },
+      ],
+    },
+    {
+      id: 'th_seed_web',
+      customerName: 'Lê Hoàng Nam',
+      customerPhone: '0987651122',
+      channel: 'webchat',
+      status: 'open',
+      tags: ['Khiếu nại'],
+      assignedTo: '',
+      unreadCount: 1,
+      firstCustomerAt: new Date(now - 14 * 60_000).toISOString(),
+      lastMessageAt: new Date(now - 14 * 60_000).toISOString(),
+      messages: [
+        {
+          id: 'msg_s5',
+          sender: 'customer',
+          senderName: 'Lê Hoàng Nam',
+          text: 'Đơn tuần trước mình nhận bị móp nhẹ 1 hộp ngoài, shop kiểm tra hỗ trợ đổi giúp mình nhé.',
+          createdAt: new Date(now - 14 * 60_000).toISOString(),
+        },
+      ],
+    },
+  ];
+}
+
+app.get('/api/inbox', (_req, res) => {
+  const items = readJsonFile<StoredInboxThread[]>(INBOX_FILE, getDefaultInboxThreads());
+  const sorted = [...items].sort(
+    (a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime()
+  );
+  res.json({ items: sorted });
+});
+
+app.post('/api/inbox', (req, res) => {
+  const body = req.body || {};
+  const customerName = String(body.customerName || '').trim().slice(0, 120);
+  const firstMessage = String(body.message || '').trim().slice(0, 1500);
+  if (!customerName || !firstMessage) {
+    res.status(400).json({ error: 'Vui lòng nhập tên khách hàng và nội dung tin nhắn.' });
+    return;
+  }
+  const now = new Date().toISOString();
+  const thread: StoredInboxThread = {
+    id: `th_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    customerName,
+    customerPhone: String(body.customerPhone || '').trim().slice(0, 24),
+    channel: VALID_INBOX_CHANNELS.has(String(body.channel))
+      ? (String(body.channel) as StoredInboxThread['channel'])
+      : 'zalo',
+    status: 'open',
+    tags: Array.isArray(body.tags)
+      ? (body.tags as unknown[]).map((x) => String(x || '').trim().slice(0, 32)).filter(Boolean).slice(0, 5)
+      : ['Hỏi giá'],
+    assignedTo: String(body.assignedTo || '').trim().slice(0, 80),
+    unreadCount: 1,
+    firstCustomerAt: now,
+    lastMessageAt: now,
+    messages: [
+      {
+        id: `msg_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+        sender: 'customer',
+        senderName: customerName,
+        text: firstMessage,
+        createdAt: now,
+      },
+    ],
+  };
+  const existing = readJsonFile<StoredInboxThread[]>(INBOX_FILE, getDefaultInboxThreads());
+  const next = [thread, ...existing].slice(0, 300);
+  writeJsonFile(INBOX_FILE, next);
+  res.status(201).json({ item: thread, items: next });
+});
+
+app.post('/api/inbox/:id/messages', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const text = String(body.text || '').trim().slice(0, 2000);
+  if (!text) {
+    res.status(400).json({ error: 'Nội dung tin nhắn không được để trống.' });
+    return;
+  }
+  const sender: 'customer' | 'agent' = body.sender === 'customer' ? 'customer' : 'agent';
+  const senderName = String(body.senderName || (sender === 'agent' ? 'Sales' : 'Khách hàng'))
+    .trim()
+    .slice(0, 100);
+  const now = new Date().toISOString();
+
+  const existing = readJsonFile<StoredInboxThread[]>(INBOX_FILE, getDefaultInboxThreads());
+  let updated: StoredInboxThread | null = null;
+
+  const next = existing.map((th) => {
+    if (th.id !== id) return th;
+    const msg: StoredInboxMessage = {
+      id: `msg_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+      sender,
+      senderName,
+      text,
+      createdAt: now,
+    };
+    const isFirstAgentReply = sender === 'agent' && !th.firstAgentReplyAt;
+    const firstResponseSeconds = isFirstAgentReply
+      ? Math.max(1, Math.round((Date.now() - new Date(th.firstCustomerAt).getTime()) / 1000))
+      : th.firstResponseSeconds;
+
+    updated = {
+      ...th,
+      assignedTo: sender === 'agent' && !th.assignedTo ? senderName : th.assignedTo,
+      unreadCount: sender === 'customer' ? th.unreadCount + 1 : 0,
+      firstAgentReplyAt: isFirstAgentReply ? now : th.firstAgentReplyAt,
+      firstResponseSeconds,
+      lastMessageAt: now,
+      status: sender === 'customer' ? 'open' : th.status,
+      messages: [...th.messages, msg].slice(-100),
+    };
+    return updated;
+  });
+
+  if (!updated) {
+    res.status(404).json({ error: 'Không tìm thấy hội thoại.' });
+    return;
+  }
+  writeJsonFile(INBOX_FILE, next);
+  res.json({ item: updated, items: next });
+});
+
+app.patch('/api/inbox/:id', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const existing = readJsonFile<StoredInboxThread[]>(INBOX_FILE, getDefaultInboxThreads());
+  let updated: StoredInboxThread | null = null;
+  const next = existing.map((th) => {
+    if (th.id !== id) return th;
+    updated = {
+      ...th,
+      status: body.status === 'resolved' || body.status === 'open' ? body.status : th.status,
+      assignedTo:
+        typeof body.assignedTo === 'string' ? body.assignedTo.trim().slice(0, 80) : th.assignedTo,
+      unreadCount: typeof body.unreadCount === 'number' ? Math.max(0, body.unreadCount) : th.unreadCount,
+      tags: Array.isArray(body.tags)
+        ? (body.tags as unknown[]).map((x) => String(x || '').trim().slice(0, 32)).filter(Boolean).slice(0, 6)
+        : th.tags,
+    };
+    return updated;
+  });
+  if (!updated) {
+    res.status(404).json({ error: 'Không tìm thấy hội thoại.' });
+    return;
+  }
+  writeJsonFile(INBOX_FILE, next);
+  res.json({ item: updated, items: next });
+});
+
+app.delete('/api/inbox/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredInboxThread[]>(INBOX_FILE, getDefaultInboxThreads());
+  const next = existing.filter((th) => th.id !== id);
+  writeJsonFile(INBOX_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+app.post('/api/ai/inbox-reply', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const customerName = String(body.customerName || 'Khách hàng').slice(0, 100);
+    const channel = String(body.channel || 'zalo').slice(0, 20);
+    const language = body.language === 'en' ? 'English' : 'Vietnamese';
+    const rawMsgs = Array.isArray(body.messages) ? (body.messages as Array<Record<string, unknown>>) : [];
+    const transcript = rawMsgs
+      .slice(-8)
+      .map((m) => `${m.sender === 'agent' ? 'Sales' : customerName}: ${String(m.text || '').slice(0, 400)}`)
+      .join('\n');
+
+    if (!transcript) {
+      res.status(400).json({ error: 'Chưa có nội dung tin nhắn để AI gợi ý trả lời.' });
+      return;
+    }
+
+    const inventory = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+    const stockSummary = inventory
+      .slice(0, 12)
+      .map((p) => `- [${p.sku}] ${p.name}: giá ${p.salePrice.toLocaleString('vi-VN')}đ/${p.unit}, tồn kho ${p.stock} ${p.unit}`)
+      .join('\n');
+
+    const ai = getGeminiClient();
+    const prompt = `You are a top-performing customer support & sales specialist on ${channel.toUpperCase()}.
+Language: ${language}.
+Live inventory catalog:
+${stockSummary}
+
+Recent conversation with ${customerName}:
+${transcript}
+
+Write 1 natural, polite, conversion-focused reply (2-4 sentences) referencing real live stock/prices when relevant, plus 1 concise recommended next action.`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            suggestedReply: { type: Type.STRING },
+            nextAction: { type: Type.STRING },
+            recommendedTag: { type: Type.STRING },
+          },
+          required: ['suggestedReply', 'nextAction', 'recommendedTag'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    res.json({ result: parsed });
+  } catch (err) {
+    console.error('AI inbox reply error:', err);
+    res.status(500).json({ error: 'Không thể tạo gợi ý phản hồi AI lúc này. Vui lòng thử lại.' });
+  }
+});
+
+// ============================================================================
+// 8. LEAD SCORING ENGINE & ROUND-ROBIN AUTO-ROUTING CONFIG
+// ============================================================================
+
+interface StoredLeadScoringConfig {
+  pointsHasPhone: number;
+  pointsVipOrHot: number;
+  pointsHighValue: number;
+  highValueThresholdVnd: number;
+  pointsMultiChannel: number;
+  pointsBookedAppointment: number;
+  penaltyInactiveDays: number;
+  inactiveDaysThreshold: number;
+  gradeAMin: number;
+  gradeBMin: number;
+  roundRobinEnabled: boolean;
+  onlyClockedInReps: boolean;
+  maxActiveLeadsPerRep: number;
+  slaReclaimMinutes: number;
+  lastRoundRobinIndex: number;
+  updatedAt: string;
+}
+
+const DEFAULT_LEAD_SCORING: StoredLeadScoringConfig = {
+  pointsHasPhone: 20,
+  pointsVipOrHot: 25,
+  pointsHighValue: 25,
+  highValueThresholdVnd: 5_000_000,
+  pointsMultiChannel: 15,
+  pointsBookedAppointment: 30,
+  penaltyInactiveDays: 15,
+  inactiveDaysThreshold: 7,
+  gradeAMin: 70,
+  gradeBMin: 40,
+  roundRobinEnabled: true,
+  onlyClockedInReps: false,
+  maxActiveLeadsPerRep: 25,
+  slaReclaimMinutes: 15,
+  lastRoundRobinIndex: 0,
+  updatedAt: new Date().toISOString(),
+};
+
+app.get('/api/lead-scoring', (_req, res) => {
+  const config = readJsonFile<StoredLeadScoringConfig>(LEAD_SCORING_FILE, DEFAULT_LEAD_SCORING);
+  res.json({ config });
+});
+
+app.post('/api/lead-scoring', (req, res) => {
+  const body = req.body || {};
+  const cur = readJsonFile<StoredLeadScoringConfig>(LEAD_SCORING_FILE, DEFAULT_LEAD_SCORING);
+  const clamp = (v: unknown, min: number, max: number, fallback: number) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+  };
+  const next: StoredLeadScoringConfig = {
+    pointsHasPhone: clamp(body.pointsHasPhone, 0, 50, cur.pointsHasPhone),
+    pointsVipOrHot: clamp(body.pointsVipOrHot, 0, 50, cur.pointsVipOrHot),
+    pointsHighValue: clamp(body.pointsHighValue, 0, 50, cur.pointsHighValue),
+    highValueThresholdVnd: clamp(body.highValueThresholdVnd, 100_000, 500_000_000, cur.highValueThresholdVnd),
+    pointsMultiChannel: clamp(body.pointsMultiChannel, 0, 40, cur.pointsMultiChannel),
+    pointsBookedAppointment: clamp(body.pointsBookedAppointment, 0, 50, cur.pointsBookedAppointment),
+    penaltyInactiveDays: clamp(body.penaltyInactiveDays, 0, 50, cur.penaltyInactiveDays),
+    inactiveDaysThreshold: clamp(body.inactiveDaysThreshold, 1, 90, cur.inactiveDaysThreshold),
+    gradeAMin: clamp(body.gradeAMin, 40, 100, cur.gradeAMin),
+    gradeBMin: clamp(body.gradeBMin, 10, 90, cur.gradeBMin),
+    roundRobinEnabled: typeof body.roundRobinEnabled === 'boolean' ? body.roundRobinEnabled : cur.roundRobinEnabled,
+    onlyClockedInReps: typeof body.onlyClockedInReps === 'boolean' ? body.onlyClockedInReps : cur.onlyClockedInReps,
+    maxActiveLeadsPerRep: clamp(body.maxActiveLeadsPerRep, 1, 500, cur.maxActiveLeadsPerRep),
+    slaReclaimMinutes: clamp(body.slaReclaimMinutes, 5, 1440, cur.slaReclaimMinutes),
+    lastRoundRobinIndex: clamp(body.lastRoundRobinIndex, 0, 10000, cur.lastRoundRobinIndex),
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonFile(LEAD_SCORING_FILE, next);
+  res.json({ config: next });
+});
+
+// ============================================================================
+// 9. MULTI-LEVEL APPROVAL WORKFLOWS
+// ============================================================================
+
+interface StoredApprovalRequest {
+  id: string;
+  requestCode: string;
+  type: 'discount_override' | 'credit_limit' | 'refund' | 'large_po';
+  title: string;
+  referenceCode: string;
+  customerOrSupplier: string;
+  amountVnd: number;
+  requestedDiscountPct?: number;
+  requestedBy: string;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewedBy?: string;
+  reviewNote?: string;
+  reviewedAt?: string;
+  createdAt: string;
+}
+
+const VALID_APPROVAL_TYPES = new Set(['discount_override', 'credit_limit', 'refund', 'large_po']);
+
+app.get('/api/approvals', (_req, res) => {
+  const items = readJsonFile<StoredApprovalRequest[]>(APPROVALS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/approvals', (req, res) => {
+  const body = req.body || {};
+  const title = String(body.title || '').trim().slice(0, 160);
+  const customerOrSupplier = String(body.customerOrSupplier || '').trim().slice(0, 120);
+  if (!title || !customerOrSupplier) {
+    res.status(400).json({ error: 'Vui lòng nhập tiêu đề yêu cầu và tên khách hàng / đối tác.' });
+    return;
+  }
+  const item: StoredApprovalRequest = {
+    id: `apr_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    requestCode: `PD-${Math.floor(10000 + Math.random() * 90000)}`,
+    type: VALID_APPROVAL_TYPES.has(String(body.type))
+      ? (String(body.type) as StoredApprovalRequest['type'])
+      : 'discount_override',
+    title,
+    referenceCode: String(body.referenceCode || '').trim().toUpperCase().slice(0, 36),
+    customerOrSupplier,
+    amountVnd: Math.max(0, Math.round(Number(body.amountVnd) || 0)),
+    requestedDiscountPct:
+      body.requestedDiscountPct !== undefined && body.requestedDiscountPct !== ''
+        ? Math.min(80, Math.max(0, Number(body.requestedDiscountPct) || 0))
+        : undefined,
+    requestedBy: String(body.requestedBy || 'Sales Staff').trim().slice(0, 100),
+    reason: String(body.reason || '').trim().slice(0, 600),
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  };
+  const existing = readJsonFile<StoredApprovalRequest[]>(APPROVALS_FILE, []);
+  const next = [item, ...existing].slice(0, 400);
+  writeJsonFile(APPROVALS_FILE, next);
+  res.status(201).json({ item, items: next });
+});
+
+app.patch('/api/approvals/:id', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const decision = body.status === 'approved' || body.status === 'rejected' ? body.status : null;
+  if (!decision) {
+    res.status(400).json({ error: 'Trạng thái phê duyệt không hợp lệ.' });
+    return;
+  }
+  const existing = readJsonFile<StoredApprovalRequest[]>(APPROVALS_FILE, []);
+  let updated: StoredApprovalRequest | null = null;
+  const next = existing.map((r) => {
+    if (r.id !== id) return r;
+    updated = {
+      ...r,
+      status: decision,
+      reviewedBy: String(body.reviewedBy || 'Manager').trim().slice(0, 100),
+      reviewNote: String(body.reviewNote || '').trim().slice(0, 400),
+      reviewedAt: new Date().toISOString(),
+    };
+    return updated;
+  });
+  if (!updated) {
+    res.status(404).json({ error: 'Không tìm thấy yêu cầu phê duyệt.' });
+    return;
+  }
+  writeJsonFile(APPROVALS_FILE, next);
+  res.json({ item: updated, items: next });
+});
+
+app.delete('/api/approvals/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredApprovalRequest[]>(APPROVALS_FILE, []);
+  const next = existing.filter((r) => r.id !== id);
+  writeJsonFile(APPROVALS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ============================================================================
+// 10. WEIGHTED SALES FORECAST & TIERED COMMISSION ENGINE
+// ============================================================================
+
+interface StoredCommissionConfig {
+  stageProbabilities: {
+    new: number;
+    friend_sent: number;
+    connected: number;
+    pitched: number;
+    replied: number;
+    closed: number;
+  };
+  brackets: Array<{ id: string; label: string; minAttainmentPct: number; ratePct: number }>;
+  recurringBonusPct: number;
+  quarterlyMultiplier: number;
+  updatedAt: string;
+}
+
+const DEFAULT_COMMISSION_CONFIG: StoredCommissionConfig = {
+  stageProbabilities: {
+    new: 10,
+    friend_sent: 20,
+    connected: 35,
+    pitched: 55,
+    replied: 80,
+    closed: 100,
+  },
+  brackets: [
+    { id: 'br_1', label: 'Dưới 80% KPI', minAttainmentPct: 0, ratePct: 3 },
+    { id: 'br_2', label: 'Đạt 80% – 100% KPI', minAttainmentPct: 80, ratePct: 5 },
+    { id: 'br_3', label: 'Vượt 100% KPI (Thưởng nóng)', minAttainmentPct: 100, ratePct: 8 },
+  ],
+  recurringBonusPct: 2,
+  quarterlyMultiplier: 3,
+  updatedAt: new Date().toISOString(),
+};
+
+app.get('/api/commission-config', (_req, res) => {
+  const config = readJsonFile<StoredCommissionConfig>(COMMISSION_CONFIG_FILE, DEFAULT_COMMISSION_CONFIG);
+  res.json({ config });
+});
+
+app.post('/api/commission-config', (req, res) => {
+  const body = req.body || {};
+  const cur = readJsonFile<StoredCommissionConfig>(COMMISSION_CONFIG_FILE, DEFAULT_COMMISSION_CONFIG);
+  const sp = body.stageProbabilities || {};
+  const pct = (v: unknown, fb: number) =>
+    Math.min(100, Math.max(0, Number.isFinite(Number(v)) ? Math.round(Number(v)) : fb));
+
+  const rawBrackets = Array.isArray(body.brackets)
+    ? (body.brackets as Array<Record<string, unknown>>)
+        .slice(0, 6)
+        .map((b, i) => ({
+          id: String(b.id || `br_${i + 1}`).slice(0, 24),
+          label: String(b.label || `Bậc ${i + 1}`).trim().slice(0, 80),
+          minAttainmentPct: Math.min(300, Math.max(0, Number(b.minAttainmentPct) || 0)),
+          ratePct: Math.min(40, Math.max(0, Number(b.ratePct) || 0)),
+        }))
+        .sort((a, b) => a.minAttainmentPct - b.minAttainmentPct)
+    : cur.brackets;
+
+  const next: StoredCommissionConfig = {
+    stageProbabilities: {
+      new: pct(sp.new, cur.stageProbabilities.new),
+      friend_sent: pct(sp.friend_sent, cur.stageProbabilities.friend_sent),
+      connected: pct(sp.connected, cur.stageProbabilities.connected),
+      pitched: pct(sp.pitched, cur.stageProbabilities.pitched),
+      replied: pct(sp.replied, cur.stageProbabilities.replied),
+      closed: pct(sp.closed, cur.stageProbabilities.closed),
+    },
+    brackets: rawBrackets.length > 0 ? rawBrackets : cur.brackets,
+    recurringBonusPct: Math.min(25, Math.max(0, Number(body.recurringBonusPct ?? cur.recurringBonusPct) || 0)),
+    quarterlyMultiplier: Math.min(6, Math.max(1, Number(body.quarterlyMultiplier ?? cur.quarterlyMultiplier) || 3)),
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonFile(COMMISSION_CONFIG_FILE, next);
+  res.json({ config: next });
+});
+
+// ============================================================================
+// 11. BARCODE/QR STOCKTAKE & BATCH / EXPIRY TRACKER (FEFO)
+// ============================================================================
+
+interface StoredInventoryBatch {
+  id: string;
+  productId: string;
+  sku: string;
+  productName: string;
+  batchCode: string;
+  mfgDate: string;
+  expiryDate: string;
+  qty: number;
+  binLocation: string;
+  createdAt: string;
+}
+
+interface StoredStocktakeLine {
+  productId: string;
+  sku: string;
+  name: string;
+  systemQty: number;
+  countedQty: number;
+  variance: number;
+  costPrice: number;
+  varianceValueVnd: number;
+}
+
+interface StoredStocktakeSession {
+  id: string;
+  code: string;
+  conductedBy: string;
+  reconciled: boolean;
+  totalVarianceUnits: number;
+  totalVarianceValueVnd: number;
+  lines: StoredStocktakeLine[];
+  note: string;
+  createdAt: string;
+}
+
+app.get('/api/inventory/batches', (_req, res) => {
+  const items = readJsonFile<StoredInventoryBatch[]>(BATCHES_FILE, []);
+  // Sort by FEFO (earliest expiry first)
+  const sorted = [...items].sort((a, b) => a.expiryDate.localeCompare(b.expiryDate));
+  res.json({ items: sorted });
+});
+
+app.post('/api/inventory/batches', (req, res) => {
+  const body = req.body || {};
+  const sku = String(body.sku || '').trim().toUpperCase().slice(0, 40);
+  const productName = String(body.productName || '').trim().slice(0, 140);
+  const batchCode = String(body.batchCode || '').trim().toUpperCase().slice(0, 40);
+  const expiryDate = String(body.expiryDate || '').trim();
+  if (!productName || !batchCode || !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) {
+    res.status(400).json({ error: 'Vui lòng nhập sản phẩm, mã lô và ngày hết hạn hợp lệ.' });
+    return;
+  }
+  const batch: StoredInventoryBatch = {
+    id: `lot_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    productId: String(body.productId || '').trim().slice(0, 60),
+    sku: sku || 'SKU',
+    productName,
+    batchCode,
+    mfgDate:
+      typeof body.mfgDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.mfgDate)
+        ? body.mfgDate
+        : new Date().toISOString().slice(0, 10),
+    expiryDate,
+    qty: Math.max(0, Math.min(100000, Math.round(Number(body.qty) || 0))),
+    binLocation: String(body.binLocation || 'Kệ A1').trim().slice(0, 40),
+    createdAt: new Date().toISOString(),
+  };
+  const existing = readJsonFile<StoredInventoryBatch[]>(BATCHES_FILE, []);
+  const next = [batch, ...existing].slice(0, 500).sort((a, b) => a.expiryDate.localeCompare(b.expiryDate));
+  writeJsonFile(BATCHES_FILE, next);
+  res.status(201).json({ item: batch, items: next });
+});
+
+app.delete('/api/inventory/batches/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredInventoryBatch[]>(BATCHES_FILE, []);
+  const next = existing.filter((b) => b.id !== id);
+  writeJsonFile(BATCHES_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+app.get('/api/inventory/stocktakes', (_req, res) => {
+  const items = readJsonFile<StoredStocktakeSession[]>(STOCKTAKES_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/inventory/stocktakes', (req, res) => {
+  const body = req.body || {};
+  const rawLines = Array.isArray(body.lines) ? (body.lines as Array<Record<string, unknown>>) : [];
+  if (rawLines.length === 0) {
+    res.status(400).json({ error: 'Phiếu kiểm kê cần ít nhất 1 sản phẩm.' });
+    return;
+  }
+  const inv = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+  const lines: StoredStocktakeLine[] = rawLines.slice(0, 200).map((ln) => {
+    const productId = String(ln.productId || '');
+    const prod = inv.find((p) => p.id === productId);
+    const systemQty = prod ? prod.stock : Math.max(0, Math.round(Number(ln.systemQty) || 0));
+    const countedQty = Math.max(0, Math.round(Number(ln.countedQty) || 0));
+    const costPrice = prod ? prod.costPrice : Math.max(0, Math.round(Number(ln.costPrice) || 0));
+    const variance = countedQty - systemQty;
+    return {
+      productId,
+      sku: prod ? prod.sku : String(ln.sku || '').slice(0, 40),
+      name: prod ? prod.name : String(ln.name || '').slice(0, 140),
+      systemQty,
+      countedQty,
+      variance,
+      costPrice,
+      varianceValueVnd: variance * costPrice,
+    };
+  });
+
+  const reconcile = Boolean(body.reconcile);
+  if (reconcile) {
+    const updatedInv = inv.map((prod) => {
+      const matched = lines.find((l) => l.productId === prod.id);
+      if (!matched) return prod;
+      return {
+        ...prod,
+        stock: matched.countedQty,
+        updatedAt: new Date().toISOString(),
+      };
+    });
+    writeJsonFile(INVENTORY_FILE, updatedInv);
+  }
+
+  const session: StoredStocktakeSession = {
+    id: `stk_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    code: `KK-${Math.floor(10000 + Math.random() * 90000)}`,
+    conductedBy: String(body.conductedBy || 'Kho vận').trim().slice(0, 100),
+    reconciled: reconcile,
+    totalVarianceUnits: lines.reduce((s, l) => s + l.variance, 0),
+    totalVarianceValueVnd: lines.reduce((s, l) => s + l.varianceValueVnd, 0),
+    lines,
+    note: String(body.note || '').trim().slice(0, 400),
+    createdAt: new Date().toISOString(),
+  };
+
+  const existing = readJsonFile<StoredStocktakeSession[]>(STOCKTAKES_FILE, []);
+  const next = [session, ...existing].slice(0, 200);
+  writeJsonFile(STOCKTAKES_FILE, next);
+  res.status(201).json({ item: session, items: next });
+});
+
+// ============================================================================
+// 12. SALES PLAYBOOK HUB & TRACKABLE CATALOGUE DOCS (/?doc=ID)
+// ============================================================================
+
+interface StoredSalesDocViewEvent {
+  id: string;
+  viewerName: string;
+  source: string;
+  openedAt: string;
+  dwellSeconds: number;
+}
+
+interface StoredSalesDoc {
+  id: string;
+  docCode: string;
+  title: string;
+  category: 'catalogue' | 'battlecard' | 'playbook' | 'contract_template';
+  summary: string;
+  content: string;
+  highlights: string[];
+  externalUrl?: string;
+  totalViews: number;
+  totalDwellSeconds: number;
+  lastViewedAt?: string;
+  viewLogs: StoredSalesDocViewEvent[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+const VALID_DOC_CATEGORIES = new Set(['catalogue', 'battlecard', 'playbook', 'contract_template']);
+
+function sanitizeSafeHttpUrl(raw: unknown): string | undefined {
+  const s = String(raw || '').trim();
+  if (!s) return undefined;
+  try {
+    const u = new URL(s);
+    if (u.protocol === 'http:' || u.protocol === 'https:') {
+      return u.toString().slice(0, 500);
+    }
+  } catch {
+    // ignore invalid url
+  }
+  return undefined;
+}
+
+function getDefaultSalesDocs(): StoredSalesDoc[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'DOC-CAT2026',
+      docCode: 'DOC-CAT2026',
+      title: 'Catalogue Sản Phẩm & Chính Sách Chiết Khấu Đại Lý 2026',
+      category: 'catalogue',
+      summary: 'Tổng hợp dòng sản phẩm chủ lực, mức chiết khấu theo sản lượng (8% – 25%), điều kiện giao nhanh 24h và chính sách đổi trả 7 ngày.',
+      content:
+        '1. Cam kết chất lượng: 100% nguyên liệu tuyển chọn, rang mới mỗi tuần, đầy đủ chứng nhận VSATTP và hóa đơn VAT.\n\n2. Chính sách đại lý & quán cà phê: Chiết khấu khởi điểm 15% từ 10kg/tháng, lên tới 25% cho đối tác ký hợp đồng định kỳ.\n\n3. Hỗ trợ đồng hành: Tặng bộ ảnh truyền thông, miễn phí giao hàng nội thành trong 24 giờ và gửi mẫu thử tận nơi.',
+      highlights: [
+        'Chiết khấu đại lý lên tới 25% theo sản lượng',
+        'Freeship nội thành 24h · Đổi mới 1-1 trong 7 ngày',
+        'Hỗ trợ xuất hóa đơn VAT & công nợ 15 ngày cho B2B',
+      ],
+      totalViews: 2,
+      totalDwellSeconds: 95,
+      lastViewedAt: now,
+      viewLogs: [
+        {
+          id: 'vw_seed_1',
+          viewerName: 'Anh Minh Quân (Quán Q3)',
+          source: 'zalo',
+          openedAt: now,
+          dwellSeconds: 62,
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'DOC-BATTLE01',
+      docCode: 'DOC-BATTLE01',
+      title: 'Bảng So Sánh Đối Thủ & Kịch Bản Xử Lý Từ Chối Về Giá',
+      category: 'battlecard',
+      summary: 'Tài liệu nội bộ giúp Sales chứng minh giá trị vượt trội khi khách so sánh với nhà cung cấp giá rẻ hơn 10–15%.',
+      content:
+        '• Điểm mạnh cốt lõi: Tỷ lệ ổn định hương vị 99%, không độn tạp chất, bao bì van 1 chiều giữ hương 12 tháng.\n• Câu chốt mẫu: "Dạ giá vốn mỗi ly chỉ chênh 400đ nhưng giữ chân khách quay lại gấp đôi — em gửi anh 1 gói mẫu test thử trước khi chốt số lượng ạ."',
+      highlights: [
+        'Chênh lệch cost mỗi ly chỉ ~400đ nhưng biên lợi nhuận quán cao hơn',
+        'Tặng gói mẫu dùng thử miễn phí giúp phá băng trong 24h',
+      ],
+      totalViews: 1,
+      totalDwellSeconds: 45,
+      lastViewedAt: now,
+      viewLogs: [],
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
+app.get('/api/sales-docs', (_req, res) => {
+  const items = readJsonFile<StoredSalesDoc[]>(SALES_DOCS_FILE, getDefaultSalesDocs());
+  res.json({ items });
+});
+
+app.post('/api/sales-docs', (req, res) => {
+  const body = req.body || {};
+  const title = String(body.title || '').trim().slice(0, 160);
+  const content = String(body.content || '').trim().slice(0, 5000);
+  if (!title || !content) {
+    res.status(400).json({ error: 'Vui lòng nhập tiêu đề và nội dung tài liệu.' });
+    return;
+  }
+  const now = new Date().toISOString();
+  const docCode = `DOC-${Math.floor(10000 + Math.random() * 90000)}`;
+  const docItem: StoredSalesDoc = {
+    id: docCode,
+    docCode,
+    title,
+    category: VALID_DOC_CATEGORIES.has(String(body.category))
+      ? (String(body.category) as StoredSalesDoc['category'])
+      : 'catalogue',
+    summary: String(body.summary || '').trim().slice(0, 400),
+    content,
+    highlights: Array.isArray(body.highlights)
+      ? (body.highlights as unknown[]).map((h) => String(h || '').trim().slice(0, 180)).filter(Boolean).slice(0, 8)
+      : [],
+    externalUrl: sanitizeSafeHttpUrl(body.externalUrl),
+    totalViews: 0,
+    totalDwellSeconds: 0,
+    viewLogs: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  const existing = readJsonFile<StoredSalesDoc[]>(SALES_DOCS_FILE, getDefaultSalesDocs());
+  const next = [docItem, ...existing].slice(0, 200);
+  writeJsonFile(SALES_DOCS_FILE, next);
+  res.status(201).json({ item: docItem, items: next });
+});
+
+app.delete('/api/sales-docs/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredSalesDoc[]>(SALES_DOCS_FILE, getDefaultSalesDocs());
+  const next = existing.filter((d) => d.id !== id);
+  writeJsonFile(SALES_DOCS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+app.get('/api/public/docs/:id', (req, res) => {
+  const cleanId = String(req.params.id || '').trim().toUpperCase().slice(0, 36);
+  const viewerName = String(req.query.viewer || 'Khách hàng').trim().slice(0, 100) || 'Khách hàng';
+  const source = String(req.query.src || 'direct').trim().slice(0, 40) || 'direct';
+
+  const existing = readJsonFile<StoredSalesDoc[]>(SALES_DOCS_FILE, getDefaultSalesDocs());
+  const found = existing.find((d) => d.id.toUpperCase() === cleanId);
+  if (!found) {
+    res.status(404).json({ error: 'Không tìm thấy tài liệu hoặc liên kết đã bị thu hồi.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const viewEventId = `vw_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
+  const viewEvent: StoredSalesDocViewEvent = {
+    id: viewEventId,
+    viewerName,
+    source,
+    openedAt: now,
+    dwellSeconds: 5,
+  };
+
+  const next = existing.map((d) =>
+    d.id !== found.id
+      ? d
+      : {
+          ...d,
+          totalViews: d.totalViews + 1,
+          totalDwellSeconds: d.totalDwellSeconds + 5,
+          lastViewedAt: now,
+          viewLogs: [viewEvent, ...d.viewLogs].slice(0, 80),
+        }
+  );
+  writeJsonFile(SALES_DOCS_FILE, next);
+
+  const catalog = readJsonFile<PublicStoreConfig>(PUBLIC_CATALOG_FILE, DEFAULT_PUBLIC_CATALOG);
+  res.json({
+    doc: {
+      id: found.id,
+      docCode: found.docCode,
+      title: found.title,
+      category: found.category,
+      summary: found.summary,
+      content: found.content,
+      highlights: found.highlights,
+      externalUrl: found.externalUrl,
+      updatedAt: found.updatedAt,
+    },
+    storeName: catalog.storeName,
+    viewEventId,
+  });
+});
+
+app.post('/api/public/docs/:id/ping', (req, res) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkPublicRateLimit(clientIp)) {
+    res.status(429).json({ ok: false });
+    return;
+  }
+  const cleanId = String(req.params.id || '').trim().toUpperCase().slice(0, 36);
+  const viewEventId = String(req.body?.viewEventId || '').trim().slice(0, 40);
+  const deltaSeconds = Math.min(60, Math.max(1, Math.round(Number(req.body?.deltaSeconds) || 10)));
+  if (!viewEventId) {
+    res.status(400).json({ ok: false });
+    return;
+  }
+  const existing = readJsonFile<StoredSalesDoc[]>(SALES_DOCS_FILE, getDefaultSalesDocs());
+  const next = existing.map((d) => {
+    if (d.id.toUpperCase() !== cleanId) return d;
+    return {
+      ...d,
+      totalDwellSeconds: d.totalDwellSeconds + deltaSeconds,
+      viewLogs: d.viewLogs.map((v) =>
+        v.id === viewEventId ? { ...v, dwellSeconds: Math.min(7200, v.dwellSeconds + deltaSeconds) } : v
+      ),
+    };
+  });
+  writeJsonFile(SALES_DOCS_FILE, next);
+  res.json({ ok: true });
+});
+
+app.post('/api/public/docs/:id/inquire', (req, res) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkPublicRateLimit(clientIp)) {
+    res.status(429).json({ error: 'Bạn thao tác quá nhanh, vui lòng thử lại sau 1 phút.' });
+    return;
+  }
+  const cleanId = String(req.params.id || '').trim().toUpperCase().slice(0, 36);
+  const fullName = String(req.body?.fullName || '').trim().slice(0, 120);
+  const phone = String(req.body?.phone || '').trim().slice(0, 24);
+  const note = String(req.body?.note || '').trim().slice(0, 400);
+  if (!fullName || phone.replace(/\D/g, '').length < 8) {
+    res.status(400).json({ error: 'Vui lòng nhập họ tên và số điện thoại hợp lệ.' });
+    return;
+  }
+  const existing = readJsonFile<StoredSalesDoc[]>(SALES_DOCS_FILE, getDefaultSalesDocs());
+  const docItem = existing.find((d) => d.id.toUpperCase() === cleanId);
+
+  const queue = readJsonFile<PendingWebhookEvent[]>(WEBHOOK_QUEUE_FILE, []);
+  queue.unshift({
+    id: `wh_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    kind: 'lead',
+    receivedAt: new Date().toISOString(),
+    source: `doc-${cleanId.toLowerCase()}`,
+    payload: {
+      fullName,
+      phone,
+      segment: 'hot',
+      estimatedValue: 0,
+      notes: `Quan tâm tài liệu "${docItem?.title || cleanId}"${note ? ` · ${note}` : ''}`,
+    },
+  });
+  writeJsonFile(WEBHOOK_QUEUE_FILE, queue.slice(0, 200));
+  res.status(201).json({ ok: true });
+});
+
+// ============================================================================
+// FULL WORKSPACE JSON BACKUP & RESTORE (ADMIN)
+// ============================================================================
+
+app.get('/api/admin/backup', (_req, res) => {
+  const snapshot = {
+    schemaVersion: 1,
+    app: 'KovaCRM',
+    exportedAt: new Date().toISOString(),
+    stores: {
+      inventory: readJsonFile(INVENTORY_FILE, DEFAULT_INVENTORY),
+      expenses: readJsonFile(EXPENSES_FILE, []),
+      affiliates: readJsonFile(AFFILIATES_FILE, []),
+      tickets: readJsonFile(TICKETS_FILE, []),
+      quotes: readJsonFile(QUOTES_FILE, []),
+      milestones: readJsonFile(MILESTONES_FILE, []),
+      contracts: readJsonFile(CONTRACTS_FILE, []),
+      bookings: readJsonFile(BOOKINGS_FILE, []),
+      bookingConfig: readJsonFile(BOOKING_CONFIG_FILE, DEFAULT_BOOKING_CONFIG),
+      pricelists: readJsonFile(PRICELISTS_FILE, DEFAULT_PRICELIST_CONFIG),
+      csat: readJsonFile(CSAT_FILE, []),
+      suppliers: readJsonFile(SUPPLIERS_FILE, []),
+      purchaseOrders: readJsonFile(PURCHASE_ORDERS_FILE, []),
+      permissions: readJsonFile(PERMISSIONS_FILE, DEFAULT_PERMISSIONS),
+      shifts: readJsonFile(SHIFTS_FILE, []),
+      inbox: readJsonFile(INBOX_FILE, getDefaultInboxThreads()),
+      leadScoring: readJsonFile(LEAD_SCORING_FILE, DEFAULT_LEAD_SCORING),
+      approvals: readJsonFile(APPROVALS_FILE, []),
+      commissionConfig: readJsonFile(COMMISSION_CONFIG_FILE, DEFAULT_COMMISSION_CONFIG),
+      batches: readJsonFile(BATCHES_FILE, []),
+      stocktakes: readJsonFile(STOCKTAKES_FILE, []),
+      salesDocs: readJsonFile(SALES_DOCS_FILE, getDefaultSalesDocs()),
+      shipments: readJsonFile(SHIPMENTS_FILE, {}),
+      playbooks: readJsonFile(PLAYBOOKS_FILE, DEFAULT_PLAYBOOKS),
+      publicCatalog: readJsonFile(PUBLIC_CATALOG_FILE, DEFAULT_PUBLIC_CATALOG),
+      targets: readJsonFile(TARGETS_FILE, DEFAULT_TARGETS),
+      deliveryAddresses: readJsonFile(DELIVERY_ADDRESSES_FILE, {}),
+      callLogs: readJsonFile(CALL_LOGS_FILE, []),
+    },
+  };
+  res.json(snapshot);
+});
+
+app.post('/api/admin/restore', (req, res) => {
+  const body = req.body || {};
+  if (body.schemaVersion !== 1 || !body.stores || typeof body.stores !== 'object') {
+    res.status(400).json({ error: 'Tệp sao lưu KovaCRM không hợp lệ (sai schemaVersion).' });
+    return;
+  }
+  const stores = body.stores as Record<string, unknown>;
+  const restoredKeys: string[] = [];
+
+  const arrayStoreMap: Array<[string, string, number]> = [
+    ['inventory', INVENTORY_FILE, 200],
+    ['expenses', EXPENSES_FILE, 500],
+    ['affiliates', AFFILIATES_FILE, 200],
+    ['tickets', TICKETS_FILE, 400],
+    ['quotes', QUOTES_FILE, 300],
+    ['milestones', MILESTONES_FILE, 400],
+    ['contracts', CONTRACTS_FILE, 300],
+    ['bookings', BOOKINGS_FILE, 400],
+    ['csat', CSAT_FILE, 500],
+    ['suppliers', SUPPLIERS_FILE, 200],
+    ['purchaseOrders', PURCHASE_ORDERS_FILE, 300],
+    ['shifts', SHIFTS_FILE, 500],
+    ['inbox', INBOX_FILE, 300],
+    ['approvals', APPROVALS_FILE, 400],
+    ['batches', BATCHES_FILE, 500],
+    ['stocktakes', STOCKTAKES_FILE, 200],
+    ['salesDocs', SALES_DOCS_FILE, 200],
+    ['playbooks', PLAYBOOKS_FILE, 200],
+    ['callLogs', CALL_LOGS_FILE, 400],
+  ];
+
+  for (const [key, filePath, maxLen] of arrayStoreMap) {
+    if (Array.isArray(stores[key])) {
+      writeJsonFile(filePath, (stores[key] as unknown[]).slice(0, maxLen));
+      restoredKeys.push(key);
+    }
+  }
+
+  const objectStoreMap: Array<[string, string]> = [
+    ['shipments', SHIPMENTS_FILE],
+    ['publicCatalog', PUBLIC_CATALOG_FILE],
+    ['targets', TARGETS_FILE],
+    ['deliveryAddresses', DELIVERY_ADDRESSES_FILE],
+    ['bookingConfig', BOOKING_CONFIG_FILE],
+    ['pricelists', PRICELISTS_FILE],
+    ['permissions', PERMISSIONS_FILE],
+    ['leadScoring', LEAD_SCORING_FILE],
+    ['commissionConfig', COMMISSION_CONFIG_FILE],
+  ];
+
+  for (const [key, filePath] of objectStoreMap) {
+    const val = stores[key];
+    if (val && typeof val === 'object' && !Array.isArray(val)) {
+      writeJsonFile(filePath, val);
+      restoredKeys.push(key);
+    }
+  }
+
+  res.json({ ok: true, restoredKeys });
 });
 
 async function startServer() {

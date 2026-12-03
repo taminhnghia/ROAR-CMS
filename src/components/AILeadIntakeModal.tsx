@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ImagePlus,
@@ -125,6 +125,32 @@ export const AILeadIntakeModal: React.FC<AILeadIntakeModalProps> = ({
       if (fileRef.current) fileRef.current.value = '';
     }
   };
+
+  // Support instant Ctrl+V paste of Business Cards (Namecard), Zalo/FB screenshots, or handwritten lists
+  useEffect(() => {
+    const onPaste = async (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (!blob) continue;
+          e.preventDefault();
+          setError('');
+          try {
+            const compressed = await compressImageToDataUrl(blob, 1400, 0.85);
+            setImageDataUrl(compressed);
+          } catch {
+            setError(lang === 'vi' ? 'Không đọc được ảnh từ bộ nhớ tạm.' : 'Could not read pasted image.');
+          }
+          break;
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [lang]);
 
   const handleParse = async () => {
     if (!rawText.trim() && !imageDataUrl) return;
@@ -290,7 +316,7 @@ export const AILeadIntakeModal: React.FC<AILeadIntakeModalProps> = ({
               >
                 <ImagePlus className="w-3.5 h-3.5 text-emerald-600" />
                 <span>
-                  {lang === 'vi' ? 'Tải ảnh chụp chat / danh thiếp' : 'Upload Screenshot / Card'}
+                  {lang === 'vi' ? 'Quét Danh Thiếp / Ảnh Chat (Ctrl+V)' : 'Scan Business Card / Chat (Ctrl+V)'}
                 </span>
               </button>
 

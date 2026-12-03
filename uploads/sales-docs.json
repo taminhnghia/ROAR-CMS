@@ -1,0 +1,54 @@
+[
+  {
+    "id": "DOC-CAT2026",
+    "docCode": "DOC-CAT2026",
+    "title": "Catalogue Sản Phẩm & Chính Sách Chiết Khấu Đại Lý 2026",
+    "category": "catalogue",
+    "summary": "Tổng hợp dòng sản phẩm chủ lực, mức chiết khấu theo sản lượng (8% – 25%), điều kiện giao nhanh 24h và chính sách đổi trả 7 ngày.",
+    "content": "1. Cam kết chất lượng: 100% nguyên liệu tuyển chọn, rang mới mỗi tuần, đầy đủ chứng nhận VSATTP và hóa đơn VAT.\n\n2. Chính sách đại lý & quán cà phê: Chiết khấu khởi điểm 15% từ 10kg/tháng, lên tới 25% cho đối tác ký hợp đồng định kỳ.\n\n3. Hỗ trợ đồng hành: Tặng bộ ảnh truyền thông, miễn phí giao hàng nội thành trong 24 giờ và gửi mẫu thử tận nơi.",
+    "highlights": [
+      "Chiết khấu đại lý lên tới 25% theo sản lượng",
+      "Freeship nội thành 24h · Đổi mới 1-1 trong 7 ngày",
+      "Hỗ trợ xuất hóa đơn VAT & công nợ 15 ngày cho B2B"
+    ],
+    "totalViews": 3,
+    "totalDwellSeconds": 100,
+    "lastViewedAt": "2026-12-03T10:10:36.436Z",
+    "viewLogs": [
+      {
+        "id": "vw_mx7e98us_88d7",
+        "viewerName": "Khách hàng",
+        "source": "direct",
+        "openedAt": "2026-12-03T10:10:36.436Z",
+        "dwellSeconds": 5
+      },
+      {
+        "id": "vw_seed_1",
+        "viewerName": "Anh Minh Quân (Quán Q3)",
+        "source": "zalo",
+        "openedAt": "2026-12-03T10:10:36.435Z",
+        "dwellSeconds": 62
+      }
+    ],
+    "createdAt": "2026-12-03T10:10:36.435Z",
+    "updatedAt": "2026-12-03T10:10:36.435Z"
+  },
+  {
+    "id": "DOC-BATTLE01",
+    "docCode": "DOC-BATTLE01",
+    "title": "Bảng So Sánh Đối Thủ & Kịch Bản Xử Lý Từ Chối Về Giá",
+    "category": "battlecard",
+    "summary": "Tài liệu nội bộ giúp Sales chứng minh giá trị vượt trội khi khách so sánh với nhà cung cấp giá rẻ hơn 10–15%.",
+    "content": "• Điểm mạnh cốt lõi: Tỷ lệ ổn định hương vị 99%, không độn tạp chất, bao bì van 1 chiều giữ hương 12 tháng.\n• Câu chốt mẫu: \"Dạ giá vốn mỗi ly chỉ chênh 400đ nhưng giữ chân khách quay lại gấp đôi — em gửi anh 1 gói mẫu test thử trước khi chốt số lượng ạ.\"",
+    "highlights": [
+      "Chênh lệch cost mỗi ly chỉ ~400đ nhưng biên lợi nhuận quán cao hơn",
+      "Tặng gói mẫu dùng thử miễn phí giúp phá băng trong 24h"
+    ],
+    "totalViews": 1,
+    "totalDwellSeconds": 45,
+    "lastViewedAt": "2026-12-03T10:10:36.435Z",
+    "viewLogs": [],
+    "createdAt": "2026-12-03T10:10:36.435Z",
+    "updatedAt": "2026-12-03T10:10:36.435Z"
+  }
+]
