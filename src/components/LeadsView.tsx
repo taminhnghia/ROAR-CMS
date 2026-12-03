@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Award,
+  Camera,
   Check,
   Copy,
   ExternalLink,
@@ -63,6 +64,7 @@ import { LeadDedupeModal, findDuplicateLeadClusters } from './LeadDedupeModal';
 import { LeadScoringRoutingPanel } from './LeadScoringRoutingPanel';
 import { FieldSalesCheckinPanel } from './FieldSalesCheckinPanel';
 import { SalesSquadsPanel } from './SalesSquadsPanel';
+import { VisionFieldScannerPanel } from './VisionFieldScannerPanel';
 
 interface LeadsViewProps {
   uid: string;
@@ -123,7 +125,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
 
   const salesTeam = useMemo(() => loadSalesTeam(), [teamTick, squads]);
 
-  const [viewMode, setViewMode] = useState<'table' | 'pipeline' | 'scoring' | 'field' | 'squads'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'pipeline' | 'scoring' | 'field' | 'vision' | 'squads'>('table');
   const [searchQuery, setSearchQuery] = useState('');
   const [segmentFilter, setSegmentFilter] = useState<'all' | LeadSegment>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | OutreachStatus>('all');
@@ -580,6 +582,17 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
               <MapPin className="w-3.5 h-3.5" />
               <span>{lang === 'vi' ? 'Đi tuyến GPS' : 'Field GPS'}</span>
             </button>
+            <button
+              onClick={() => setViewMode('vision')}
+              className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                viewMode === 'vision'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <Camera className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <span>{lang === 'vi' ? 'Quét Camera AI' : 'AI Vision Scan'}</span>
+            </button>
           </div>
         </div>
 
@@ -739,6 +752,12 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
           lang={lang}
           leads={filteredLeads}
           currentUserName={actorName}
+        />
+      ) : viewMode === 'vision' ? (
+        <VisionFieldScannerPanel
+          uid={uid}
+          actorName={actorName || 'Sales'}
+          lang={lang}
         />
       ) : viewMode === 'scoring' ? (
         <LeadScoringRoutingPanel

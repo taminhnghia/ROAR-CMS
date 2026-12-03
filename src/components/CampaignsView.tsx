@@ -31,6 +31,7 @@ import { SalesRoleplayArena } from './SalesRoleplayArena';
 
 interface CampaignsViewProps {
   uid: string;
+  actorName?: string;
   lang: Language;
   effectiveRole: UserRole;
   campaigns: Campaign[];
@@ -40,6 +41,7 @@ interface CampaignsViewProps {
 
 export const CampaignsView: React.FC<CampaignsViewProps> = ({
   uid,
+  actorName = 'Sales',
   lang,
   effectiveRole,
   campaigns,
@@ -295,7 +297,7 @@ export const CampaignsView: React.FC<CampaignsViewProps> = ({
       </div>
 
       {activeTool === 'roleplay' ? (
-        <SalesRoleplayArena lang={lang} />
+        <SalesRoleplayArena lang={lang} actorName={actorName} />
       ) : (
         <>
       {/* Two-Column AI Outreach Builder & Instant Customer Care */}

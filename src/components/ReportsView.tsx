@@ -10,6 +10,7 @@ import {
   Send,
   Sparkles,
   TrendingUp,
+  Tv,
   Users,
   X,
 } from 'lucide-react';
@@ -58,6 +59,7 @@ interface ReportsViewProps {
   products: ProductItem[];
   targetConfig: MonthlyTargetConfig;
   onSaveTargetConfig: (next: MonthlyTargetConfig) => Promise<void>;
+  onOpenTvWarRoom?: () => void;
 }
 
 export const ReportsView: React.FC<ReportsViewProps> = ({
@@ -73,6 +75,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   products,
   targetConfig,
   onSaveTargetConfig,
+  onOpenTvWarRoom,
 }) => {
   const t = getT(lang);
 
@@ -365,13 +368,25 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-          {t.reports.title}
-        </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-3xl">
-          {t.reports.subtitle}
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            {t.reports.title}
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-3xl">
+            {t.reports.subtitle}
+          </p>
+        </div>
+        {onOpenTvWarRoom && (
+          <button
+            type="button"
+            onClick={onOpenTvWarRoom}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-slate-800 border border-slate-700 px-4 py-2 text-xs font-semibold text-white hover:opacity-90 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Tv className="w-4 h-4 text-amber-400" />
+            <span>{lang === 'vi' ? 'Mở TV Live War-Room' : 'Open TV War-Room'}</span>
+          </button>
+        )}
       </div>
 
       {/* Accounting Exports Bar */}

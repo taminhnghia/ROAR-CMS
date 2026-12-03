@@ -8,6 +8,7 @@ import {
   CalendarPlus,
   Check,
   Copy,
+  CreditCard,
   ExternalLink,
   FileInput,
   Gift,
@@ -20,6 +21,7 @@ import {
   Save,
   Send,
   Share2,
+  ShieldAlert,
   Sparkles,
   Trash2,
   Volume2,
@@ -35,6 +37,7 @@ import type {
   LoyaltyConfig,
   MediaAsset,
   Order,
+  ProductItem,
   PublicCatalogItem,
   PublicStoreConfig,
   SlaWatchdogConfig,
@@ -62,6 +65,8 @@ import { BirthdayRadarPanel } from './BirthdayRadarPanel';
 import { BookingManagerPanel } from './BookingManagerPanel';
 import { SalesDocsHubPanel } from './SalesDocsHubPanel';
 import { OptInDripPanel } from './OptInDripPanel';
+import { ChurnWinBackRadarPanel } from './ChurnWinBackRadarPanel';
+import { SalesECardsPanel } from './SalesECardsPanel';
 
 interface AutomationHubViewProps {
   uid: string;
@@ -71,12 +76,14 @@ interface AutomationHubViewProps {
   leads: Lead[];
   mediaAssets: MediaAsset[];
   orders: Order[];
+  products?: ProductItem[];
   onRefreshMedia: () => Promise<void>;
   onSyncWebhooksNow: () => Promise<number>;
   onOpenPublicPreview: (utmSource: string) => void;
   onOpenBookingPreview?: () => void;
   onOpenDocPreview?: (docId: string, viewerName?: string) => void;
   onOpenFormPreview?: (formId: string) => void;
+  onOpenECardPreview?: (code: string) => void;
 }
 
 interface WebhookConfig {
@@ -87,6 +94,8 @@ interface WebhookConfig {
 
 type HubSubTab =
   | 'optin'
+  | 'churn'
+  | 'ecards'
   | 'drip'
   | 'sla'
   | 'rfm'
@@ -108,12 +117,14 @@ export const AutomationHubView: React.FC<AutomationHubViewProps> = ({
   leads,
   mediaAssets,
   orders,
+  products = [],
   onRefreshMedia,
   onSyncWebhooksNow,
   onOpenPublicPreview,
   onOpenBookingPreview,
   onOpenDocPreview,
   onOpenFormPreview,
+  onOpenECardPreview,
 }) => {
   const [subTab, setSubTab] = useState<HubSubTab>('optin');
   const [drip, setDrip] = useState<DripAutomationConfig>(() => loadDripConfig());
@@ -563,6 +574,16 @@ export const AutomationHubView: React.FC<AutomationHubViewProps> = ({
       label: lang === 'vi' ? 'Opt-in Form & Chuỗi Drip' : 'Opt-in Forms & Drip',
       icon: FileInput,
     },
+    {
+      id: 'churn',
+      label: lang === 'vi' ? 'Rada Cứu Khách AI' : 'Churn Win-Back Radar',
+      icon: ShieldAlert,
+    },
+    {
+      id: 'ecards',
+      label: lang === 'vi' ? 'Danh thiếp NFC / QR' : 'Sales e-Cards',
+      icon: CreditCard,
+    },
     { id: 'drip', label: lang === 'vi' ? 'Quy tắc Follow-up' : 'Follow-up Rules', icon: Workflow },
     {
       id: 'sla',
@@ -660,6 +681,26 @@ export const AutomationHubView: React.FC<AutomationHubViewProps> = ({
           effectiveRole={effectiveRole}
           leads={leads}
           onOpenFormPreview={onOpenFormPreview}
+        />
+      )}
+
+      {/* SUBTAB CHURN: Predictive Churn Radar & Margin-Safe Win-Back */}
+      {subTab === 'churn' && (
+        <ChurnWinBackRadarPanel
+          uid={uid}
+          actorName={actorName}
+          lang={lang}
+          leads={leads}
+          orders={orders}
+          products={products}
+        />
+      )}
+
+      {/* SUBTAB ECARDS: Digital Business Card NFC / QR per Sales Rep */}
+      {subTab === 'ecards' && (
+        <SalesECardsPanel
+          lang={lang}
+          onOpenECardPreview={(code) => onOpenECardPreview?.(code)}
         />
       )}
 

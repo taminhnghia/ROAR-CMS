@@ -1212,5 +1212,118 @@ export interface SalesSquadRecord {
   updatedAt: string;
 }
 
+// ============================================================================
+// 7 BREAKTHROUGH "WOW" CRM MODULES
+// ============================================================================
+
+// 1. AI Voice-to-CRM Hands-Free Deal Parser
+export interface VoiceDealParseResult {
+  customerName: string;
+  customerPhone: string;
+  matchedSku?: string;
+  productName: string;
+  quantity: number;
+  totalAmountVnd: number;
+  depositVnd: number;
+  paymentStatus: 'paid' | 'unpaid';
+  deliveryNote: string;
+  followUpTaskTitle: string;
+  followUpDueAt: string;
+  zaloConfirmationMessage: string;
+  summary: string;
+}
+
+// 2. Roleplay Training Session Scoreboard
+export interface RoleplaySessionRecord {
+  id: string;
+  salesRep: string;
+  persona: RoleplayPersonaId;
+  avgScore: number;
+  dealProgressPct: number;
+  dealClosed: boolean;
+  turnsCount: number;
+  createdAt: string;
+}
+
+// 3. Digital Business Card NFC / QR (e-Card Mini-Site)
+export interface SalesECardRecord {
+  id: string;
+  code: string;
+  salesRep: string;
+  roleTitle: string;
+  squadCode: string;
+  phone: string;
+  zaloPhone: string;
+  email: string;
+  companyName: string;
+  headline: string;
+  bio: string;
+  featuredSkus: string[];
+  viewsCount: number;
+  leadsCaptured: number;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// 4. Predictive Churn Win-Back Action Log
+export interface WinBackActionRecord {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  riskScore: number;
+  voucherCode: string;
+  discountPct: number;
+  actorName: string;
+  channel: 'zalo' | 'call' | 'sms';
+  createdAt: string;
+}
+
+// 5. Camera AI Vision Field Scanner (Business Card / Paper Invoice / Retail Shelf)
+export type VisionScanMode = 'business_card' | 'paper_invoice' | 'retail_shelf';
+
+export interface VisionScanRecord {
+  id: string;
+  mode: VisionScanMode;
+  salesRep: string;
+  summary: string;
+  extractedName?: string;
+  extractedPhone?: string;
+  extractedCompany?: string;
+  extractedEmail?: string;
+  extractedAddress?: string;
+  extractedTotalVnd?: number;
+  itemsDetected: Array<{ name: string; qty?: number; priceVnd?: number; brand?: string }>;
+  shelfComplianceScore?: number;
+  competitorNotes?: string;
+  recommendations: string[];
+  createdAt: string;
+}
+
+// 6. B2B Wholesale Partner Portal (/?b2b=CODE)
+export type B2BPartnerTier = 'platinum' | 'gold' | 'silver';
+
+export interface B2BPartnerRecord {
+  id: string;
+  code: string;
+  companyName: string;
+  contactName: string;
+  phone: string;
+  email: string;
+  taxCode: string;
+  address: string;
+  tier: B2BPartnerTier;
+  discountPct: number;
+  creditLimitVnd: number;
+  usedCreditVnd: number;
+  accountManager: string;
+  squadCode: string;
+  totalOrders: number;
+  totalSpendVnd: number;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 
 

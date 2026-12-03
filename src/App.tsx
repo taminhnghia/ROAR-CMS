@@ -15,11 +15,13 @@ import {
   LogOut,
   Menu,
   MessageSquareText,
+  Mic,
   Moon,
   Search,
   Settings,
   ShoppingBag,
   Sun,
+  Tv,
   Users,
   X,
   Zap,
@@ -72,6 +74,10 @@ import { PublicCsatPage } from './components/PublicCsatPage';
 import { PublicDocViewerPage } from './components/PublicDocViewerPage';
 import { PublicOptInFormPage } from './components/PublicOptInFormPage';
 import { PublicDealRoomPage } from './components/PublicDealRoomPage';
+import { PublicSalesECardPage } from './components/PublicSalesECardPage';
+import { PublicWholesalePortalPage } from './components/PublicWholesalePortalPage';
+import { VoiceToCrmModal } from './components/VoiceToCrmModal';
+import { TvWarRoomOverlay } from './components/TvWarRoomOverlay';
 import { OmnichannelInboxView } from './components/OmnichannelInboxView';
 import { OperationsWorkspaceView } from './components/OperationsWorkspaceView';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
@@ -195,8 +201,24 @@ function KovaCRMWorkspace() {
     };
   });
 
-  // Global Ctrl+K Command Palette & Cross-Tab Triggers
+  // Public Sales e-Card NFC/QR Mode (?card=MINHANH)
+  const [publicECardCode, setPublicECardCode] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const c = params.get('card');
+    return c ? c.trim() : null;
+  });
+
+  // Public B2B Wholesale Partner Portal Mode (?b2b=DL-HOANGGIA)
+  const [publicB2BCode, setPublicB2BCode] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const b = params.get('b2b');
+    return b ? b.trim() : null;
+  });
+
+  // Global Ctrl+K Command Palette, Hands-Free Voice-to-CRM & TV War-Room
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [voiceCrmOpen, setVoiceCrmOpen] = useState(false);
+  const [tvWarRoomOpen, setTvWarRoomOpen] = useState(false);
   const [slipScannerSignal, setSlipScannerSignal] = useState(0);
 
   // Synced Firestore collections
@@ -298,10 +320,13 @@ function KovaCRMWorkspace() {
             fullName: String(ev.payload.fullName || 'Khách Web'),
             phone: String(ev.payload.phone),
             segment: (ev.payload.segment as LeadSegment) || 'hot',
-            tags: ['webhook', String(ev.source || 'web').toLowerCase()],
+            tags: Array.isArray(ev.payload.tags)
+              ? ev.payload.tags.map((x: unknown) => String(x))
+              : ['webhook', String(ev.source || 'web').toLowerCase()],
             channels: ['zalo', 'facebook', 'instagram'],
             estimatedValue: Number(ev.payload.estimatedValue) || 0,
             notes: String(ev.payload.notes || ''),
+            assignedTo: ev.payload.assignedTo ? String(ev.payload.assignedTo) : undefined,
           });
           await pushNotification(
             user.uid,
@@ -312,35 +337,39 @@ function KovaCRMWorkspace() {
             'lead'
           );
           ackIds.push(ev.id);
-        } else if (ev.kind === 'public_order' && ev.payload?.phone) {
-          const custName = String(ev.payload.fullName || 'Khách đặt online');
-          const custPhone = String(ev.payload.phone);
+        } else if (ev.kind === 'public_order' && (ev.payload?.phone || ev.payload?.customerPhone)) {
+          const custName = String(ev.payload.fullName || ev.payload.customerName || 'Khách đặt online');
+          const custPhone = String(ev.payload.phone || ev.payload.customerPhone);
           const srcTag = String(ev.source || 'direct').toLowerCase();
           const amountVnd = Number(ev.payload.amount) || 0;
           const itemsSummary = String(ev.payload.itemsSummary || 'Đăng ký tư vấn qua Link');
+          const isOrder = ev.payload.mode === 'order' || Boolean(ev.payload.orderCode);
+          const repAssigned = ev.payload.assignedTo ? String(ev.payload.assignedTo) : undefined;
           await createLead(user.uid, {
             fullName: custName,
             phone: custPhone,
-            segment: amountVnd > 0 ? 'hot' : 'new',
+            segment: srcTag.startsWith('b2b:') ? 'partner' : amountVnd > 0 ? 'hot' : 'new',
             tags: ['public-form', srcTag],
             channels: ['zalo', 'facebook'],
             estimatedValue: amountVnd,
             notes: `${itemsSummary}${ev.payload.notes ? ` · ${ev.payload.notes}` : ''}`,
+            assignedTo: repAssigned,
           });
-          if (ev.payload.mode === 'order' && amountVnd > 0) {
+          if (isOrder && amountVnd > 0) {
             await createOrder(user.uid, {
               customerName: custName,
               customerPhone: custPhone,
               itemsSummary,
               amount: amountVnd,
               currency: 'VND',
-              paymentMethod: 'vietqr',
+              paymentMethod: ev.payload.paymentMethod === 'bank_transfer' ? 'napas' : 'vietqr',
               bankCode: String(ev.payload.bankCode || 'VCB'),
+              assignedTo: repAssigned,
             });
           }
           await pushNotification(
             user.uid,
-            ev.payload.mode === 'order'
+            isOrder
               ? lang === 'vi'
                 ? `Đơn hàng Online mới từ ${custName}`
                 : `New Online Order from ${custName}`
@@ -348,12 +377,12 @@ function KovaCRMWorkspace() {
                 ? `Khách để lại SĐT mới: ${custName}`
                 : `New Public Lead: ${custName}`,
             `${custPhone} · ${itemsSummary} (Nguồn: ${srcTag})`.slice(0, 180),
-            ev.payload.mode === 'order' ? 'order' : 'lead'
+            isOrder ? 'order' : 'lead'
           );
           if (profile?.voiceReminderEnabled) {
             speakReminder(
               lang === 'vi'
-                ? `Có ${ev.payload.mode === 'order' ? 'đơn hàng online' : 'khách hàng'} mới từ ${custName}.`
+                ? `Có ${isOrder ? 'đơn hàng online' : 'khách hàng'} mới từ ${custName}.`
                 : `New online submission from ${custName}.`,
               lang
             );
@@ -743,6 +772,46 @@ function KovaCRMWorkspace() {
     );
   }
 
+  if (publicECardCode) {
+    return (
+      <PublicSalesECardPage
+        code={publicECardCode}
+        lang={lang}
+        onExitPreview={
+          user
+            ? () => {
+                setPublicECardCode(null);
+                if (window.location.search.includes('card=')) {
+                  window.history.replaceState({}, '', window.location.pathname);
+                }
+                if (twoFactorVerified) syncPendingWebhooks();
+              }
+            : undefined
+        }
+      />
+    );
+  }
+
+  if (publicB2BCode) {
+    return (
+      <PublicWholesalePortalPage
+        code={publicB2BCode}
+        lang={lang}
+        onExitPreview={
+          user
+            ? () => {
+                setPublicB2BCode(null);
+                if (window.location.search.includes('b2b=')) {
+                  window.history.replaceState({}, '', window.location.pathname);
+                }
+                if (twoFactorVerified) syncPendingWebhooks();
+              }
+            : undefined
+        }
+      />
+    );
+  }
+
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-sm text-slate-500 dark:text-slate-400">
@@ -993,6 +1062,29 @@ function KovaCRMWorkspace() {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => setVoiceCrmOpen(true)}
+              className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg bg-blue-600 hover:bg-blue-700 px-2.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
+              title={lang === 'vi' ? 'AI Đọc Giọng Nói Chốt Đơn' : 'AI Voice-to-CRM'}
+              aria-label={lang === 'vi' ? 'AI Đọc Giọng Nói Chốt Đơn' : 'AI Voice-to-CRM'}
+            >
+              <Mic className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden md:inline">
+                {lang === 'vi' ? 'Voice Chốt Đơn' : 'Voice CRM'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTvWarRoomOpen(true)}
+              className="hidden sm:inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-900 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-white hover:opacity-90 whitespace-nowrap cursor-pointer"
+              title={lang === 'vi' ? 'Chế độ TV Live War-Room' : 'Live TV War-Room'}
+            >
+              <Tv className="w-3.5 h-3.5 text-amber-400" />
+              <span className="hidden xl:inline">TV War-Room</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setPaletteOpen(true)}
               className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
               title="Ctrl+K"
@@ -1121,6 +1213,7 @@ function KovaCRMWorkspace() {
               }}
               onLoadSample={handleLoadSample}
               loadingSample={loadingSample}
+              onOpenTvWarRoom={() => setTvWarRoomOpen(true)}
             />
           )}
 
@@ -1169,6 +1262,7 @@ function KovaCRMWorkspace() {
           {activeTab === 'campaigns' && (
             <CampaignsView
               uid={user.uid}
+              actorName={profile?.displayName || user.displayName || 'Sales'}
               lang={lang}
               effectiveRole={effectiveRole}
               campaigns={campaigns}
@@ -1192,6 +1286,7 @@ function KovaCRMWorkspace() {
               onOpenQuotePreview={(quoteId) => setPublicQuoteId(quoteId)}
               onOpenCsatPreview={(params) => setPublicCsat(params)}
               onOpenDealRoomPreview={(dealId) => setPublicDealId(dealId)}
+              onOpenB2BPreview={(code) => setPublicB2BCode(code)}
             />
           )}
 
@@ -1226,6 +1321,7 @@ function KovaCRMWorkspace() {
               leads={leads}
               mediaAssets={mediaAssets}
               orders={orders}
+              products={products}
               onRefreshMedia={refreshMedia}
               onSyncWebhooksNow={syncPendingWebhooks}
               onOpenPublicPreview={(src) => {
@@ -1239,6 +1335,7 @@ function KovaCRMWorkspace() {
               onOpenFormPreview={(formId) =>
                 setPublicOptInForm({ formId, utmSource: 'preview' })
               }
+              onOpenECardPreview={(code) => setPublicECardCode(code)}
             />
           )}
 
@@ -1256,6 +1353,7 @@ function KovaCRMWorkspace() {
               products={products}
               targetConfig={targetConfig}
               onSaveTargetConfig={saveTargets}
+              onOpenTvWarRoom={() => setTvWarRoomOpen(true)}
             />
           )}
 
@@ -1362,6 +1460,28 @@ function KovaCRMWorkspace() {
           setActiveTab('orders');
           setSlipScannerSignal((s) => s + 1);
         }}
+      />
+
+      {/* Global Hands-Free Voice-to-CRM Modal */}
+      <VoiceToCrmModal
+        open={voiceCrmOpen}
+        uid={user.uid}
+        actorName={profile?.displayName || user.displayName || 'Sales'}
+        lang={lang}
+        leads={leads}
+        products={products}
+        onClose={() => setVoiceCrmOpen(false)}
+        onRefreshProducts={refreshProducts}
+      />
+
+      {/* Fullscreen Live Office TV War-Room Overlay */}
+      <TvWarRoomOverlay
+        open={tvWarRoomOpen}
+        onClose={() => setTvWarRoomOpen(false)}
+        lang={lang}
+        leads={leads}
+        orders={orders}
+        monthlyTargetVnd={targetConfig.teamTargetVnd}
       />
 
       {/* Floating Quick-Task Widget & Offline Indicator */}

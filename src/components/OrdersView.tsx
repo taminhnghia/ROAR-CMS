@@ -22,6 +22,7 @@ import {
   Send,
   ShoppingBag,
   Star,
+  Store,
   Trash2,
   Truck,
   Wrench,
@@ -70,6 +71,7 @@ import { CsatFeedbackPanel } from './CsatFeedbackPanel';
 import { ApprovalWorkflowPanel } from './ApprovalWorkflowPanel';
 import { VatBankReconcilePanel } from './VatBankReconcilePanel';
 import { DealRoomsPanel } from './DealRoomsPanel';
+import { WholesalePartnersPanel } from './WholesalePartnersPanel';
 import { exportSingleOrderInvoicePdf } from '../utils/quotePdfGenerator';
 import { recordAuditLog } from '../utils/operationsHelpers';
 
@@ -87,6 +89,7 @@ interface OrdersViewProps {
   onOpenQuotePreview?: (quoteId: string) => void;
   onOpenCsatPreview?: (params: { orderCode: string; customerName: string; customerPhone: string }) => void;
   onOpenDealRoomPreview?: (dealId: string) => void;
+  onOpenB2BPreview?: (code: string) => void;
 }
 
 const PAYMENT_METHODS: PaymentMethod[] = [
@@ -132,6 +135,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   onOpenQuotePreview,
   onOpenCsatPreview,
   onOpenDealRoomPreview,
+  onOpenB2BPreview,
 }) => {
   const t = getT(lang);
 
@@ -143,6 +147,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     | 'contracts'
     | 'vat'
     | 'dealrooms'
+    | 'b2b'
     | 'approvals'
     | 'tickets'
     | 'csat'
@@ -624,6 +629,18 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           <Briefcase className="w-3.5 h-3.5" />
           <span>{lang === 'vi' ? 'Phòng Deal B2B' : 'B2B Deal Rooms'}</span>
         </button>
+        <button
+          type="button"
+          onClick={() => setOrderTab('b2b')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            orderTab === 'b2b'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Store className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+          <span>{lang === 'vi' ? 'Cổng Sỉ B2B 24/7' : 'B2B Wholesale Portal'}</span>
+        </button>
       </div>
 
       {/* Collapsible Merchant VietQR / E-Wallet Configuration */}
@@ -801,6 +818,13 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           lang={lang}
           currentUserName={actorName}
           onOpenDealRoomPreview={onOpenDealRoomPreview}
+        />
+      )}
+
+      {orderTab === 'b2b' && (
+        <WholesalePartnersPanel
+          lang={lang}
+          onOpenB2BPreview={(code) => onOpenB2BPreview?.(code)}
         />
       )}
 

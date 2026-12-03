@@ -21,6 +21,7 @@ import {
   Square,
   Target,
   TrendingUp,
+  Tv,
   Volume2,
 } from 'lucide-react';
 import { formatCurrency, getT } from '../i18n';
@@ -57,6 +58,7 @@ interface DashboardViewProps {
   onSearchLead: (query: string) => void;
   onLoadSample: () => Promise<void>;
   loadingSample: boolean;
+  onOpenTvWarRoom?: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -74,6 +76,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onSearchLead,
   onLoadSample,
   loadingSample,
+  onOpenTvWarRoom,
 }) => {
   const t = getT(lang);
 
@@ -318,6 +321,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           ) : (
             <>
+              {onOpenTvWarRoom && (
+                <button
+                  type="button"
+                  onClick={onOpenTvWarRoom}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-slate-800 border border-slate-700 px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90 whitespace-nowrap cursor-pointer"
+                >
+                  <Tv className="w-3.5 h-3.5 text-amber-400" />
+                  <span>{lang === 'vi' ? 'TV War-Room' : 'Live TV War-Room'}</span>
+                </button>
+              )}
               <button
                 onClick={() => onNavigate('leads')}
                 className="rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap cursor-pointer"

@@ -65,6 +65,11 @@ const DEAL_ROOMS_FILE = path.join(UPLOADS_DIR, 'deal-rooms.json');
 const PAYROLL_CONFIG_FILE = path.join(UPLOADS_DIR, 'payroll-config.json');
 const PAYROLL_RUNS_FILE = path.join(UPLOADS_DIR, 'payroll-runs.json');
 const SALES_SQUADS_FILE = path.join(UPLOADS_DIR, 'sales-squads.json');
+const ROLEPLAY_SESSIONS_FILE = path.join(UPLOADS_DIR, 'roleplay-sessions.json');
+const SALES_ECARDS_FILE = path.join(UPLOADS_DIR, 'sales-ecards.json');
+const B2B_PARTNERS_FILE = path.join(UPLOADS_DIR, 'b2b-partners.json');
+const VISION_SCANS_FILE = path.join(UPLOADS_DIR, 'vision-scans.json');
+const WINBACK_ACTIONS_FILE = path.join(UPLOADS_DIR, 'winback-actions.json');
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
@@ -1622,10 +1627,18 @@ app.post('/api/ai/roleplay', async (req, res) => {
       : [];
 
     const ai = getGeminiClient();
+    const savedPlaybooks = readJsonFile<StoredPlaybookItem[]>(PLAYBOOKS_FILE, DEFAULT_PLAYBOOKS)
+      .slice(0, 8)
+      .map((p) => `- Objection: "${p.objection}" => Approved Reply: "${p.response}" (Upsell: ${p.upsellTip})`)
+      .join('\n');
+
     const prompt = `You are playing TWO roles inside KovaCRM Sales Training Arena:
 1) A realistic tough buyer persona: ${personaDesc}
    Product/Offer context: ${String(productContext).slice(0, 200)}
-2) A senior Vietnamese sales closing coach evaluating the sales rep's latest reply.
+2) A senior Vietnamese sales closing coach evaluating the sales rep's latest reply using the company's internal Playbook below.
+
+Internal Company Objection Playbook (reference when grading & writing betterReplyExample):
+${savedPlaybooks}
 
 Conversation so far:
 ${JSON.stringify(compactHistory)}
@@ -1638,7 +1651,7 @@ Instructions:
 - "customerReply": Reply naturally in character as the buyer (1-3 concise sentences). If the sales rep handled the objection brilliantly with empathy, value, and a clear CTA, soften up or agree to place an order (set dealClosed=true). Otherwise push back realistically.
 - "turnScore": Integer 0 to 100 grading the sales rep's latest reply (empathy, value framing, objection handling, clear CTA).
 - "coachingFeedback": 1-2 short, actionable coaching tips explaining what worked and what to sharpen.
-- "betterReplyExample": A crisp 10/10 model Zalo response the rep could have sent instead.
+- "betterReplyExample": A crisp 10/10 model Zalo response grounded in the company's Playbook.
 - "dealProgressPct": Integer 0 to 100 showing how close the buyer is to closing right now.
 - "dealClosed": boolean true ONLY if the buyer explicitly agrees to order/transfer now.`;
 
@@ -7875,6 +7888,874 @@ app.delete('/api/sales-squads/:id', (req, res) => {
 });
 
 // ============================================================================
+// 7. BREAKTHROUGH "WOW" CRM MODULES (Voice-to-CRM, Vision Scanner, e-Card, B2B Portal, Roleplay Log, Win-Back)
+// ============================================================================
+
+// 7A. AI Voice-to-CRM Hands-Free Deal Parser
+app.post('/api/ai/voice-deal-parse', async (req, res) => {
+  try {
+    const transcript = String(req.body?.transcript || '').trim().slice(0, 1200);
+    const language = req.body?.language === 'en' ? 'en' : 'vi';
+    const leadsInput = Array.isArray(req.body?.leads) ? req.body.leads.slice(0, 30) : [];
+    const productsInput = Array.isArray(req.body?.products)
+      ? req.body.products.slice(0, 30)
+      : readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY).slice(0, 30);
+
+    if (!transcript) {
+      res.status(400).json({ error: 'Vui lòng nói hoặc nhập nội dung đơn hàng.' });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const catalogStr = productsInput
+      .map((p: Record<string, unknown>) => `${p.sku}: ${p.name} (${p.salePrice} VND / ${p.unit}, stock=${p.stock})`)
+      .join('\n');
+    const leadsStr = leadsInput
+      .map((l: Record<string, unknown>) => `${l.fullName} (${l.phone})`)
+      .join(', ');
+    const nowIso = new Date().toISOString();
+
+    const prompt = `You are KovaCRM's hands-free Voice-to-CRM engine for field sales reps.
+Current ISO datetime: ${nowIso}
+Output language: ${language === 'en' ? 'English' : 'Vietnamese'}.
+
+Product Catalog:
+${catalogStr}
+
+Known Customers (match phone if customer name is mentioned):
+${leadsStr || 'None'}
+
+Sales Rep Voice Transcript:
+"${transcript}"
+
+Extract a structured order + follow-up task + ready-to-send Zalo confirmation message:
+- Match the closest product SKU and calculate totalAmountVnd = quantity * salePrice if price isn't explicitly stated.
+- If the rep mentions a deposit or partial payment (e.g. "cọc 5 triệu"), put depositVnd=5000000 and paymentStatus="unpaid" unless fully paid ("đã chuyển đủ"/"đã thu đủ" => "paid").
+- Generate followUpDueAt as ISO local string "YYYY-MM-DDTHH:mm" (default tomorrow 09:00 if unspecified).
+- Write a warm, concise, professional Zalo confirmation message ready for the rep to send immediately.`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            customerName: { type: Type.STRING },
+            customerPhone: { type: Type.STRING },
+            matchedSku: { type: Type.STRING },
+            productName: { type: Type.STRING },
+            quantity: { type: Type.INTEGER },
+            totalAmountVnd: { type: Type.NUMBER },
+            depositVnd: { type: Type.NUMBER },
+            paymentStatus: { type: Type.STRING },
+            deliveryNote: { type: Type.STRING },
+            followUpTaskTitle: { type: Type.STRING },
+            followUpDueAt: { type: Type.STRING },
+            zaloConfirmationMessage: { type: Type.STRING },
+            summary: { type: Type.STRING },
+          },
+          required: [
+            'customerName',
+            'customerPhone',
+            'productName',
+            'quantity',
+            'totalAmountVnd',
+            'depositVnd',
+            'paymentStatus',
+            'deliveryNote',
+            'followUpTaskTitle',
+            'followUpDueAt',
+            'zaloConfirmationMessage',
+            'summary',
+          ],
+        },
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    parsed.paymentStatus = parsed.paymentStatus === 'paid' ? 'paid' : 'unpaid';
+    parsed.quantity = Math.max(1, Number(parsed.quantity) || 1);
+    parsed.totalAmountVnd = Math.max(0, Math.round(Number(parsed.totalAmountVnd) || 0));
+    parsed.depositVnd = Math.max(0, Math.round(Number(parsed.depositVnd) || 0));
+    res.json({ result: parsed });
+  } catch (err) {
+    console.error('Voice deal parse error:', err);
+    res.status(500).json({ error: 'Không thể phân tích giọng nói lúc này. Vui lòng thử lại.' });
+  }
+});
+
+// 7B. Roleplay Scoreboard Persistence
+interface StoredRoleplaySession {
+  id: string;
+  salesRep: string;
+  persona: string;
+  avgScore: number;
+  dealProgressPct: number;
+  dealClosed: boolean;
+  turnsCount: number;
+  createdAt: string;
+}
+
+app.get('/api/roleplay-sessions', (_req, res) => {
+  const items = readJsonFile<StoredRoleplaySession[]>(ROLEPLAY_SESSIONS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/roleplay-sessions', (req, res) => {
+  const body = req.body || {};
+  const session: StoredRoleplaySession = {
+    id: `rps_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    salesRep: String(body.salesRep || 'Sales').trim().slice(0, 80),
+    persona: String(body.persona || 'price_skeptic').trim().slice(0, 40),
+    avgScore: Math.max(0, Math.min(100, Math.round(Number(body.avgScore) || 0))),
+    dealProgressPct: Math.max(0, Math.min(100, Math.round(Number(body.dealProgressPct) || 0))),
+    dealClosed: Boolean(body.dealClosed),
+    turnsCount: Math.max(1, Math.round(Number(body.turnsCount) || 1)),
+    createdAt: new Date().toISOString(),
+  };
+  const existing = readJsonFile<StoredRoleplaySession[]>(ROLEPLAY_SESSIONS_FILE, []);
+  const next = [session, ...existing].slice(0, 150);
+  writeJsonFile(ROLEPLAY_SESSIONS_FILE, next);
+  res.status(201).json({ item: session, items: next });
+});
+
+// 7C. Sales Digital Business Cards NFC / QR (/?card=CODE)
+interface StoredSalesECard {
+  id: string;
+  code: string;
+  salesRep: string;
+  roleTitle: string;
+  squadCode: string;
+  phone: string;
+  zaloPhone: string;
+  email: string;
+  companyName: string;
+  headline: string;
+  bio: string;
+  featuredSkus: string[];
+  viewsCount: number;
+  leadsCaptured: number;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function getDefaultSalesECards(): StoredSalesECard[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'ec_minhanh',
+      code: 'MINHANH',
+      salesRep: 'Minh Anh',
+      roleTitle: 'Trưởng Đội Bán Hàng (GSBH Miền Nam)',
+      squadCode: 'TEAM-HCM-GT',
+      phone: '0901234561',
+      zaloPhone: '0901234561',
+      email: 'minhanh@kovacrm.vn',
+      companyName: 'Kova Business Vietnam',
+      headline: 'Chuyên gia phân phối GT & setup combo bán chạy TP.HCM',
+      bio: 'Hỗ trợ mở điểm bán nhanh 24h, chính sách chiết khấu linh hoạt, đổi trả 7 ngày và chăm sóc trực tiếp 1-1 qua Zalo.',
+      featuredSkus: [],
+      viewsCount: 48,
+      leadsCaptured: 9,
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'ec_quochung',
+      code: 'QUOCHUNG',
+      salesRep: 'Quốc Hùng',
+      roleTitle: 'Giám sát B2B & Đại Lý Miền Bắc',
+      squadCode: 'TEAM-HN-B2B',
+      phone: '0901234562',
+      zaloPhone: '0901234562',
+      email: 'quochung@kovacrm.vn',
+      companyName: 'Kova Business Vietnam',
+      headline: 'Tư vấn hợp đồng cung ứng B2B, đại lý cấp 1 & hóa đơn VAT',
+      bio: 'Cam kết nguồn hàng ổn định, hạn mức công nợ hấp dẫn cho đối tác chiến lược khu vực miền Bắc.',
+      featuredSkus: [],
+      viewsCount: 35,
+      leadsCaptured: 6,
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'ec_thaolinh',
+      code: 'THAOLINH',
+      salesRep: 'Thảo Linh',
+      roleTitle: 'Trưởng Nhóm Telesale & Chăm sóc VIP',
+      squadCode: 'TEAM-OMNI-01',
+      phone: '0901234563',
+      zaloPhone: '0901234563',
+      email: 'thaolinh@kovacrm.vn',
+      companyName: 'Kova Business Vietnam',
+      headline: 'Tư vấn nhanh 5 phút · Giao toàn quốc · Quà tặng VIP',
+      bio: 'Luôn sẵn sàng gửi báo giá chi tiết và ưu đãi thành viên mới qua Zalo chỉ trong 1 chạm.',
+      featuredSkus: [],
+      viewsCount: 62,
+      leadsCaptured: 14,
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
+app.get('/api/ecards', (_req, res) => {
+  const items = readJsonFile<StoredSalesECard[]>(SALES_ECARDS_FILE, getDefaultSalesECards());
+  res.json({ items });
+});
+
+app.post('/api/ecards', (req, res) => {
+  const body = req.body || {};
+  const salesRep = String(body.salesRep || '').trim().slice(0, 80);
+  if (!salesRep) {
+    res.status(400).json({ error: 'Vui lòng nhập tên nhân viên Sales.' });
+    return;
+  }
+  const existing = readJsonFile<StoredSalesECard[]>(SALES_ECARDS_FILE, getDefaultSalesECards());
+  const rawCode = String(body.code || salesRep)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, 20);
+  const code = rawCode || `CARD${Date.now().toString(36).toUpperCase()}`;
+  const now = new Date().toISOString();
+  const card: StoredSalesECard = {
+    id: `ec_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    code,
+    salesRep,
+    roleTitle: String(body.roleTitle || 'Chuyên viên Kinh doanh').trim().slice(0, 100),
+    squadCode: String(body.squadCode || '').trim().slice(0, 30),
+    phone: String(body.phone || '').trim().slice(0, 30),
+    zaloPhone: String(body.zaloPhone || body.phone || '').trim().slice(0, 30),
+    email: String(body.email || '').trim().slice(0, 120),
+    companyName: String(body.companyName || 'Kova Business Vietnam').trim().slice(0, 120),
+    headline: String(body.headline || '').trim().slice(0, 180),
+    bio: String(body.bio || '').trim().slice(0, 400),
+    featuredSkus: Array.isArray(body.featuredSkus)
+      ? body.featuredSkus.map((s: unknown) => String(s).trim()).filter(Boolean).slice(0, 6)
+      : [],
+    viewsCount: 0,
+    leadsCaptured: 0,
+    active: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const next = [card, ...existing].slice(0, 80);
+  writeJsonFile(SALES_ECARDS_FILE, next);
+  res.status(201).json({ item: card, items: next });
+});
+
+app.patch('/api/ecards/:id', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const existing = readJsonFile<StoredSalesECard[]>(SALES_ECARDS_FILE, getDefaultSalesECards());
+  let updated: StoredSalesECard | null = null;
+  const now = new Date().toISOString();
+  const next = existing.map((c) => {
+    if (c.id !== id) return c;
+    updated = {
+      ...c,
+      salesRep: body.salesRep !== undefined ? String(body.salesRep).trim().slice(0, 80) : c.salesRep,
+      roleTitle: body.roleTitle !== undefined ? String(body.roleTitle).trim().slice(0, 100) : c.roleTitle,
+      squadCode: body.squadCode !== undefined ? String(body.squadCode).trim().slice(0, 30) : c.squadCode,
+      phone: body.phone !== undefined ? String(body.phone).trim().slice(0, 30) : c.phone,
+      zaloPhone: body.zaloPhone !== undefined ? String(body.zaloPhone).trim().slice(0, 30) : c.zaloPhone,
+      email: body.email !== undefined ? String(body.email).trim().slice(0, 120) : c.email,
+      companyName: body.companyName !== undefined ? String(body.companyName).trim().slice(0, 120) : c.companyName,
+      headline: body.headline !== undefined ? String(body.headline).trim().slice(0, 180) : c.headline,
+      bio: body.bio !== undefined ? String(body.bio).trim().slice(0, 400) : c.bio,
+      active: typeof body.active === 'boolean' ? body.active : c.active,
+      updatedAt: now,
+    };
+    return updated;
+  });
+  if (!updated) {
+    res.status(404).json({ error: 'Không tìm thấy danh thiếp điện tử.' });
+    return;
+  }
+  writeJsonFile(SALES_ECARDS_FILE, next);
+  res.json({ item: updated, items: next });
+});
+
+app.delete('/api/ecards/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredSalesECard[]>(SALES_ECARDS_FILE, getDefaultSalesECards());
+  const next = existing.filter((c) => c.id !== id);
+  writeJsonFile(SALES_ECARDS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+app.get('/api/ecards/public/:code', (req, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase();
+  const existing = readJsonFile<StoredSalesECard[]>(SALES_ECARDS_FILE, getDefaultSalesECards());
+  let found: StoredSalesECard | null = null;
+  const next = existing.map((c) => {
+    if (c.code.toUpperCase() === code || c.id === req.params.code) {
+      found = { ...c, viewsCount: c.viewsCount + 1 };
+      return found;
+    }
+    return c;
+  });
+  if (!found) {
+    res.status(404).json({ error: 'Không tìm thấy danh thiếp Sales này.' });
+    return;
+  }
+  writeJsonFile(SALES_ECARDS_FILE, next);
+  const inv = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+  const featured =
+    (found as StoredSalesECard).featuredSkus.length > 0
+      ? inv.filter((p) => (found as StoredSalesECard).featuredSkus.includes(p.sku))
+      : inv.slice(0, 4);
+  res.json({ card: found, products: featured });
+});
+
+app.post('/api/ecards/public/:code/lead', (req, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase();
+  const fullName = String(req.body?.fullName || '').trim().slice(0, 100);
+  const phone = String(req.body?.phone || '').trim().slice(0, 30);
+  const note = String(req.body?.note || '').trim().slice(0, 300);
+  if (!fullName || !phone) {
+    res.status(400).json({ error: 'Vui lòng nhập họ tên và số điện thoại.' });
+    return;
+  }
+  const existing = readJsonFile<StoredSalesECard[]>(SALES_ECARDS_FILE, getDefaultSalesECards());
+  let matchedCard: StoredSalesECard | null = null;
+  const next = existing.map((c) => {
+    if (c.code.toUpperCase() === code || c.id === req.params.code) {
+      matchedCard = { ...c, leadsCaptured: c.leadsCaptured + 1, updatedAt: new Date().toISOString() };
+      return matchedCard;
+    }
+    return c;
+  });
+  if (!matchedCard) {
+    res.status(404).json({ error: 'Danh thiếp không tồn tại.' });
+    return;
+  }
+  writeJsonFile(SALES_ECARDS_FILE, next);
+
+  const card = matchedCard as StoredSalesECard;
+  const event: PendingWebhookEvent = {
+    id: `wh_ecard_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    kind: 'lead',
+    receivedAt: new Date().toISOString(),
+    source: `eCard:${card.code}`,
+    payload: {
+      fullName,
+      phone,
+      segment: 'hot',
+      tags: ['ecard-nfc', card.squadCode || card.code].filter(Boolean),
+      assignedTo: card.salesRep,
+      notes: `[Từ Danh thiếp ${card.salesRep} (${card.code})] ${note || 'Khách yêu cầu tư vấn nhanh.'}`,
+      estimatedValue: 2_500_000,
+    },
+  };
+  const queue = readJsonFile<PendingWebhookEvent[]>(WEBHOOK_QUEUE_FILE, []);
+  writeJsonFile(WEBHOOK_QUEUE_FILE, [event, ...queue].slice(0, 120));
+
+  res.status(201).json({
+    ok: true,
+    assignedTo: card.salesRep,
+    message: `Đã gửi thông tin trực tiếp tới ${card.salesRep}.`,
+  });
+});
+
+// 7D. Camera AI Vision Field Scanner (Business Card / Paper Invoice / Retail Shelf)
+interface StoredVisionScan {
+  id: string;
+  mode: 'business_card' | 'paper_invoice' | 'retail_shelf';
+  salesRep: string;
+  summary: string;
+  extractedName?: string;
+  extractedPhone?: string;
+  extractedCompany?: string;
+  extractedEmail?: string;
+  extractedAddress?: string;
+  extractedTotalVnd?: number;
+  itemsDetected: Array<{ name: string; qty?: number; priceVnd?: number; brand?: string }>;
+  shelfComplianceScore?: number;
+  competitorNotes?: string;
+  recommendations: string[];
+  createdAt: string;
+}
+
+app.get('/api/vision-scans', (_req, res) => {
+  const items = readJsonFile<StoredVisionScan[]>(VISION_SCANS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/ai/vision-field-scan', async (req, res) => {
+  try {
+    const mode =
+      req.body?.mode === 'paper_invoice' || req.body?.mode === 'retail_shelf'
+        ? req.body.mode
+        : 'business_card';
+    const salesRep = String(req.body?.salesRep || 'Sales').trim().slice(0, 80);
+    const imageBase64 = String(req.body?.imageBase64 || '').trim();
+    const mimeType = String(req.body?.mimeType || 'image/jpeg').trim();
+    const extraHint = String(req.body?.note || '').trim().slice(0, 300);
+    const language = req.body?.language === 'en' ? 'en' : 'vi';
+
+    if (!imageBase64) {
+      res.status(400).json({ error: 'Vui lòng chụp hoặc tải lên một ảnh để AI phân tích.' });
+      return;
+    }
+
+    const cleanBase64 = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
+    const ai = getGeminiClient();
+
+    const modeInstructions =
+      mode === 'business_card'
+        ? 'Scan this business card / contact photo. Extract full person name, phone number, company name, email, and address accurately.'
+        : mode === 'paper_invoice'
+          ? 'Scan this handwritten or printed invoice / purchase slip. Extract customer/supplier name, phone, each line item (name, qty, priceVnd), and total VND amount.'
+          : 'Analyze this retail store shelf / display photo for a field DMS sales rep. Count visible product facings in itemsDetected (name, qty as facing count, priceVnd if visible, brand), estimate shelfComplianceScore (0-100), note competitor brands/pricing in competitorNotes, and give 3 actionable field merchandising recommendations.';
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: {
+        parts: [
+          {
+            inlineData: {
+              mimeType: mimeType.startsWith('image/') ? mimeType : 'image/jpeg',
+              data: cleanBase64,
+            },
+          },
+          {
+            text: `${modeInstructions}\nExtra context from sales rep: ${extraHint || 'None'}\nOutput language: ${language === 'en' ? 'English' : 'Vietnamese'}. Return strictly valid JSON matching the schema.`,
+          },
+        ],
+      },
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            summary: { type: Type.STRING },
+            extractedName: { type: Type.STRING },
+            extractedPhone: { type: Type.STRING },
+            extractedCompany: { type: Type.STRING },
+            extractedEmail: { type: Type.STRING },
+            extractedAddress: { type: Type.STRING },
+            extractedTotalVnd: { type: Type.NUMBER },
+            shelfComplianceScore: { type: Type.INTEGER },
+            competitorNotes: { type: Type.STRING },
+            itemsDetected: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  name: { type: Type.STRING },
+                  qty: { type: Type.INTEGER },
+                  priceVnd: { type: Type.NUMBER },
+                  brand: { type: Type.STRING },
+                },
+                required: ['name'],
+              },
+            },
+            recommendations: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+          },
+          required: ['summary', 'itemsDetected', 'recommendations'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    const record: StoredVisionScan = {
+      id: `vsc_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+      mode,
+      salesRep,
+      summary: String(parsed.summary || '').slice(0, 500),
+      extractedName: parsed.extractedName ? String(parsed.extractedName).slice(0, 120) : undefined,
+      extractedPhone: parsed.extractedPhone ? String(parsed.extractedPhone).slice(0, 40) : undefined,
+      extractedCompany: parsed.extractedCompany ? String(parsed.extractedCompany).slice(0, 140) : undefined,
+      extractedEmail: parsed.extractedEmail ? String(parsed.extractedEmail).slice(0, 120) : undefined,
+      extractedAddress: parsed.extractedAddress ? String(parsed.extractedAddress).slice(0, 220) : undefined,
+      extractedTotalVnd:
+        typeof parsed.extractedTotalVnd === 'number' && parsed.extractedTotalVnd > 0
+          ? Math.round(parsed.extractedTotalVnd)
+          : undefined,
+      shelfComplianceScore:
+        mode === 'retail_shelf'
+          ? Math.max(0, Math.min(100, Math.round(Number(parsed.shelfComplianceScore) || 75)))
+          : undefined,
+      competitorNotes: parsed.competitorNotes ? String(parsed.competitorNotes).slice(0, 400) : undefined,
+      itemsDetected: Array.isArray(parsed.itemsDetected) ? parsed.itemsDetected.slice(0, 25) : [],
+      recommendations: Array.isArray(parsed.recommendations)
+        ? parsed.recommendations.map((r: unknown) => String(r).slice(0, 240)).slice(0, 6)
+        : [],
+      createdAt: new Date().toISOString(),
+    };
+
+    const existing = readJsonFile<StoredVisionScan[]>(VISION_SCANS_FILE, []);
+    const next = [record, ...existing].slice(0, 120);
+    writeJsonFile(VISION_SCANS_FILE, next);
+    res.status(201).json({ item: record, items: next });
+  } catch (err) {
+    console.error('Vision field scan error:', err);
+    res.status(500).json({ error: 'AI Vision chưa đọc được ảnh này. Hãy chụp rõ nét hơn và thử lại.' });
+  }
+});
+
+app.delete('/api/vision-scans/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredVisionScan[]>(VISION_SCANS_FILE, []);
+  const next = existing.filter((s) => s.id !== id);
+  writeJsonFile(VISION_SCANS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// 7E. B2B Wholesale Partner Self-Order Portal (/?b2b=CODE)
+interface StoredB2BPartner {
+  id: string;
+  code: string;
+  companyName: string;
+  contactName: string;
+  phone: string;
+  email: string;
+  taxCode: string;
+  address: string;
+  tier: 'platinum' | 'gold' | 'silver';
+  discountPct: number;
+  creditLimitVnd: number;
+  usedCreditVnd: number;
+  accountManager: string;
+  squadCode: string;
+  totalOrders: number;
+  totalSpendVnd: number;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function getDefaultB2BPartners(): StoredB2BPartner[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'b2b_hoanggia',
+      code: 'DL-HOANGGIA',
+      companyName: 'Công ty TNHH Phân Phối Hoàng Gia',
+      contactName: 'Anh Trần Hoàng Gia',
+      phone: '0908881234',
+      email: 'nhaphang@hoanggia.vn',
+      taxCode: '0316284910',
+      address: '128 Nguyễn Trãi, Quận 1, TP.HCM',
+      tier: 'platinum',
+      discountPct: 20,
+      creditLimitVnd: 200_000_000,
+      usedCreditVnd: 45_000_000,
+      accountManager: 'Minh Anh',
+      squadCode: 'TEAM-HCM-GT',
+      totalOrders: 14,
+      totalSpendVnd: 312_000_000,
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'b2b_minhphat',
+      code: 'DL-MINHPHAT',
+      companyName: 'Đại lý Tổng hợp Minh Phát Hà Nội',
+      contactName: 'Chị Nguyễn Lan Hương',
+      phone: '0912777888',
+      email: 'ketoan@minhphathn.vn',
+      taxCode: '0109482716',
+      address: '86 Trần Duy Hưng, Cầu Giấy, Hà Nội',
+      tier: 'gold',
+      discountPct: 15,
+      creditLimitVnd: 120_000_000,
+      usedCreditVnd: 22_000_000,
+      accountManager: 'Quốc Hùng',
+      squadCode: 'TEAM-HN-B2B',
+      totalOrders: 9,
+      totalSpendVnd: 168_000_000,
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
+app.get('/api/b2b-partners', (_req, res) => {
+  const items = readJsonFile<StoredB2BPartner[]>(B2B_PARTNERS_FILE, getDefaultB2BPartners());
+  res.json({ items });
+});
+
+app.post('/api/b2b-partners', (req, res) => {
+  const body = req.body || {};
+  const companyName = String(body.companyName || '').trim().slice(0, 140);
+  if (!companyName) {
+    res.status(400).json({ error: 'Vui lòng nhập tên đại lý / công ty đối tác B2B.' });
+    return;
+  }
+  const existing = readJsonFile<StoredB2BPartner[]>(B2B_PARTNERS_FILE, getDefaultB2BPartners());
+  const now = new Date().toISOString();
+  const tier: StoredB2BPartner['tier'] =
+    body.tier === 'platinum' || body.tier === 'gold' || body.tier === 'silver'
+      ? body.tier
+      : 'gold';
+  const code =
+    String(body.code || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9-]/g, '')
+      .slice(0, 24) || `DL-${String(existing.length + 1).padStart(3, '0')}`;
+  const partner: StoredB2BPartner = {
+    id: `b2b_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    code,
+    companyName,
+    contactName: String(body.contactName || '').trim().slice(0, 100),
+    phone: String(body.phone || '').trim().slice(0, 30),
+    email: String(body.email || '').trim().slice(0, 120),
+    taxCode: String(body.taxCode || '').trim().slice(0, 30),
+    address: String(body.address || '').trim().slice(0, 220),
+    tier,
+    discountPct: Math.max(0, Math.min(50, Number(body.discountPct) || 15)),
+    creditLimitVnd: Math.max(0, Math.round(Number(body.creditLimitVnd) || 100_000_000)),
+    usedCreditVnd: Math.max(0, Math.round(Number(body.usedCreditVnd) || 0)),
+    accountManager: String(body.accountManager || 'Minh Anh').trim().slice(0, 80),
+    squadCode: String(body.squadCode || '').trim().slice(0, 30),
+    totalOrders: 0,
+    totalSpendVnd: 0,
+    active: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const next = [partner, ...existing].slice(0, 100);
+  writeJsonFile(B2B_PARTNERS_FILE, next);
+  res.status(201).json({ item: partner, items: next });
+});
+
+app.patch('/api/b2b-partners/:id', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const existing = readJsonFile<StoredB2BPartner[]>(B2B_PARTNERS_FILE, getDefaultB2BPartners());
+  let updated: StoredB2BPartner | null = null;
+  const now = new Date().toISOString();
+  const next = existing.map((p) => {
+    if (p.id !== id) return p;
+    const nextTier: StoredB2BPartner['tier'] =
+      body.tier === 'platinum' || body.tier === 'gold' || body.tier === 'silver'
+        ? body.tier
+        : p.tier;
+    updated = {
+      ...p,
+      companyName: body.companyName !== undefined ? String(body.companyName).trim().slice(0, 140) : p.companyName,
+      contactName: body.contactName !== undefined ? String(body.contactName).trim().slice(0, 100) : p.contactName,
+      phone: body.phone !== undefined ? String(body.phone).trim().slice(0, 30) : p.phone,
+      email: body.email !== undefined ? String(body.email).trim().slice(0, 120) : p.email,
+      taxCode: body.taxCode !== undefined ? String(body.taxCode).trim().slice(0, 30) : p.taxCode,
+      address: body.address !== undefined ? String(body.address).trim().slice(0, 220) : p.address,
+      tier: nextTier,
+      discountPct:
+        body.discountPct !== undefined
+          ? Math.max(0, Math.min(50, Number(body.discountPct) || 0))
+          : p.discountPct,
+      creditLimitVnd:
+        body.creditLimitVnd !== undefined
+          ? Math.max(0, Math.round(Number(body.creditLimitVnd) || 0))
+          : p.creditLimitVnd,
+      usedCreditVnd:
+        body.usedCreditVnd !== undefined
+          ? Math.max(0, Math.round(Number(body.usedCreditVnd) || 0))
+          : p.usedCreditVnd,
+      accountManager:
+        body.accountManager !== undefined
+          ? String(body.accountManager).trim().slice(0, 80)
+          : p.accountManager,
+      active: typeof body.active === 'boolean' ? body.active : p.active,
+      updatedAt: now,
+    };
+    return updated;
+  });
+  if (!updated) {
+    res.status(404).json({ error: 'Không tìm thấy đối tác B2B.' });
+    return;
+  }
+  writeJsonFile(B2B_PARTNERS_FILE, next);
+  res.json({ item: updated, items: next });
+});
+
+app.delete('/api/b2b-partners/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredB2BPartner[]>(B2B_PARTNERS_FILE, getDefaultB2BPartners());
+  const next = existing.filter((p) => p.id !== id);
+  writeJsonFile(B2B_PARTNERS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+app.get('/api/b2b-partners/public/:code', (req, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase();
+  const partners = readJsonFile<StoredB2BPartner[]>(B2B_PARTNERS_FILE, getDefaultB2BPartners());
+  const partner = partners.find((p) => p.code.toUpperCase() === code || p.id === req.params.code);
+  if (!partner) {
+    res.status(404).json({ error: 'Không tìm thấy cổng đặt sỉ cho mã đại lý này.' });
+    return;
+  }
+  const products = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+  const warehouses = readJsonFile(WAREHOUSES_FILE, getDefaultWarehouses());
+  const publicCatalog = readJsonFile<PublicStoreConfig>(PUBLIC_CATALOG_FILE, DEFAULT_PUBLIC_CATALOG);
+  res.json({
+    partner,
+    products,
+    warehouses,
+    bankConfig: {
+      bankCode: publicCatalog.bankCode,
+      accountNumber: publicCatalog.accountNumber,
+      accountName: publicCatalog.accountName,
+      storeName: publicCatalog.storeName,
+    },
+  });
+});
+
+app.post('/api/b2b-partners/public/:code/order', (req, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase();
+  const partners = readJsonFile<StoredB2BPartner[]>(B2B_PARTNERS_FILE, getDefaultB2BPartners());
+  const partnerIdx = partners.findIndex(
+    (p) => p.code.toUpperCase() === code || p.id === req.params.code
+  );
+  if (partnerIdx < 0) {
+    res.status(404).json({ error: 'Mã đại lý không hợp lệ.' });
+    return;
+  }
+  const partner = partners[partnerIdx];
+  const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+  const paymentMode = req.body?.paymentMode === 'credit_30d' ? 'credit_30d' : 'vietqr';
+  const needVat = req.body?.needVat !== false;
+  const note = String(req.body?.note || '').trim().slice(0, 300);
+
+  if (rawItems.length === 0) {
+    res.status(400).json({ error: 'Giỏ hàng sỉ đang trống.' });
+    return;
+  }
+
+  const inv = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+  let listTotal = 0;
+  const summaryParts: string[] = [];
+
+  for (const line of rawItems) {
+    const qty = Math.max(1, Math.round(Number(line.qty) || 1));
+    const prod = inv.find((p) => p.sku === line.sku || p.id === line.productId);
+    if (!prod) continue;
+    listTotal += prod.salePrice * qty;
+    summaryParts.push(`${qty}x ${prod.name}`);
+  }
+
+  if (listTotal <= 0) {
+    res.status(400).json({ error: 'Không tìm thấy sản phẩm hợp lệ trong giỏ hàng.' });
+    return;
+  }
+
+  const discountVnd = Math.round((listTotal * partner.discountPct) / 100);
+  const netSubtotal = listTotal - discountVnd;
+  const vatVnd = needVat ? Math.round(netSubtotal * 0.08) : 0;
+  const grandTotal = netSubtotal + vatVnd;
+
+  const remainingCredit = Math.max(0, partner.creditLimitVnd - partner.usedCreditVnd);
+  if (paymentMode === 'credit_30d' && grandTotal > remainingCredit) {
+    res.status(400).json({
+      error: `Đơn hàng (${grandTotal.toLocaleString('vi-VN')}đ) vượt quá hạn mức công nợ còn lại (${remainingCredit.toLocaleString('vi-VN')}đ). Vui lòng chọn thanh toán VietQR.`,
+    });
+    return;
+  }
+
+  const orderCode = `B2B-${Date.now().toString().slice(-6)}`;
+  const now = new Date().toISOString();
+  const updatedPartner: StoredB2BPartner = {
+    ...partner,
+    usedCreditVnd:
+      paymentMode === 'credit_30d' ? partner.usedCreditVnd + grandTotal : partner.usedCreditVnd,
+    totalOrders: partner.totalOrders + 1,
+    totalSpendVnd: partner.totalSpendVnd + grandTotal,
+    updatedAt: now,
+  };
+  partners[partnerIdx] = updatedPartner;
+  writeJsonFile(B2B_PARTNERS_FILE, partners);
+
+  const event: PendingWebhookEvent = {
+    id: `wh_b2b_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    kind: 'public_order',
+    receivedAt: now,
+    source: `B2B:${partner.code}`,
+    payload: {
+      orderCode,
+      customerName: `${partner.companyName} (${partner.contactName})`,
+      customerPhone: partner.phone,
+      itemsSummary: `[Đơn sỉ CK ${partner.discountPct}%${needVat ? ' + VAT 8%' : ''}] ${summaryParts.join(', ')}${note ? ` · ${note}` : ''}`,
+      amount: grandTotal,
+      currency: 'VND',
+      paymentMethod: paymentMode === 'credit_30d' ? 'bank_transfer' : 'vietqr',
+      assignedTo: partner.accountManager,
+    },
+  };
+  const queue = readJsonFile<PendingWebhookEvent[]>(WEBHOOK_QUEUE_FILE, []);
+  writeJsonFile(WEBHOOK_QUEUE_FILE, [event, ...queue].slice(0, 120));
+
+  const pubCfg = readJsonFile<PublicStoreConfig>(PUBLIC_CATALOG_FILE, DEFAULT_PUBLIC_CATALOG);
+  const vietQrUrl = `https://img.vietqr.io/image/${encodeURIComponent(pubCfg.bankCode)}-${encodeURIComponent(pubCfg.accountNumber)}-compact2.png?amount=${grandTotal}&addInfo=${encodeURIComponent(orderCode)}&accountName=${encodeURIComponent(pubCfg.accountName)}`;
+
+  res.status(201).json({
+    ok: true,
+    orderCode,
+    listTotal,
+    discountVnd,
+    vatVnd,
+    grandTotal,
+    paymentMode,
+    vietQrUrl,
+    partner: updatedPartner,
+  });
+});
+
+// 7F. Predictive Churn Win-Back Recovery Log
+interface StoredWinBackAction {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  riskScore: number;
+  voucherCode: string;
+  discountPct: number;
+  actorName: string;
+  channel: 'zalo' | 'call' | 'sms';
+  createdAt: string;
+}
+
+app.get('/api/winback-actions', (_req, res) => {
+  const items = readJsonFile<StoredWinBackAction[]>(WINBACK_ACTIONS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/winback-actions', (req, res) => {
+  const body = req.body || {};
+  const record: StoredWinBackAction = {
+    id: `wb_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    customerName: String(body.customerName || '').trim().slice(0, 120),
+    customerPhone: String(body.customerPhone || '').trim().slice(0, 30),
+    riskScore: Math.max(0, Math.min(100, Math.round(Number(body.riskScore) || 0))),
+    voucherCode: String(body.voucherCode || '').trim().toUpperCase().slice(0, 30),
+    discountPct: Math.max(0, Math.min(50, Number(body.discountPct) || 5)),
+    actorName: String(body.actorName || 'Sales').trim().slice(0, 80),
+    channel: body.channel === 'call' || body.channel === 'sms' ? body.channel : 'zalo',
+    createdAt: new Date().toISOString(),
+  };
+  const existing = readJsonFile<StoredWinBackAction[]>(WINBACK_ACTIONS_FILE, []);
+  const next = [record, ...existing].slice(0, 200);
+  writeJsonFile(WINBACK_ACTIONS_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+// ============================================================================
 // FULL WORKSPACE JSON BACKUP & RESTORE (ADMIN)
 // ============================================================================
 
@@ -7922,6 +8803,11 @@ app.get('/api/admin/backup', (_req, res) => {
       payrollConfig: readJsonFile(PAYROLL_CONFIG_FILE, getDefaultPayrollConfig()),
       payrollRuns: readJsonFile(PAYROLL_RUNS_FILE, []),
       salesSquads: readJsonFile(SALES_SQUADS_FILE, getDefaultSalesSquads()),
+      roleplaySessions: readJsonFile(ROLEPLAY_SESSIONS_FILE, []),
+      salesECards: readJsonFile(SALES_ECARDS_FILE, getDefaultSalesECards()),
+      b2bPartners: readJsonFile(B2B_PARTNERS_FILE, getDefaultB2BPartners()),
+      visionScans: readJsonFile(VISION_SCANS_FILE, []),
+      winbackActions: readJsonFile(WINBACK_ACTIONS_FILE, []),
       shipments: readJsonFile(SHIPMENTS_FILE, {}),
       playbooks: readJsonFile(PLAYBOOKS_FILE, DEFAULT_PLAYBOOKS),
       publicCatalog: readJsonFile(PUBLIC_CATALOG_FILE, DEFAULT_PUBLIC_CATALOG),
@@ -7976,6 +8862,11 @@ app.post('/api/admin/restore', (req, res) => {
     ['payrollConfig', PAYROLL_CONFIG_FILE, 60],
     ['payrollRuns', PAYROLL_RUNS_FILE, 36],
     ['salesSquads', SALES_SQUADS_FILE, 40],
+    ['roleplaySessions', ROLEPLAY_SESSIONS_FILE, 150],
+    ['salesECards', SALES_ECARDS_FILE, 80],
+    ['b2bPartners', B2B_PARTNERS_FILE, 100],
+    ['visionScans', VISION_SCANS_FILE, 120],
+    ['winbackActions', WINBACK_ACTIONS_FILE, 200],
     ['playbooks', PLAYBOOKS_FILE, 200],
     ['callLogs', CALL_LOGS_FILE, 400],
   ];

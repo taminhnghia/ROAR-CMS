@@ -1,24 +1,44 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Award,
+  BookOpen,
   Check,
   Copy,
   Loader2,
   MessageSquare,
+  Mic,
+  MicOff,
   RotateCcw,
+  Save,
   Send,
   Sparkles,
   Trophy,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type {
   Language,
   RoleplayMessage,
   RoleplayPersonaId,
+  RoleplaySessionRecord,
   RoleplayTurnResult,
 } from '../types';
+import { speakReminder } from '../utils/voiceAndPush';
 
 interface SalesRoleplayArenaProps {
   lang: Language;
+  actorName?: string;
+}
+
+interface BrowserSpeechRecognition {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  start: () => void;
+  stop: () => void;
+  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
 }
 
 const PERSONA_CONFIG: Record<
@@ -74,7 +94,10 @@ const PERSONA_CONFIG: Record<
   },
 };
 
-export const SalesRoleplayArena: React.FC<SalesRoleplayArenaProps> = ({ lang }) => {
+export const SalesRoleplayArena: React.FC<SalesRoleplayArenaProps> = ({
+  lang,
+  actorName = 'Sales',
+}) => {
   const [persona, setPersona] = useState<RoleplayPersonaId>('price_skeptic');
   const [productContext, setProductContext] = useState(
     'Cà phê hạt rang mộc Arabica/Robusta & Combo Quà Tặng Văn Phòng'
@@ -82,7 +105,10 @@ export const SalesRoleplayArena: React.FC<SalesRoleplayArenaProps> = ({ lang }) 
   const [messages, setMessages] = useState<RoleplayMessage[]>([
     {
       role: 'customer',
-      text: lang === 'vi' ? PERSONA_CONFIG.price_skeptic.openingVi : PERSONA_CONFIG.price_skeptic.openingEn,
+      text:
+        lang === 'vi'
+          ? PERSONA_CONFIG.price_skeptic.openingVi
+          : PERSONA_CONFIG.price_skeptic.openingEn,
     },
   ]);
   const [replyInput, setReplyInput] = useState('');
@@ -92,21 +118,132 @@ export const SalesRoleplayArena: React.FC<SalesRoleplayArenaProps> = ({ lang }) 
   const [dealClosed, setDealClosed] = useState(false);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
 
+  // Voice-In & Voice-Out
+  const [listening, setListening] = useState(false);
+  const [autoSpeak, setAutoSpeak] = useState(true);
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+
+  // Scoreboard
+  const [sessions, setSessions] = useState<RoleplaySessionRecord[]>([]);
+  const [savingScore, setSavingScore] = useState(false);
+  const [savedBanner, setSavedBanner] = useState(false);
+
+  const loadSessions = async () => {
+    try {
+      const res = await fetch('/api/roleplay-sessions');
+      if (res.ok) {
+        const data = await res.json();
+        setSessions(Array.isArray(data.items) ? data.items : []);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    loadSessions();
+    return () => {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+    };
+  }, []);
+
   const resetArena = (nextPersona: RoleplayPersonaId) => {
     setPersona(nextPersona);
-    setMessages([
-      {
-        role: 'customer',
-        text:
-          lang === 'vi'
-            ? PERSONA_CONFIG[nextPersona].openingVi
-            : PERSONA_CONFIG[nextPersona].openingEn,
-      },
-    ]);
+    const opening =
+      lang === 'vi' ? PERSONA_CONFIG[nextPersona].openingVi : PERSONA_CONFIG[nextPersona].openingEn;
+    setMessages([{ role: 'customer', text: opening }]);
     setReplyInput('');
     setError('');
     setDealProgress(20);
     setDealClosed(false);
+    setSavedBanner(false);
+    if (autoSpeak) {
+      speakReminder(opening, lang);
+    }
+  };
+
+  const toggleVoiceInput = () => {
+    if (listening) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      setListening(false);
+      return;
+    }
+
+    const win = window as unknown as {
+      SpeechRecognition?: new () => BrowserSpeechRecognition;
+      webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
+    };
+    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setError(
+        lang === 'vi'
+          ? 'Trình duyệt chưa hỗ trợ thu âm giọng nói — bạn có thể gõ trực tiếp.'
+          : 'Browser speech recognition not supported — please type directly.'
+      );
+      return;
+    }
+
+    try {
+      const rec = new SpeechRec();
+      rec.lang = lang === 'vi' ? 'vi-VN' : 'en-US';
+      rec.continuous = false;
+      rec.interimResults = true;
+      rec.onresult = (ev) => {
+        const parts: string[] = [];
+        for (let i = 0; i < ev.results.length; i++) {
+          parts.push(ev.results[i][0].transcript);
+        }
+        setReplyInput(parts.join(' ').trim());
+      };
+      rec.onerror = () => setListening(false);
+      rec.onend = () => setListening(false);
+      recognitionRef.current = rec;
+      rec.start();
+      setListening(true);
+      setError('');
+    } catch {
+      setListening(false);
+    }
+  };
+
+  const saveTrainingSession = async (
+    scoreVal: number,
+    progressVal: number,
+    closedVal: boolean,
+    turnsVal: number
+  ) => {
+    setSavingScore(true);
+    try {
+      const res = await fetch('/api/roleplay-sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          salesRep: actorName,
+          persona,
+          avgScore: scoreVal,
+          dealProgressPct: progressVal,
+          dealClosed: closedVal,
+          turnsCount: turnsVal,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setSessions(Array.isArray(data.items) ? data.items : []);
+        setSavedBanner(true);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setSavingScore(false);
+    }
   };
 
   const handleSendTurn = async (e: React.FormEvent) => {
@@ -114,11 +251,21 @@ export const SalesRoleplayArena: React.FC<SalesRoleplayArenaProps> = ({ lang }) 
     const clean = replyInput.trim();
     if (!clean || busy) return;
 
+    if (listening) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      setListening(false);
+    }
+
     const nextHistory: RoleplayMessage[] = [...messages, { role: 'sales', text: clean }];
     setMessages(nextHistory);
     setReplyInput('');
     setBusy(true);
     setError('');
+    setSavedBanner(false);
 
     try {
       const res = await fetch('/api/ai/roleplay', {
@@ -136,9 +283,11 @@ export const SalesRoleplayArena: React.FC<SalesRoleplayArenaProps> = ({ lang }) 
       if (!res.ok) throw new Error(data.error || 'Roleplay request failed');
       const result = data.result as RoleplayTurnResult;
 
+      let computedAvg = Number(result.turnScore) || 75;
+      let computedTurns = 1;
+
       setMessages((prev) => {
         const updated = [...prev];
-        // Attach coach score & feedback to the sales turn we just sent
         const lastIdx = updated.length - 1;
         if (lastIdx >= 0 && updated[lastIdx].role === 'sales') {
           updated[lastIdx] = {
@@ -148,11 +297,28 @@ export const SalesRoleplayArena: React.FC<SalesRoleplayArenaProps> = ({ lang }) 
             betterReply: result.betterReplyExample,
           };
         }
+        const scored = updated.filter((m) => m.role === 'sales' && typeof m.score === 'number');
+        if (scored.length > 0) {
+          computedTurns = scored.length;
+          computedAvg = Math.round(
+            scored.reduce((s, m) => s + (m.score || 0), 0) / scored.length
+          );
+        }
         updated.push({ role: 'customer', text: result.customerReply });
         return updated;
       });
-      setDealProgress(Math.max(0, Math.min(100, Number(result.dealProgressPct) || 0)));
-      if (result.dealClosed) setDealClosed(true);
+
+      const nextProgress = Math.max(0, Math.min(100, Number(result.dealProgressPct) || 0));
+      setDealProgress(nextProgress);
+
+      if (autoSpeak && result.customerReply) {
+        speakReminder(result.customerReply, lang);
+      }
+
+      if (result.dealClosed) {
+        setDealClosed(true);
+        await saveTrainingSession(computedAvg, nextProgress, true, computedTurns);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Roleplay error');
     } finally {
@@ -166,33 +332,44 @@ export const SalesRoleplayArena: React.FC<SalesRoleplayArenaProps> = ({ lang }) 
       ? Math.round(scoredTurns.reduce((s, m) => s + (m.score || 0), 0) / scoredTurns.length)
       : null;
 
+  // Aggregate scoreboard by rep
+  const topSessions = [...sessions]
+    .sort((a, b) => b.avgScore - a.avgScore || (b.dealClosed ? 1 : 0) - (a.dealClosed ? 1 : 0))
+    .slice(0, 6);
+
   return (
-    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-5">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400" />
             <span>
               {lang === 'vi'
-                ? 'AI Phòng Tập Chốt Đơn 1-1 (Sales Roleplay Coach)'
-                : 'AI 1-on-1 Sales Closing Roleplay Coach'}
+                ? 'AI Phòng Tập Chốt Đơn Giọng Nói 1-1 (Sales Roleplay Pro)'
+                : 'AI Voice 1-on-1 Sales Roleplay Coach Pro'}
             </span>
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {lang === 'vi'
-              ? 'Thực chiến đối đáp với khách hàng khó tính do AI đóng vai — chấm điểm từng câu trả lời và gợi ý câu chốt 10/10.'
-              : 'Practice handling tough buyer objections live with AI and receive instant per-turn closing scores & model replies.'}
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-2">
+            <span>
+              {lang === 'vi'
+                ? 'Đấu khẩu trực tiếp bằng giọng nói với khách AI khó tính — chấm điểm theo Kho Kịch Bản Playbook công ty.'
+                : 'Practice voice-to-voice objection handling graded directly against your company Objection Playbook.'}
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 dark:text-blue-400">
+              <BookOpen className="w-3 h-3" />
+              {lang === 'vi' ? 'Đã nạp Playbook nội bộ' : 'Playbook-grounded'}
+            </span>
           </p>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {avgScore !== null && (
-            <div className="text-right">
+            <div className="text-right pr-1">
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                {lang === 'vi' ? 'Điểm TB phiên tập' : 'Avg Score'}
+                {lang === 'vi' ? 'Điểm TB' : 'Avg Score'}
               </div>
               <div
-                className={`font-mono-num text-base font-bold ${
+                className={`font-mono-num tabular-nums text-base font-bold ${
                   avgScore >= 80
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : avgScore >= 60
@@ -204,10 +381,42 @@ export const SalesRoleplayArena: React.FC<SalesRoleplayArenaProps> = ({ lang }) 
               </div>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() => setAutoSpeak((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer transition-colors ${
+              autoSpeak
+                ? 'border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
+                : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {autoSpeak ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            <span>{autoSpeak ? (lang === 'vi' ? 'AI Đọc thoại: Bật' : 'AI Voice: On') : (lang === 'vi' ? 'Tắt tiếng AI' : 'Muted')}</span>
+          </button>
+
+          {avgScore !== null && !savedBanner && (
+            <button
+              type="button"
+              disabled={savingScore}
+              onClick={() =>
+                saveTrainingSession(avgScore, dealProgress, dealClosed, scoredTurns.length)
+              }
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 disabled:opacity-50 cursor-pointer"
+            >
+              {savingScore ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Save className="w-3.5 h-3.5" />
+              )}
+              <span>{lang === 'vi' ? 'Lưu bảng điểm' : 'Save Score'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => resetArena(persona)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>{lang === 'vi' ? 'Tập lại' : 'Reset'}</span>
@@ -249,8 +458,10 @@ export const SalesRoleplayArena: React.FC<SalesRoleplayArenaProps> = ({ lang }) 
             type="text"
             value={productContext}
             onChange={(e) => setProductContext(e.target.value)}
-            placeholder={lang === 'vi' ? 'Sản phẩm / gói dịch vụ đang tập bán...' : 'Product context...'}
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs text-slate-900 dark:text-white"
+            placeholder={
+              lang === 'vi' ? 'Sản phẩm / gói dịch vụ đang tập bán...' : 'Product context...'
+            }
+            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
           />
         </div>
         <div className="lg:col-span-5 space-y-1">
@@ -258,7 +469,7 @@ export const SalesRoleplayArena: React.FC<SalesRoleplayArenaProps> = ({ lang }) 
             <span className="text-slate-500 dark:text-slate-400">
               {lang === 'vi' ? 'Mức độ sẵn sàng chốt đơn của khách' : 'Buyer Closing Readiness'}
             </span>
-            <span className="font-mono-num font-bold text-blue-600 dark:text-blue-400">
+            <span className="font-mono-num tabular-nums font-bold text-blue-600 dark:text-blue-400">
               {dealProgress}%
             </span>
           </div>
@@ -281,9 +492,20 @@ export const SalesRoleplayArena: React.FC<SalesRoleplayArenaProps> = ({ lang }) 
               {lang === 'vi' ? 'CHỐT ĐƠN THÀNH CÔNG!' : 'DEAL CLOSED!'}
             </span>{' '}
             {lang === 'vi'
-              ? `Khách hàng AI đã đồng ý đặt hàng với điểm trung bình ${avgScore ?? 90}/100. Bạn có thể chọn tình huống khó hơn để luyện tiếp!`
-              : `The AI buyer agreed to order! Average score: ${avgScore ?? 90}/100.`}
+              ? `Khách hàng AI đã đồng ý đặt hàng với điểm trung bình ${avgScore ?? 90}/100 — thành tích đã tự động ghi vào Bảng xếp hạng Sales!`
+              : `The AI buyer agreed to order with avg score ${avgScore ?? 90}/100 — saved to the Team Scoreboard!`}
           </div>
+        </div>
+      )}
+
+      {savedBanner && !dealClosed && (
+        <div className="rounded-lg border border-blue-200 dark:border-blue-900 bg-blue-50 dark:bg-blue-950/40 px-3.5 py-2 text-xs text-blue-800 dark:text-blue-200 flex items-center gap-2">
+          <Check className="w-4 h-4 shrink-0" />
+          <span>
+            {lang === 'vi'
+              ? `Đã lưu điểm luyện tập (${avgScore}/100) của ${actorName} vào bảng xếp hạng đội Sales.`
+              : `Saved ${actorName}'s score (${avgScore}/100) to the team scoreboard.`}
+          </span>
         </div>
       )}
 
@@ -295,36 +517,48 @@ export const SalesRoleplayArena: React.FC<SalesRoleplayArenaProps> = ({ lang }) 
             className={`flex flex-col ${m.role === 'sales' ? 'items-end' : 'items-start'}`}
           >
             <div
-              className={`max-w-[85%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed ${
+              className={`max-w-[88%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed ${
                 m.role === 'sales'
                   ? 'bg-blue-600 text-white'
                   : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100'
               }`}
             >
-              <div className="text-[10px] font-semibold opacity-75 mb-0.5 flex items-center gap-1">
-                <MessageSquare className="w-3 h-3" />
-                <span>
-                  {m.role === 'sales'
-                    ? lang === 'vi'
-                      ? 'Bạn (Sales)'
-                      : 'You (Sales)'
-                    : lang === 'vi'
-                      ? 'Khách hàng AI'
-                      : 'AI Buyer'}
+              <div className="text-[10px] font-semibold opacity-75 mb-0.5 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1">
+                  <MessageSquare className="w-3 h-3" />
+                  <span>
+                    {m.role === 'sales'
+                      ? lang === 'vi'
+                        ? `${actorName} (Sales)`
+                        : `${actorName} (Sales)`
+                      : lang === 'vi'
+                        ? 'Khách hàng AI'
+                        : 'AI Buyer'}
+                  </span>
                 </span>
+                {m.role === 'customer' && (
+                  <button
+                    type="button"
+                    onClick={() => speakReminder(m.text, lang)}
+                    className="inline-flex items-center gap-0.5 text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                    title={lang === 'vi' ? 'Nghe lại giọng khách' : 'Replay AI voice'}
+                  >
+                    <Volume2 className="w-3 h-3" />
+                  </button>
+                )}
               </div>
               <div>{m.text}</div>
             </div>
 
             {m.role === 'sales' && typeof m.score === 'number' && (
-              <div className="max-w-[85%] mt-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 text-xs space-y-1.5">
+              <div className="max-w-[88%] mt-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 text-xs space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-white">
                     <Award className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                     <span>
                       {lang === 'vi' ? 'AI Coach chấm điểm:' : 'Coach Score:'}{' '}
                       <span
-                        className={`font-mono-num ${
+                        className={`font-mono-num tabular-nums ${
                           m.score >= 80
                             ? 'text-emerald-600 dark:text-emerald-400'
                             : m.score >= 60
@@ -378,29 +612,105 @@ export const SalesRoleplayArena: React.FC<SalesRoleplayArenaProps> = ({ lang }) 
 
       {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
 
-      {/* Reply Input */}
+      {/* Reply Input + Voice Mic */}
       <form onSubmit={handleSendTurn} className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={toggleVoiceInput}
+          disabled={busy}
+          title={lang === 'vi' ? 'Nói bằng giọng nói (Mic)' : 'Speak reply (Mic)'}
+          className={`inline-flex items-center justify-center rounded-lg min-w-[44px] min-h-[40px] border transition-colors cursor-pointer shrink-0 ${
+            listening
+              ? 'border-red-500 bg-red-600 text-white animate-pulse'
+              : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+          }`}
+        >
+          {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+        </button>
         <input
           type="text"
           value={replyInput}
           onChange={(e) => setReplyInput(e.target.value)}
           disabled={busy}
           placeholder={
-            lang === 'vi'
-              ? 'Nhập câu trả lời xử lý từ chối & chốt đơn của bạn...'
-              : 'Type your objection-handling & closing reply...'
+            listening
+              ? lang === 'vi'
+                ? 'Đang nghe bạn nói... hãy trả lời xử lý từ chối!'
+                : 'Listening... speak your closing pitch!'
+              : lang === 'vi'
+                ? 'Bấm Mic để nói hoặc nhập câu xử lý từ chối & chốt đơn...'
+                : 'Tap Mic to speak or type your objection-handling reply...'
           }
-          className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+          className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
         />
         <button
           type="submit"
           disabled={busy || !replyInput.trim()}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap cursor-pointer"
         >
           {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-          <span>{lang === 'vi' ? 'Gửi & Chấm điểm' : 'Reply & Score'}</span>
+          <span className="hidden sm:inline">
+            {lang === 'vi' ? 'Gửi & Chấm điểm' : 'Reply & Score'}
+          </span>
         </button>
       </form>
+
+      {/* Team Training Scoreboard */}
+      <div className="border-t border-slate-200 dark:border-slate-800 pt-4 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+            <Trophy className="w-3.5 h-3.5 text-amber-500" />
+            <span>
+              {lang === 'vi'
+                ? 'Bảng xếp hạng luyện tập phòng Sales'
+                : 'Sales Team Roleplay Scoreboard'}
+            </span>
+          </h3>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-num tabular-nums">
+            {sessions.length} {lang === 'vi' ? 'phiên tập đã ghi nhận' : 'sessions logged'}
+          </span>
+        </div>
+
+        {topSessions.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {lang === 'vi'
+              ? 'Chưa có phiên luyện tập nào được lưu. Hoàn thành 1 tình huống và bấm "Lưu bảng điểm" để lên bảng vàng!'
+              : 'No saved sessions yet. Complete a turn and click Save Score to appear on the leaderboard.'}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {topSessions.map((s, idx) => (
+              <div
+                key={s.id}
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3 py-2.5 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                    #{idx + 1} · {s.salesRep}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {lang === 'vi'
+                      ? PERSONA_CONFIG[s.persona]?.titleVi || s.persona
+                      : PERSONA_CONFIG[s.persona]?.titleEn || s.persona}
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-mono-num tabular-nums text-sm font-bold text-blue-600 dark:text-blue-400">
+                    {s.avgScore}/100
+                  </div>
+                  <div className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                    {s.dealClosed
+                      ? lang === 'vi'
+                        ? 'Đã chốt'
+                        : 'Closed'
+                      : `${s.dealProgressPct}%`}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 };
