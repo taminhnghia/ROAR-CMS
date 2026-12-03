@@ -64,6 +64,7 @@ const FIELD_VISITS_FILE = path.join(UPLOADS_DIR, 'field-visits.json');
 const DEAL_ROOMS_FILE = path.join(UPLOADS_DIR, 'deal-rooms.json');
 const PAYROLL_CONFIG_FILE = path.join(UPLOADS_DIR, 'payroll-config.json');
 const PAYROLL_RUNS_FILE = path.join(UPLOADS_DIR, 'payroll-runs.json');
+const SALES_SQUADS_FILE = path.join(UPLOADS_DIR, 'sales-squads.json');
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
@@ -7503,6 +7504,377 @@ app.delete('/api/payroll/runs/:id', (req, res) => {
 });
 
 // ============================================================================
+// 6. MOBIWORK DMS: SALES SQUADS, HIERARCHY (ASM/GSBH) & TEAM ISOLATION
+// ============================================================================
+
+interface StoredSalesSquadMember {
+  id: string;
+  name: string;
+  phone: string;
+  roleLevel: 'RSM' | 'ASM' | 'GSBH' | 'SALES';
+  routeDays: string[];
+  visitFrequency: 'F1' | 'F2' | 'F4' | 'F8';
+  monthlyTargetVnd: number;
+  active: boolean;
+}
+
+interface StoredSalesSquad {
+  id: string;
+  code: string;
+  name: string;
+  region: string;
+  channel: 'GT' | 'MT' | 'HORECA' | 'B2B' | 'ONLINE';
+  asmName: string;
+  supervisorName: string;
+  monthlyTargetVnd: number;
+  dataIsolation: 'team_only' | 'rep_only' | 'shared';
+  territories: string[];
+  members: StoredSalesSquadMember[];
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function getDefaultSalesSquads(): StoredSalesSquad[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'sq_hcm_gt',
+      code: 'TEAM-HCM-GT',
+      name: 'Đội GT Miền Nam (Đi tuyến Thị trường)',
+      region: 'TP.HCM & Miền Nam',
+      channel: 'GT',
+      asmName: 'Trần Minh Quân (ASM Nam)',
+      supervisorName: 'Minh Anh',
+      monthlyTargetVnd: 180_000_000,
+      dataIsolation: 'team_only',
+      territories: ['Quận 1', 'Quận 3', 'Bình Thạnh', 'TP. Thủ Đức'],
+      members: [
+        {
+          id: 'mem_minhanh',
+          name: 'Minh Anh',
+          phone: '0901234561',
+          roleLevel: 'GSBH',
+          routeDays: ['T2', 'T4', 'T6'],
+          visitFrequency: 'F4',
+          monthlyTargetVnd: 100_000_000,
+          active: true,
+        },
+        {
+          id: 'mem_hoangnam',
+          name: 'Hoàng Nam',
+          phone: '0901234564',
+          roleLevel: 'SALES',
+          routeDays: ['T3', 'T5', 'T7'],
+          visitFrequency: 'F4',
+          monthlyTargetVnd: 80_000_000,
+          active: true,
+        },
+      ],
+      notes: 'Phụ trách điểm bán lẻ kênh GT nội thành TP.HCM, check-in GPS & chụp ảnh trưng bày.',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'sq_hn_b2b',
+      code: 'TEAM-HN-B2B',
+      name: 'Đội B2B & Đại Lý Miền Bắc',
+      region: 'Hà Nội & Miền Bắc',
+      channel: 'B2B',
+      asmName: 'Nguyễn Hải Đăng (ASM Bắc)',
+      supervisorName: 'Quốc Hùng',
+      monthlyTargetVnd: 240_000_000,
+      dataIsolation: 'team_only',
+      territories: ['Cầu Giấy', 'Ba Đình', 'Đống Đa', 'Hải Phòng'],
+      members: [
+        {
+          id: 'mem_quochung',
+          name: 'Quốc Hùng',
+          phone: '0901234562',
+          roleLevel: 'GSBH',
+          routeDays: ['T2', 'T5'],
+          visitFrequency: 'F2',
+          monthlyTargetVnd: 140_000_000,
+          active: true,
+        },
+        {
+          id: 'mem_duchuy',
+          name: 'Đức Huy',
+          phone: '0901234565',
+          roleLevel: 'SALES',
+          routeDays: ['T3', 'T6'],
+          visitFrequency: 'F2',
+          monthlyTargetVnd: 100_000_000,
+          active: true,
+        },
+      ],
+      notes: 'Chuyên khai thác đại lý cấp 1/2, nhà phân phối và ký hợp đồng cung ứng B2B.',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'sq_online',
+      code: 'TEAM-OMNI-01',
+      name: 'Đội Telesale & Social Omni',
+      region: 'Toàn quốc (Online)',
+      channel: 'ONLINE',
+      asmName: 'Trần Minh Quân (ASM Nam)',
+      supervisorName: 'Thảo Linh',
+      monthlyTargetVnd: 150_000_000,
+      dataIsolation: 'rep_only',
+      territories: ['Zalo OA', 'Facebook Ads', 'Instagram', 'TikTok Shop'],
+      members: [
+        {
+          id: 'mem_thaolinh',
+          name: 'Thảo Linh',
+          phone: '0901234563',
+          roleLevel: 'GSBH',
+          routeDays: ['T2', 'T3', 'T4', 'T5', 'T6', 'T7'],
+          visitFrequency: 'F8',
+          monthlyTargetVnd: 90_000_000,
+          active: true,
+        },
+        {
+          id: 'mem_phuongvy',
+          name: 'Phương Vy',
+          phone: '0901234566',
+          roleLevel: 'SALES',
+          routeDays: ['T2', 'T3', 'T4', 'T5', 'T6', 'T7'],
+          visitFrequency: 'F8',
+          monthlyTargetVnd: 60_000_000,
+          active: true,
+        },
+      ],
+      notes: 'Xử lý lead nóng từ Opt-in Form, Zalo/FB Inbox và bám đuổi chuỗi chăm sóc tự động.',
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
+function sanitizeSquadMembers(raw: unknown): StoredSalesSquadMember[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((m): StoredSalesSquadMember | null => {
+      if (!m || typeof m !== 'object') return null;
+      const rec = m as Record<string, unknown>;
+      const name = String(rec.name || '').trim().slice(0, 80);
+      if (!name) return null;
+      const roleLevel =
+        rec.roleLevel === 'RSM' ||
+        rec.roleLevel === 'ASM' ||
+        rec.roleLevel === 'GSBH' ||
+        rec.roleLevel === 'SALES'
+          ? rec.roleLevel
+          : 'SALES';
+      const visitFrequency =
+        rec.visitFrequency === 'F1' ||
+        rec.visitFrequency === 'F2' ||
+        rec.visitFrequency === 'F4' ||
+        rec.visitFrequency === 'F8'
+          ? rec.visitFrequency
+          : 'F4';
+      const routeDays = Array.isArray(rec.routeDays)
+        ? rec.routeDays.map((d) => String(d).trim().slice(0, 6)).filter(Boolean).slice(0, 7)
+        : ['T2', 'T4', 'T6'];
+      return {
+        id: String(rec.id || `mem_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`),
+        name,
+        phone: String(rec.phone || '').trim().slice(0, 30),
+        roleLevel,
+        routeDays,
+        visitFrequency,
+        monthlyTargetVnd: Math.max(0, Math.round(Number(rec.monthlyTargetVnd) || 0)),
+        active: rec.active !== false,
+      };
+    })
+    .filter((x): x is StoredSalesSquadMember => Boolean(x))
+    .slice(0, 50);
+}
+
+app.get('/api/sales-squads', (_req, res) => {
+  const items = readJsonFile<StoredSalesSquad[]>(SALES_SQUADS_FILE, getDefaultSalesSquads());
+  res.json({ items });
+});
+
+app.post('/api/sales-squads', (req, res) => {
+  const body = req.body || {};
+  const name = String(body.name || '').trim().slice(0, 120);
+  if (!name) {
+    res.status(400).json({ error: 'Vui lòng nhập tên đội bán hàng (Team Sales).' });
+    return;
+  }
+  const existing = readJsonFile<StoredSalesSquad[]>(SALES_SQUADS_FILE, getDefaultSalesSquads());
+  const now = new Date().toISOString();
+  const channel: StoredSalesSquad['channel'] =
+    body.channel === 'GT' ||
+    body.channel === 'MT' ||
+    body.channel === 'HORECA' ||
+    body.channel === 'B2B' ||
+    body.channel === 'ONLINE'
+      ? body.channel
+      : 'GT';
+  const dataIsolation: StoredSalesSquad['dataIsolation'] =
+    body.dataIsolation === 'team_only' ||
+    body.dataIsolation === 'rep_only' ||
+    body.dataIsolation === 'shared'
+      ? body.dataIsolation
+      : 'team_only';
+  const territories = Array.isArray(body.territories)
+    ? body.territories.map((t: unknown) => String(t).trim().slice(0, 60)).filter(Boolean).slice(0, 20)
+    : String(body.territories || '')
+        .split(',')
+        .map((t) => t.trim().slice(0, 60))
+        .filter(Boolean)
+        .slice(0, 20);
+  const code =
+    String(body.code || '')
+      .trim()
+      .toUpperCase()
+      .slice(0, 24) || `TEAM-${channel}-${String(existing.length + 1).padStart(2, '0')}`;
+  const squad: StoredSalesSquad = {
+    id: `sq_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    code,
+    name,
+    region: String(body.region || 'TP.HCM').trim().slice(0, 80),
+    channel,
+    asmName: String(body.asmName || '').trim().slice(0, 80),
+    supervisorName: String(body.supervisorName || '').trim().slice(0, 80),
+    monthlyTargetVnd: Math.max(0, Math.round(Number(body.monthlyTargetVnd) || 100_000_000)),
+    dataIsolation,
+    territories,
+    members: sanitizeSquadMembers(body.members),
+    notes: String(body.notes || '').trim().slice(0, 300),
+    createdAt: now,
+    updatedAt: now,
+  };
+  const next = [squad, ...existing].slice(0, 40);
+  writeJsonFile(SALES_SQUADS_FILE, next);
+  res.status(201).json({ item: squad, items: next });
+});
+
+app.patch('/api/sales-squads/:id', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const existing = readJsonFile<StoredSalesSquad[]>(SALES_SQUADS_FILE, getDefaultSalesSquads());
+  let updated: StoredSalesSquad | null = null;
+  const now = new Date().toISOString();
+
+  const next = existing.map((sq) => {
+    if (sq.id !== id) return sq;
+    const nextChannel: StoredSalesSquad['channel'] =
+      body.channel === 'GT' ||
+      body.channel === 'MT' ||
+      body.channel === 'HORECA' ||
+      body.channel === 'B2B' ||
+      body.channel === 'ONLINE'
+        ? body.channel
+        : sq.channel;
+    const nextIsolation: StoredSalesSquad['dataIsolation'] =
+      body.dataIsolation === 'team_only' ||
+      body.dataIsolation === 'rep_only' ||
+      body.dataIsolation === 'shared'
+        ? body.dataIsolation
+        : sq.dataIsolation;
+    const nextTerritories =
+      body.territories !== undefined
+        ? Array.isArray(body.territories)
+          ? body.territories.map((t: unknown) => String(t).trim().slice(0, 60)).filter(Boolean).slice(0, 20)
+          : String(body.territories || '')
+              .split(',')
+              .map((t) => t.trim().slice(0, 60))
+              .filter(Boolean)
+              .slice(0, 20)
+        : sq.territories;
+    updated = {
+      ...sq,
+      code:
+        body.code !== undefined
+          ? String(body.code).trim().toUpperCase().slice(0, 24) || sq.code
+          : sq.code,
+      name: body.name !== undefined ? String(body.name).trim().slice(0, 120) || sq.name : sq.name,
+      region: body.region !== undefined ? String(body.region).trim().slice(0, 80) : sq.region,
+      channel: nextChannel,
+      asmName: body.asmName !== undefined ? String(body.asmName).trim().slice(0, 80) : sq.asmName,
+      supervisorName:
+        body.supervisorName !== undefined
+          ? String(body.supervisorName).trim().slice(0, 80)
+          : sq.supervisorName,
+      monthlyTargetVnd:
+        body.monthlyTargetVnd !== undefined
+          ? Math.max(0, Math.round(Number(body.monthlyTargetVnd) || 0))
+          : sq.monthlyTargetVnd,
+      dataIsolation: nextIsolation,
+      territories: nextTerritories,
+      members: body.members !== undefined ? sanitizeSquadMembers(body.members) : sq.members,
+      notes: body.notes !== undefined ? String(body.notes).trim().slice(0, 300) : sq.notes,
+      updatedAt: now,
+    };
+    return updated;
+  });
+
+  if (!updated) {
+    res.status(404).json({ error: 'Không tìm thấy đội bán hàng.' });
+    return;
+  }
+  writeJsonFile(SALES_SQUADS_FILE, next);
+  res.json({ item: updated, items: next });
+});
+
+app.post('/api/sales-squads/:id/transfer-member', (req, res) => {
+  const { id: fromSquadId } = req.params;
+  const memberId = String(req.body?.memberId || '').trim();
+  const toSquadId = String(req.body?.toSquadId || '').trim();
+  if (!memberId || !toSquadId || fromSquadId === toSquadId) {
+    res.status(400).json({ error: 'Thông tin chuyển nhân sự sang đội mới không hợp lệ.' });
+    return;
+  }
+  const existing = readJsonFile<StoredSalesSquad[]>(SALES_SQUADS_FILE, getDefaultSalesSquads());
+  const fromSquad = existing.find((s) => s.id === fromSquadId);
+  const toSquad = existing.find((s) => s.id === toSquadId);
+  if (!fromSquad || !toSquad) {
+    res.status(404).json({ error: 'Không tìm thấy đội nguồn hoặc đội đích.' });
+    return;
+  }
+  const member = fromSquad.members.find((m) => m.id === memberId);
+  if (!member) {
+    res.status(404).json({ error: 'Không tìm thấy nhân sự trong đội nguồn.' });
+    return;
+  }
+  const now = new Date().toISOString();
+  const next = existing.map((sq) => {
+    if (sq.id === fromSquadId) {
+      return {
+        ...sq,
+        members: sq.members.filter((m) => m.id !== memberId),
+        updatedAt: now,
+      };
+    }
+    if (sq.id === toSquadId) {
+      const existsInTarget = sq.members.some(
+        (m) => m.name.toLowerCase() === member.name.toLowerCase()
+      );
+      return {
+        ...sq,
+        members: existsInTarget ? sq.members : [...sq.members, member],
+        updatedAt: now,
+      };
+    }
+    return sq;
+  });
+  writeJsonFile(SALES_SQUADS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+app.delete('/api/sales-squads/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredSalesSquad[]>(SALES_SQUADS_FILE, getDefaultSalesSquads());
+  const next = existing.filter((s) => s.id !== id);
+  writeJsonFile(SALES_SQUADS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ============================================================================
 // FULL WORKSPACE JSON BACKUP & RESTORE (ADMIN)
 // ============================================================================
 
@@ -7549,6 +7921,7 @@ app.get('/api/admin/backup', (_req, res) => {
       dealRooms: readJsonFile(DEAL_ROOMS_FILE, getDefaultDealRooms()),
       payrollConfig: readJsonFile(PAYROLL_CONFIG_FILE, getDefaultPayrollConfig()),
       payrollRuns: readJsonFile(PAYROLL_RUNS_FILE, []),
+      salesSquads: readJsonFile(SALES_SQUADS_FILE, getDefaultSalesSquads()),
       shipments: readJsonFile(SHIPMENTS_FILE, {}),
       playbooks: readJsonFile(PLAYBOOKS_FILE, DEFAULT_PLAYBOOKS),
       publicCatalog: readJsonFile(PUBLIC_CATALOG_FILE, DEFAULT_PUBLIC_CATALOG),
@@ -7602,6 +7975,7 @@ app.post('/api/admin/restore', (req, res) => {
     ['dealRooms', DEAL_ROOMS_FILE, 150],
     ['payrollConfig', PAYROLL_CONFIG_FILE, 60],
     ['payrollRuns', PAYROLL_RUNS_FILE, 36],
+    ['salesSquads', SALES_SQUADS_FILE, 40],
     ['playbooks', PLAYBOOKS_FILE, 200],
     ['callLogs', CALL_LOGS_FILE, 400],
   ];

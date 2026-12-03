@@ -11,6 +11,7 @@ import {
   List,
   MapPin,
   MessageSquarePlus,
+  Phone,
   Play,
   Plus,
   Search,
@@ -19,6 +20,7 @@ import {
   Trash2,
   Upload,
   UserCheck,
+  Users,
   X,
 } from 'lucide-react';
 import { formatCurrency, getT } from '../i18n';
@@ -30,6 +32,7 @@ import type {
   MediaAsset,
   Order,
   OutreachStatus,
+  SalesSquadRecord,
   TaskReminder,
   UserRole,
 } from '../types';
@@ -45,12 +48,21 @@ import {
   loadSalesTeam,
   triggerDripAutomationForLead,
 } from '../utils/automationEngine';
+import {
+  fetchSalesSquads,
+  findSquadForRep,
+  getActiveSquadScope,
+  matchesSquadScope,
+  setActiveSquadScope,
+  SQUAD_CHANGE_EVENT,
+} from '../utils/salesSquads';
 import { OutreachQueueModal } from './OutreachQueueModal';
 import { AILeadIntakeModal } from './AILeadIntakeModal';
 import { Customer360Drawer } from './Customer360Drawer';
 import { LeadDedupeModal, findDuplicateLeadClusters } from './LeadDedupeModal';
 import { LeadScoringRoutingPanel } from './LeadScoringRoutingPanel';
 import { FieldSalesCheckinPanel } from './FieldSalesCheckinPanel';
+import { SalesSquadsPanel } from './SalesSquadsPanel';
 
 interface LeadsViewProps {
   uid: string;
@@ -92,9 +104,26 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
 }) => {
   const t = getT(lang);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const salesTeam = useMemo(() => loadSalesTeam(), []);
+  const [squads, setSquads] = useState<SalesSquadRecord[]>([]);
+  const [squadScope, setSquadScope] = useState<string>(() => getActiveSquadScope());
+  const [teamTick, setTeamTick] = useState(0);
 
-  const [viewMode, setViewMode] = useState<'table' | 'pipeline' | 'scoring' | 'field'>('table');
+  useEffect(() => {
+    fetchSalesSquads().then((items) => {
+      setSquads(items);
+      setTeamTick((n) => n + 1);
+    });
+    const onScopeEvt = () => {
+      setSquadScope(getActiveSquadScope());
+      setTeamTick((n) => n + 1);
+    };
+    window.addEventListener(SQUAD_CHANGE_EVENT, onScopeEvt);
+    return () => window.removeEventListener(SQUAD_CHANGE_EVENT, onScopeEvt);
+  }, []);
+
+  const salesTeam = useMemo(() => loadSalesTeam(), [teamTick, squads]);
+
+  const [viewMode, setViewMode] = useState<'table' | 'pipeline' | 'scoring' | 'field' | 'squads'>('table');
   const [searchQuery, setSearchQuery] = useState('');
   const [segmentFilter, setSegmentFilter] = useState<'all' | LeadSegment>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | OutreachStatus>('all');
@@ -147,6 +176,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
   const filteredLeads = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return leads.filter((lead) => {
+      if (!matchesSquadScope(lead.assignedTo, squadScope, squads)) return false;
       if (segmentFilter !== 'all' && lead.segment !== segmentFilter) return false;
       if (statusFilter !== 'all' && lead.outreachStatus !== statusFilter) return false;
       if (!q) return true;
@@ -155,10 +185,11 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
         lead.phone.toLowerCase().includes(q) ||
         lead.normalizedPhone.includes(q) ||
         lead.carrier.toLowerCase().includes(q) ||
-        lead.tags.some((tag) => tag.toLowerCase().includes(q))
+        lead.tags.some((tag) => tag.toLowerCase().includes(q)) ||
+        (lead.assignedTo || '').toLowerCase().includes(q)
       );
     });
-  }, [leads, searchQuery, segmentFilter, statusFilter]);
+  }, [leads, searchQuery, segmentFilter, statusFilter, squadScope, squads]);
 
   const queueLeads = useMemo(() => {
     if (selectedIds.length > 0) {
@@ -389,7 +420,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1 sm:flex-wrap sm:overflow-visible sm:pb-0 sm:mx-0 sm:px-0 shrink-0">
           <button
             onClick={() => setShowAiIntake(true)}
             className="inline-flex items-center gap-2 rounded-lg bg-slate-900 dark:bg-white px-3.5 py-2 text-xs font-medium text-white dark:text-slate-900 hover:opacity-90 transition-opacity whitespace-nowrap cursor-pointer"
@@ -480,34 +511,34 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
       )}
 
       {/* Search, View Switch & Segmented Filters */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-2 flex-1 max-w-lg">
-          <div className="relative flex-1">
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col md:flex-row md:items-center gap-2.5">
+          <div className="relative flex-1 md:max-w-md">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t.common.search}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
 
-          <div className="inline-flex items-center p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shrink-0">
+          <div className="flex items-center p-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar w-full md:w-auto">
             <button
               onClick={() => setViewMode('table')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+              className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 viewMode === 'table'
                   ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               <List className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Bảng' : 'Table'}</span>
+              <span>{lang === 'vi' ? 'Danh sách' : 'List'}</span>
             </button>
             <button
               onClick={() => setViewMode('pipeline')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+              className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 viewMode === 'pipeline'
                   ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400'
@@ -517,8 +548,19 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
               <span>{lang === 'vi' ? 'Phễu bán hàng' : 'Pipeline'}</span>
             </button>
             <button
+              onClick={() => setViewMode('squads')}
+              className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                viewMode === 'squads'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Phân đội Sales (DMS)' : 'Sales Squads'}</span>
+            </button>
+            <button
               onClick={() => setViewMode('scoring')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 viewMode === 'scoring'
                   ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400'
@@ -529,7 +571,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
             </button>
             <button
               onClick={() => setViewMode('field')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 viewMode === 'field'
                   ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400'
@@ -541,8 +583,34 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
-          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          <select
+            value={squadScope}
+            onChange={(e) => {
+              setSquadScope(e.target.value);
+              setActiveSquadScope(e.target.value);
+            }}
+            aria-label="Filter by Sales Team"
+            className={`min-h-[36px] rounded-lg border px-2.5 py-1.5 text-xs font-medium shrink-0 focus:outline-none focus:ring-2 focus:ring-blue-600 ${
+              squadScope !== 'all'
+                ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-200'
+                : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            <option value="all">
+              {lang === 'vi' ? 'Tất cả Đội Sales' : 'All Sales Teams'}
+            </option>
+            {squads.map((sq) => (
+              <option key={sq.id} value={sq.id}>
+                {sq.code} — {sq.name}
+              </option>
+            ))}
+            <option value="unassigned">
+              {lang === 'vi' ? 'Chưa chia Team' : 'Unassigned Team'}
+            </option>
+          </select>
+
+          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shrink-0">
             <button
               onClick={() => setSegmentFilter('all')}
               className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
@@ -551,7 +619,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              {t.common.all} ({leads.length})
+              {t.common.all} ({filteredLeads.length})
             </button>
             {SEGMENTS.map((seg) => (
               <button
@@ -571,7 +639,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | OutreachStatus)}
-            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 shrink-0 focus:outline-none focus:ring-2 focus:ring-blue-600"
           >
             <option value="all">{t.common.all}</option>
             {STATUSES.map((st) => (
@@ -657,25 +725,44 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
         </div>
       )}
 
-      {/* Main Content: Field GPS | Scoring & Routing | Table View | Pipeline Kanban View */}
-      {viewMode === 'field' ? (
+      {/* Main Content: Sales Squads | Field GPS | Scoring & Routing | Table/Cards View | Pipeline Kanban View */}
+      {viewMode === 'squads' ? (
+        <SalesSquadsPanel
+          lang={lang}
+          effectiveRole={effectiveRole}
+          leads={leads}
+          orders={orders}
+          onScopeChanged={(nextId) => setSquadScope(nextId)}
+        />
+      ) : viewMode === 'field' ? (
         <FieldSalesCheckinPanel
           lang={lang}
-          leads={leads}
+          leads={filteredLeads}
           currentUserName={actorName}
         />
       ) : viewMode === 'scoring' ? (
         <LeadScoringRoutingPanel
           lang={lang}
           effectiveRole={effectiveRole}
-          leads={leads}
+          leads={filteredLeads}
         />
       ) : viewMode === 'table' ? (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="rounded-2xl sm:rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
           {filteredLeads.length === 0 ? (
-            <div className="p-12 text-center space-y-4">
+            <div className="p-10 text-center space-y-4">
               <p className="text-sm text-slate-500 dark:text-slate-400">{t.common.noData}</p>
-              <div className="flex items-center justify-center gap-3">
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {squadScope !== 'all' && (
+                  <button
+                    onClick={() => {
+                      setSquadScope('all');
+                      setActiveSquadScope('all');
+                    }}
+                    className="rounded-lg border border-blue-200 dark:border-blue-800 px-4 py-2 text-xs font-medium text-blue-700 dark:text-blue-300 cursor-pointer"
+                  >
+                    {lang === 'vi' ? 'Xem tất cả Đội Sales' : 'Show All Teams'}
+                  </button>
+                )}
                 <button
                   onClick={() => setShowBulkModal(true)}
                   className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 cursor-pointer"
@@ -693,8 +780,160 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
               </div>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+            <>
+              {/* Mobile Touch-First Lead Cards (< md) */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredLeads.map((lead) => {
+                  const urls = getSocialLookupUrls(lead.normalizedPhone, lead.fullName);
+                  const checked = selectedIds.includes(lead.id);
+                  const repSquad = findSquadForRep(squads, lead.assignedTo);
+                  return (
+                    <div
+                      key={lead.id}
+                      className={`p-3.5 space-y-3 ${
+                        checked ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleSelect(lead.id)}
+                            aria-label={`Select ${lead.fullName}`}
+                            className="mt-1 w-4 h-4 rounded border-slate-300 shrink-0 cursor-pointer"
+                          />
+                          <div className="min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => setActiveProfileLeadId(lead.id)}
+                              className="font-semibold text-sm text-slate-900 dark:text-white hover:text-blue-600 text-left truncate block w-full cursor-pointer"
+                            >
+                              {lead.fullName}
+                            </button>
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                              <span className="font-mono-num text-slate-700 dark:text-slate-300">
+                                {lead.phone}
+                              </span>
+                              <span>·</span>
+                              <span>{lead.carrier}</span>
+                              {repSquad && (
+                                <>
+                                  <span>·</span>
+                                  <span className="font-mono-num text-blue-600 dark:text-blue-400 font-medium">
+                                    {repSquad.code}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="font-mono-num text-xs font-bold text-slate-900 dark:text-white shrink-0">
+                          {formatCurrency(lead.estimatedValue, 'VND')}
+                        </div>
+                      </div>
+
+                      {/* Inline Stage & Rep Controls */}
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          value={lead.outreachStatus}
+                          onChange={(e) =>
+                            handleStatusChangeWithDrip(lead, e.target.value as OutreachStatus)
+                          }
+                          className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200"
+                        >
+                          {STATUSES.map((st) => (
+                            <option key={st} value={st}>
+                              {t.leads.statuses[st]}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={lead.assignedTo || ''}
+                          onChange={(e) => updateLead(lead.id, { assignedTo: e.target.value })}
+                          className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200"
+                        >
+                          <option value="">
+                            {lang === 'vi' ? 'Chưa chia sales' : 'Unassigned'}
+                          </option>
+                          {salesTeam.map((rep) => (
+                            <option key={rep} value={rep}>
+                              {rep}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* 1-Tap Mobile Action Bar */}
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                        <a
+                          href={`tel:${lead.normalizedPhone}`}
+                          className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 active:scale-95 transition-transform"
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                          <span>{lang === 'vi' ? 'Gọi' : 'Call'}</span>
+                        </a>
+                        <a
+                          href={urls.zalo}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={() => {
+                            if (lead.outreachStatus === 'new') {
+                              handleStatusChangeWithDrip(lead, 'friend_sent');
+                            }
+                          }}
+                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 active:scale-95 transition-transform"
+                        >
+                          <span>Zalo</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => copyPhone(lead)}
+                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          {copiedId === lead.id ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          <span>{copiedId === lead.id ? 'OK' : 'SĐT'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onQuickScriptForLead(lead)}
+                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <MessageSquarePlus className="w-3.5 h-3.5" />
+                          <span>{lang === 'vi' ? 'Kịch bản' : 'Script'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onCreateOrderForLead(lead)}
+                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <ShoppingBag className="w-3.5 h-3.5" />
+                          <span>{lang === 'vi' ? 'Lên đơn' : 'Order'}</span>
+                        </button>
+                        {effectiveRole === 'manager' && (
+                          <button
+                            type="button"
+                            onClick={() => deleteLead(lead.id)}
+                            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-red-600 shrink-0 cursor-pointer"
+                            aria-label={t.common.delete}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table (>= md) */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/40">
                     <th className="py-3 pl-4 pr-2 w-8">
@@ -921,6 +1160,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </div>
       ) : (

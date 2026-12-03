@@ -1178,5 +1178,39 @@ export interface PayrollRunRecord {
   updatedAt: string;
 }
 
+// 6. MobiWork DMS: Sales Squads, Hierarchy (RSM/ASM/GSBH/Sales) & Team Data Isolation
+export type SalesChannelType = 'GT' | 'MT' | 'HORECA' | 'B2B' | 'ONLINE';
+export type SalesRoleLevel = 'RSM' | 'ASM' | 'GSBH' | 'SALES';
+export type SquadIsolationMode = 'team_only' | 'rep_only' | 'shared';
+export type VisitFrequencyCode = 'F1' | 'F2' | 'F4' | 'F8';
+
+export interface SalesSquadMember {
+  id: string;
+  name: string;
+  phone: string;
+  roleLevel: SalesRoleLevel;
+  routeDays: string[];
+  visitFrequency: VisitFrequencyCode;
+  monthlyTargetVnd: number;
+  active: boolean;
+}
+
+export interface SalesSquadRecord {
+  id: string;
+  code: string;
+  name: string;
+  region: string;
+  channel: SalesChannelType;
+  asmName: string;
+  supervisorName: string;
+  monthlyTargetVnd: number;
+  dataIsolation: SquadIsolationMode;
+  territories: string[];
+  members: SalesSquadMember[];
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 
 

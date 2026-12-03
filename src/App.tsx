@@ -11,6 +11,7 @@ import {
   Globe,
   Inbox,
   LayoutDashboard,
+  LayoutGrid,
   LogOut,
   Menu,
   MessageSquareText,
@@ -857,17 +858,31 @@ function KovaCRMWorkspace() {
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-black/50" onClick={() => setMobileMenuOpen(false)} />
-          <aside className="relative w-64 max-w-[80vw] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col z-10">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-              <span className="font-display text-base font-bold text-slate-900 dark:text-white">
-                KovaCRM
-              </span>
-              <button onClick={() => setMobileMenuOpen(false)} className="p-1 text-slate-500">
+          <div
+            className="fixed inset-0 bg-slate-950/55 backdrop-blur-xs"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative w-72 max-w-[85vw] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 rounded-r-2xl flex flex-col z-10 shadow-2xl pt-safe pb-safe">
+            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 shrink-0">
+              <div className="min-w-0">
+                <div className="font-display text-base font-bold text-slate-900 dark:text-white leading-tight">
+                  KovaCRM
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {profile?.displayName || user.displayName} ·{' '}
+                  {effectiveRole === 'manager' ? t.roles.manager : t.roles.staff}
+                </div>
+              </div>
+              <button
+                onClick={() => setMobileMenuOpen(false)}
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                aria-label="Close Menu"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="flex-1 p-3 space-y-1">
+
+            <nav className="flex-1 p-3 space-y-1 overflow-y-auto no-scrollbar">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
@@ -878,23 +893,73 @@ function KovaCRMWorkspace() {
                       setActiveTab(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium ${
+                    className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors active:scale-[0.98] cursor-pointer ${
                       active
-                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                        : 'text-slate-600 dark:text-slate-400'
+                        ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
-                    <span>{item.label}</span>
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'
+                      }`}
+                    />
+                    <span className="truncate">{item.label}</span>
                   </button>
                 );
               })}
             </nav>
-            <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+
+            <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
+              {/* Quick Preferences Row (Language + Theme) */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleToggleLang}
+                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>{lang === 'vi' ? 'Tiếng Việt' : 'English'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleTheme}
+                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                  <span>
+                    {theme === 'dark'
+                      ? lang === 'vi'
+                        ? 'Giao diện sáng'
+                        : 'Light Mode'
+                      : lang === 'vi'
+                        ? 'Giao diện tối'
+                        : 'Dark Mode'}
+                  </span>
+                </button>
+              </div>
+
+              {profile?.role === 'manager' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStaffPreviewMode((prev) => !prev);
+                    if (!staffPreviewMode && activeTab === 'reports') {
+                      setActiveTab('dashboard');
+                    }
+                    setMobileMenuOpen(false);
+                  }}
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  {staffPreviewMode ? t.roles.switchToManager : t.roles.switchToStaff}
+                </button>
+              )}
+
               <PWAInstallButton lang={lang} />
+
               <button
                 onClick={() => signOut(auth)}
-                className="w-full flex items-center gap-2 text-xs text-red-600 dark:text-red-400 py-1.5"
+                className="w-full min-h-[40px] flex items-center justify-center gap-2 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 text-xs font-medium text-red-600 dark:text-red-400 cursor-pointer"
               >
                 <LogOut className="w-4 h-4" />
                 <span>{t.auth.signOut}</span>
@@ -907,11 +972,11 @@ function KovaCRMWorkspace() {
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
         {/* Top Workspace Header */}
-        <header className="sticky top-0 z-30 h-14 md:h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 md:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 h-14 md:h-16 pt-safe bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 md:px-6 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-1.5 -ml-1.5 text-slate-600 dark:text-slate-300"
+              className="lg:hidden min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center text-slate-600 dark:text-slate-300 active:scale-95 transition-transform cursor-pointer"
               aria-label="Menu"
             >
               <Menu className="w-5 h-5" />
@@ -919,20 +984,21 @@ function KovaCRMWorkspace() {
             <div className="flex items-center gap-2 text-sm truncate">
               <span className="hidden sm:inline text-slate-400 dark:text-slate-500">KovaCRM</span>
               <span className="hidden sm:inline text-slate-300 dark:text-slate-700">/</span>
-              <span className="font-medium text-slate-900 dark:text-white truncate">
+              <span className="font-semibold sm:font-medium text-slate-900 dark:text-white truncate">
                 {activeNavLabel}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+              className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
               title="Ctrl+K"
+              aria-label={lang === 'vi' ? 'Tìm nhanh' : 'Search'}
             >
-              <Search className="w-3.5 h-3.5" />
+              <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden md:inline">{lang === 'vi' ? 'Tìm nhanh' : 'Search'}</span>
               <kbd className="hidden md:inline font-mono-num text-[10px] text-slate-400 border border-slate-200 dark:border-slate-700 rounded px-1">
                 Ctrl+K
@@ -945,20 +1011,21 @@ function KovaCRMWorkspace() {
 
             <button
               onClick={() => setWidgetOpen((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              className={`min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap active:scale-95 cursor-pointer ${
                 widgetOpen
                   ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
                   : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
               title={t.common.quickTasks}
+              aria-label={t.common.quickTasks}
             >
-              <CheckSquare className="w-3.5 h-3.5" />
+              <CheckSquare className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden sm:inline">{t.common.quickTasks}</span>
             </button>
 
             <button
               onClick={handleToggleLang}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               title="Language"
             >
               <Globe className="w-3.5 h-3.5" />
@@ -967,7 +1034,7 @@ function KovaCRMWorkspace() {
 
             <button
               onClick={handleToggleTheme}
-              className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="hidden sm:inline-flex p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               aria-label="Toggle Theme"
             >
               {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
@@ -977,10 +1044,10 @@ function KovaCRMWorkspace() {
             <div className="relative">
               <button
                 onClick={() => setNotifOpen((v) => !v)}
-                className="relative p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="relative min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 flex items-center justify-center sm:p-2 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-transform cursor-pointer"
                 aria-label={t.common.notifications}
               >
-                <Bell className="w-3.5 h-3.5" />
+                <Bell className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                 {unreadCount > 0 && (
                   <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-blue-600 text-[10px] font-mono-num font-bold text-white flex items-center justify-center">
                     {unreadCount > 9 ? '9+' : unreadCount}
@@ -1034,7 +1101,7 @@ function KovaCRMWorkspace() {
         </header>
 
         {/* Main Viewport */}
-        <main className="flex-1 p-4 md:p-6 lg:p-8 pb-24 lg:pb-8 max-w-[1400px] w-full mx-auto">
+        <main className="flex-1 px-3.5 py-4 sm:p-4 md:p-6 lg:p-8 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-8 max-w-[1400px] w-full mx-auto overflow-x-hidden">
           {activeTab === 'dashboard' && (
             <DashboardView
               uid={user.uid}
@@ -1211,28 +1278,69 @@ function KovaCRMWorkspace() {
         </main>
       </div>
 
-      {/* Compact Mobile Bottom Navigation Bar */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 grid grid-cols-5">
-        {(['dashboard', 'leads', 'campaigns', 'orders', 'tasks'] as NavTab[]).map((tabId) => {
-          const item = navItems.find((n) => n.id === tabId);
-          if (!item) return null;
-          const Icon = item.icon;
-          const active = activeTab === tabId;
-          return (
-            <button
-              key={tabId}
-              onClick={() => setActiveTab(tabId)}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-                active
-                  ? 'text-blue-600 dark:text-blue-400'
-                  : 'text-slate-500 dark:text-slate-400'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              <span className="truncate max-w-[64px]">{item.label.split(' ')[0]}</span>
-            </button>
-          );
-        })}
+      {/* Thumb-Zone Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800"
+      >
+        <div className="grid grid-cols-5 h-16">
+          {(
+            [
+              { id: 'dashboard' as NavTab, shortVi: 'Tổng quan', shortEn: 'Home' },
+              { id: 'leads' as NavTab, shortVi: 'Khách hàng', shortEn: 'Leads' },
+              { id: 'inbox' as NavTab, shortVi: 'Hộp thư', shortEn: 'Inbox' },
+              { id: 'orders' as NavTab, shortVi: 'Đơn hàng', shortEn: 'Orders' },
+            ] as const
+          ).map((slot) => {
+            const item = navItems.find((n) => n.id === slot.id);
+            if (!item) return null;
+            const Icon = item.icon;
+            const active = activeTab === slot.id;
+            return (
+              <button
+                key={slot.id}
+                type="button"
+                onClick={() => setActiveTab(slot.id)}
+                className={`relative flex flex-col items-center justify-center gap-1 min-h-[48px] text-[10px] font-medium transition-colors active:scale-95 cursor-pointer ${
+                  active
+                    ? 'text-blue-600 dark:text-blue-400'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {active && (
+                  <span className="absolute top-0 inset-x-1/4 h-0.5 rounded-full bg-blue-600 dark:bg-blue-400" />
+                )}
+                <Icon className="w-5 h-5" />
+                <span className="truncate max-w-[68px] tracking-tight">
+                  {lang === 'vi' ? slot.shortVi : slot.shortEn}
+                </span>
+              </button>
+            );
+          })}
+
+          {(() => {
+            const inMore = !['dashboard', 'leads', 'inbox', 'orders'].includes(activeTab);
+            return (
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className={`relative flex flex-col items-center justify-center gap-1 min-h-[48px] text-[10px] font-medium transition-colors active:scale-95 cursor-pointer ${
+                  inMore || mobileMenuOpen
+                    ? 'text-blue-600 dark:text-blue-400'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {inMore && (
+                  <span className="absolute top-0 inset-x-1/4 h-0.5 rounded-full bg-blue-600 dark:bg-blue-400" />
+                )}
+                <LayoutGrid className="w-5 h-5" />
+                <span className="truncate max-w-[68px] tracking-tight">
+                  {lang === 'vi' ? 'Thêm' : 'More'}
+                </span>
+              </button>
+            );
+          })()}
+        </div>
       </nav>
 
       {/* Global Ctrl+K Command Palette */}

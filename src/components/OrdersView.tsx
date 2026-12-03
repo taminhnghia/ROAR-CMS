@@ -12,6 +12,7 @@ import {
   FileSignature,
   FileText,
   Mail,
+  Phone,
   Plus,
   Printer,
   QrCode,
@@ -34,6 +35,7 @@ import type {
   OrderStatus,
   PaymentMethod,
   ProductItem,
+  SalesSquadRecord,
   ShipmentRecord,
   UserRole,
 } from '../types';
@@ -46,6 +48,14 @@ import {
 } from '../utils/exportUtils';
 import { getSocialLookupUrls } from '../utils/phoneUtils';
 import { loadSalesTeam } from '../utils/automationEngine';
+import {
+  fetchSalesSquads,
+  findSquadForRep,
+  getActiveSquadScope,
+  matchesSquadScope,
+  setActiveSquadScope,
+  SQUAD_CHANGE_EVENT,
+} from '../utils/salesSquads';
 import { sendGmailMessage } from '../utils/workspaceClient';
 import { ConfirmActionModal } from './ConfirmActionModal';
 import { QuoteInvoiceModal } from './QuoteInvoiceModal';
@@ -193,8 +203,25 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const [receiptMsg, setReceiptMsg] = useState('');
   const [receiptErr, setReceiptErr] = useState('');
 
-  // Create form state
-  const salesTeam = loadSalesTeam();
+  // Create form state & Team Scope sync
+  const [squads, setSquads] = useState<SalesSquadRecord[]>([]);
+  const [squadScope, setSquadScope] = useState<string>(() => getActiveSquadScope());
+  const [teamTick, setTeamTick] = useState(0);
+
+  useEffect(() => {
+    fetchSalesSquads().then((items) => {
+      setSquads(items);
+      setTeamTick((n) => n + 1);
+    });
+    const onScopeEvt = () => {
+      setSquadScope(getActiveSquadScope());
+      setTeamTick((n) => n + 1);
+    };
+    window.addEventListener(SQUAD_CHANGE_EVENT, onScopeEvt);
+    return () => window.removeEventListener(SQUAD_CHANGE_EVENT, onScopeEvt);
+  }, []);
+
+  const salesTeam = useMemo(() => loadSalesTeam(), [teamTick, squads]);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [selectedProductId, setSelectedProductId] = useState('');
@@ -397,6 +424,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
     return orders.filter((o) => {
+      if (!matchesSquadScope(o.assignedTo, squadScope, squads)) return false;
       if (paymentFilter !== 'all' && o.paymentStatus !== paymentFilter) return false;
       if (statusFilter !== 'all' && o.orderStatus !== statusFilter) return false;
       if (!q) return true;
@@ -408,10 +436,13 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         (o.assignedTo || '').toLowerCase().includes(q)
       );
     });
-  }, [orders, orderSearch, paymentFilter, statusFilter]);
+  }, [orders, orderSearch, paymentFilter, statusFilter, squadScope, squads]);
 
   const hasActiveFilter =
-    orderSearch.trim().length > 0 || paymentFilter !== 'all' || statusFilter !== 'all';
+    orderSearch.trim().length > 0 ||
+    paymentFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    squadScope !== 'all';
 
   const numericAmount = Number(amount) || 0;
   const convertedPreview =
@@ -431,7 +462,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1 sm:flex-wrap sm:overflow-visible sm:pb-0 sm:mx-0 sm:px-0 shrink-0">
           <button
             onClick={() => setShowSlipScanner(true)}
             className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 whitespace-nowrap cursor-pointer"
@@ -464,7 +495,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       </div>
 
       {/* Sub-navigation: Ledger | AR Aging | Delivery Route Planner */}
-      <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto max-w-full">
+      <div className="flex sm:inline-flex items-center gap-1 p-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar w-full sm:w-auto max-w-full">
         <button
           type="button"
           onClick={() => setOrderTab('ledger')}
@@ -792,13 +823,34 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white"
             />
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar sm:flex-wrap shrink-0">
+            <select
+              value={squadScope}
+              onChange={(e) => {
+                setSquadScope(e.target.value);
+                setActiveSquadScope(e.target.value);
+              }}
+              aria-label="Filter Orders by Team"
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium shrink-0 ${
+                squadScope !== 'all'
+                  ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-200'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200'
+              }`}
+            >
+              <option value="all">{lang === 'vi' ? 'Mọi Đội Sales' : 'All Teams'}</option>
+              {squads.map((sq) => (
+                <option key={sq.id} value={sq.id}>
+                  {sq.code} — {sq.name}
+                </option>
+              ))}
+              <option value="unassigned">{lang === 'vi' ? 'Chưa chia Team' : 'Unassigned'}</option>
+            </select>
             <select
               value={paymentFilter}
               onChange={(e) =>
                 setPaymentFilter(e.target.value as 'all' | 'unpaid' | 'paid' | 'refunded')
               }
-              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 shrink-0"
             >
               <option value="all">
                 {lang === 'vi' ? 'Mọi thanh toán' : 'All Payments'}
@@ -810,7 +862,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'all' | OrderStatus)}
-              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 shrink-0"
             >
               <option value="all">
                 {lang === 'vi' ? 'Mọi trạng thái đơn' : 'All Statuses'}
@@ -821,7 +873,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 </option>
               ))}
             </select>
-            <span className="font-mono-num text-[11px] text-slate-500 dark:text-slate-400 px-1">
+            <span className="font-mono-num text-[11px] text-slate-500 dark:text-slate-400 px-1 shrink-0">
               {filteredOrders.length}/{orders.length}
             </span>
             {hasActiveFilter && (
@@ -831,8 +883,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   setOrderSearch('');
                   setPaymentFilter('all');
                   setStatusFilter('all');
+                  setSquadScope('all');
+                  setActiveSquadScope('all');
                 }}
-                className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
+                className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {lang === 'vi' ? 'Xóa lọc' : 'Reset'}
               </button>
@@ -871,7 +925,175 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             </button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          {/* Mobile Touch-First Order Cards (< md) */}
+          <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+            {filteredOrders.map((order) => {
+              const isTerminal =
+                (order.orderStatus === 'completed' || order.orderStatus === 'cancelled') &&
+                effectiveRole !== 'manager';
+              const repSquad = findSquadForRep(squads, order.assignedTo);
+              return (
+                <div key={order.id} className="p-3.5 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono-num text-xs font-bold text-slate-900 dark:text-white">
+                          {order.orderCode}
+                        </span>
+                        <span className="text-slate-300 dark:text-slate-700">·</span>
+                        <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                          {order.customerName}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <a
+                          href={`tel:${order.customerPhone}`}
+                          className="inline-flex items-center gap-1 font-mono-num text-blue-600 dark:text-blue-400"
+                        >
+                          <Phone className="w-3 h-3" />
+                          {order.customerPhone}
+                        </a>
+                        {order.assignedTo && (
+                          <>
+                            <span>·</span>
+                            <span>
+                              {order.assignedTo}
+                              {repSquad ? ` (${repSquad.code})` : ''}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-mono-num text-sm font-bold text-slate-900 dark:text-white">
+                        {formatCurrency(order.amount, order.currency)}
+                      </div>
+                      <div
+                        className={`text-[11px] font-semibold ${
+                          order.paymentStatus === 'paid'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : order.paymentStatus === 'refunded'
+                              ? 'text-red-600 dark:text-red-400'
+                              : 'text-amber-700 dark:text-amber-400'
+                        }`}
+                      >
+                        {t.orders.paymentStatuses[order.paymentStatus]}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                    {order.itemsSummary}
+                    {shipmentsMap[order.id]?.trackingCode
+                      ? ` · ${shipmentsMap[order.id].carrier}: ${shipmentsMap[order.id].trackingCode}`
+                      : ''}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {t.orders.methods[order.paymentMethod]}
+                      {order.paymentMethod === 'vietqr' && order.bankCode ? ` (${order.bankCode})` : ''}
+                    </span>
+                    <select
+                      disabled={isTerminal}
+                      value={order.orderStatus}
+                      onChange={(e) => {
+                        const nextStatus = e.target.value as OrderStatus;
+                        updateOrderStatus(uid, order, { orderStatus: nextStatus });
+                        recordAuditLog({
+                          actor: actorName,
+                          action: 'order_status',
+                          entityLabel: `${order.orderCode} · ${order.customerName}`,
+                          detail: `Chuyển trạng thái đơn từ ${order.orderStatus} → ${nextStatus}.`,
+                        });
+                      }}
+                      className="min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-800 dark:text-slate-200 disabled:opacity-50"
+                    >
+                      {ORDER_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {t.orders.orderStatuses[st]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+                    {order.paymentStatus === 'unpaid' && !isTerminal && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateOrderStatus(uid, order, {
+                            paymentStatus: 'paid',
+                            orderStatus:
+                              order.orderStatus === 'pending' ? 'confirmed' : order.orderStatus,
+                          });
+                          recordAuditLog({
+                            actor: actorName,
+                            action: 'order_paid',
+                            entityLabel: `${order.orderCode} · ${order.customerName}`,
+                            detail: `Xác nhận đã thu tiền ${formatCurrency(order.amount, order.currency)}.`,
+                          });
+                        }}
+                        className="min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{lang === 'vi' ? 'Đã thu' : 'Paid'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => openQrModal(order)}
+                      className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                      <span>VietQR</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => exportSingleOrderInvoicePdf(order)}
+                      className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <FileDown className="w-3.5 h-3.5" />
+                      <span>PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLabelOrder(order)}
+                      className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Tem' : 'Label'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReceiptErr('');
+                        setEmailOrder(order);
+                      }}
+                      className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Mail className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                      <span>Gmail</span>
+                    </button>
+                    {effectiveRole === 'manager' && (
+                      <button
+                        type="button"
+                        onClick={() => deleteOrder(order.id)}
+                        className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-red-600 shrink-0 cursor-pointer"
+                        aria-label={t.common.delete}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table (>= md) */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/40">
@@ -1028,6 +1250,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
       </div>

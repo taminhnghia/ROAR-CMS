@@ -5,6 +5,7 @@ import {
   GitBranch,
   Megaphone,
   Target,
+  Users,
   Wallet,
 } from 'lucide-react';
 import type { Language, Lead, MonthlyTargetConfig, Order, UserRole } from '../types';
@@ -14,6 +15,7 @@ import { InternalRequestsPanel } from './InternalRequestsPanel';
 import { OkrGoalTreePanel } from './OkrGoalTreePanel';
 import { InsideAssetPanel } from './InsideAssetPanel';
 import { PayrollEnginePanel } from './PayrollEnginePanel';
+import { SalesSquadsPanel } from './SalesSquadsPanel';
 
 interface OperationsWorkspaceViewProps {
   lang: Language;
@@ -24,7 +26,7 @@ interface OperationsWorkspaceViewProps {
   targetConfig?: MonthlyTargetConfig;
 }
 
-type OpsSubTab = 'projects' | 'sop' | 'requests' | 'okr' | 'inside_assets' | 'payroll';
+type OpsSubTab = 'projects' | 'squads' | 'sop' | 'requests' | 'okr' | 'inside_assets' | 'payroll';
 
 export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = ({
   lang,
@@ -45,6 +47,11 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
       id: 'projects',
       label: lang === 'vi' ? 'Dự án & Gantt' : 'Projects & Gantt',
       icon: FolderKanban,
+    },
+    {
+      id: 'squads',
+      label: lang === 'vi' ? 'Phân đội Sales (DMS)' : 'Sales Squads',
+      icon: Users,
     },
     {
       id: 'sop',
@@ -89,7 +96,7 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto max-w-full">
+        <div className="flex sm:inline-flex items-center gap-1 p-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar w-full sm:w-auto max-w-full">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             return (
@@ -115,6 +122,15 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
         <ProjectWorkspacePanel
           lang={lang}
           actorName={actorName}
+          effectiveRole={effectiveRole}
+          leads={leads}
+          orders={orders}
+        />
+      )}
+
+      {subTab === 'squads' && (
+        <SalesSquadsPanel
+          lang={lang}
           effectiveRole={effectiveRole}
           leads={leads}
           orders={orders}
