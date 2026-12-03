@@ -42,6 +42,7 @@ import { AuditLogPanel } from './AuditLogPanel';
 import { CashflowExpensePanel } from './CashflowExpensePanel';
 import { ChannelAttributionPanel } from './ChannelAttributionPanel';
 import { ForecastCommissionPanel } from './ForecastCommissionPanel';
+import { OkrGoalTreePanel } from './OkrGoalTreePanel';
 
 interface ReportsViewProps {
   uid: string;
@@ -724,6 +725,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         leads={leads}
         orders={orders}
         targetConfig={targetConfig}
+      />
+
+      {/* Base Goal & Getfly KPI: OKR & KPI Tree */}
+      <OkrGoalTreePanel
+        lang={lang}
+        actorName={profile.displayName || 'Manager'}
+        effectiveRole={effectiveRole}
+        leads={leads}
+        orders={orders}
       />
 
       {/* Weekly Automated Email Report & AI Summary */}

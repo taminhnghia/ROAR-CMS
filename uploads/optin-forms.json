@@ -1,0 +1,25 @@
+[
+  {
+    "id": "FRM-SAMPLE2026",
+    "formCode": "FRM-SAMPLE2026",
+    "name": "Form Đăng ký Nhận Mẫu thử & Bảng giá Đại lý",
+    "headline": "Nhận Bộ Mẫu Thử Miễn Phí & Bảng Giá Sỉ 2026",
+    "subtitle": "Điền thông tin trong 30 giây — chuyên viên sẽ liên hệ gửi bảng giá chiết khấu đến 25% và giao mẫu tận nơi.",
+    "offerBadge": "Ưu đãi Mở Đại lý Tháng này",
+    "ctaLabel": "Đăng ký nhận mẫu & bảng giá ngay",
+    "utmSource": "landing-b2b",
+    "autoSegment": "hot",
+    "autoTag": "optin-mau-thu",
+    "interestOptions": [
+      "Mở quán / Đại lý sỉ B2B",
+      "Mua combo văn phòng định kỳ",
+      "Dùng thử trải nghiệm cá nhân"
+    ],
+    "linkedJourneyId": "jrn_welcome_b2b",
+    "active": true,
+    "viewsCount": 43,
+    "submissionsCount": 9,
+    "createdAt": "2026-12-03T10:39:31.114Z",
+    "updatedAt": "2026-12-03T10:39:31.114Z"
+  }
+]

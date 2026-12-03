@@ -45,6 +45,14 @@ const STORE_LABELS: Record<string, { vi: string; en: string }> = {
   batches: { vi: 'Lô hàng & Hạn sử dụng FEFO', en: 'FEFO Inventory Batches' },
   stocktakes: { vi: 'Biên bản Kiểm kê Mã vạch', en: 'Barcode Stocktake Audits' },
   salesDocs: { vi: 'Kho Tài liệu & Catalogue Theo dõi', en: 'Trackable Sales Docs' },
+  projects: { vi: 'Dự án Kanban & Gantt (Wework)', en: 'Projects & Gantt Tasks' },
+  sopWorkflows: { vi: 'Quy trình Vận hành SOP (Workflow)', en: 'SOP Workflows' },
+  internalRequests: { vi: 'Đề xuất Nội bộ & E-Forms (Request)', en: 'Internal Requests' },
+  okrs: { vi: 'Cây Mục tiêu OKR & KPI (Goal)', en: 'OKR & KPI Tree' },
+  optInForms: { vi: 'Opt-in Form Thu Lead Nhúng Web', en: 'Web Opt-in Lead Forms' },
+  dripJourneys: { vi: 'Chuỗi Chăm sóc Tự động Drip', en: 'Multi-Day Drip Journeys' },
+  insidePosts: { vi: 'Bảng tin Nội bộ & Bình chọn (Inside)', en: 'Internal Newsfeed & Polls' },
+  companyAssets: { vi: 'Sổ Tài sản & Thiết bị Demo (Asset)', en: 'Company Assets & Demos' },
   playbooks: { vi: 'Thư viện xử lý từ chối', en: 'Objection Playbooks' },
   callLogs: { vi: 'Nhật ký cuộc gọi AI', en: 'AI Call Logs' },
   shipments: { vi: 'Mã vận đơn giao hàng', en: 'Shipment Records' },
@@ -177,8 +185,8 @@ export const WorkspaceBackupPanel: React.FC<WorkspaceBackupPanelProps> = ({
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
             {lang === 'vi'
-              ? 'Tải bản sao lưu trọn bộ 28 phân hệ (Kho SKU, Kiểm kê FEFO, Hộp thư Đa kênh, Chấm điểm Lead, Phê duyệt, Dự báo & Hoa hồng, Tài liệu Catalogue, Hợp đồng định kỳ, Đặt lịch hẹn, CSAT, PO, Chấm công...) và phục hồi an toàn chỉ với 1 chạm.'
-              : 'Download a complete JSON snapshot of all 28 workspace stores (Inventory, FEFO Lots, Omnichannel Inbox, Lead Scoring, Approvals, Forecast/Commission, Trackable Docs, Contracts, Bookings, CSAT, POs, Shifts) and safely restore anytime.'}
+              ? 'Tải bản sao lưu trọn bộ 36 phân hệ (Dự án Gantt, Quy trình SOP, Đề xuất nội bộ, OKR/KPI, Opt-in Form & Drip, Bảng tin, Tài sản, Kho SKU, Kiểm kê FEFO, Hộp thư Đa kênh, Phê duyệt...) và phục hồi an toàn chỉ với 1 chạm.'
+              : 'Download a complete JSON snapshot of all 36 workspace stores (Projects/Gantt, SOP Workflows, Internal Requests, OKRs, Opt-in Forms & Drip, Inside Newsfeed, Company Assets, Inventory, Inbox, Approvals, and more) and safely restore anytime.'}
           </p>
         </div>
       </div>

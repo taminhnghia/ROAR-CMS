@@ -742,3 +742,259 @@ export interface SalesDocItem {
   updatedAt: string;
 }
 
+// ============================================================================
+// BASE.VN × GETFLY.VN ENTERPRISE MODULES
+// ============================================================================
+
+// 1. Base Wework: Projects, Kanban & Gantt Tasks
+export type ProjectStatus = 'planning' | 'active' | 'on_hold' | 'completed';
+export type ProjectTaskStatus = 'todo' | 'in_progress' | 'review' | 'done';
+
+export interface ProjectSubtask {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+export interface ProjectTaskItem {
+  id: string;
+  title: string;
+  status: ProjectTaskStatus;
+  priority: TaskPriority;
+  assignee: string;
+  watchers: string[];
+  startDate: string; // YYYY-MM-DD
+  dueDate: string; // YYYY-MM-DD
+  progressPct: number;
+  subtasks: ProjectSubtask[];
+  notes: string;
+  createdAt: string;
+}
+
+export interface ProjectRecord {
+  id: string;
+  code: string;
+  name: string;
+  customerName: string;
+  orderCode?: string;
+  manager: string;
+  status: ProjectStatus;
+  startDate: string;
+  endDate: string;
+  budgetVnd: number;
+  description: string;
+  tasks: ProjectTaskItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+// 2. Base Workflow: Multi-Step Cross-Department SOP Pipelines
+export interface SopStageChecklistItem {
+  id: string;
+  label: string;
+  required: boolean;
+  done: boolean;
+}
+
+export interface SopStageDefinition {
+  id: string;
+  name: string;
+  ownerRole: string;
+  slaHours: number;
+  checklist: SopStageChecklistItem[];
+}
+
+export interface SopRunHistoryEntry {
+  stageName: string;
+  movedBy: string;
+  movedAt: string;
+  note: string;
+}
+
+export interface SopWorkflowInstance {
+  id: string;
+  code: string;
+  templateType: 'onboarding' | 'service_delivery' | 'warranty_return' | 'hiring_handover';
+  title: string;
+  customerOrTarget: string;
+  currentStageIndex: number;
+  assignee: string;
+  status: 'in_progress' | 'completed' | 'blocked';
+  stageEnteredAt: string;
+  stages: SopStageDefinition[];
+  history: SopRunHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+// 3. Base Request: Internal E-Forms & Multi-Level Approvals
+export type InternalRequestCategory = 'leave' | 'advance_payment' | 'procurement' | 'overtime';
+export type InternalRequestStatus = 'pending_l1' | 'pending_l2' | 'approved' | 'rejected';
+
+export interface InternalRequestApprovalStep {
+  level: 1 | 2;
+  roleLabel: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewer?: string;
+  note?: string;
+  reviewedAt?: string;
+}
+
+export interface InternalRequestRecord {
+  id: string;
+  code: string;
+  category: InternalRequestCategory;
+  title: string;
+  requesterName: string;
+  department: string;
+  amountVnd: number;
+  dateFrom?: string;
+  dateTo?: string;
+  reason: string;
+  status: InternalRequestStatus;
+  steps: InternalRequestApprovalStep[];
+  postedExpenseId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// 4. Base Goal & Getfly KPI: OKR & KPI Tree
+export type OkrLevel = 'company' | 'department' | 'individual';
+export type OkrSyncMetric = 'manual' | 'paid_revenue_vnd' | 'closed_orders' | 'hot_leads';
+
+export interface OkrCheckInLog {
+  id: string;
+  author: string;
+  value: number;
+  confidence: 'on_track' | 'at_risk' | 'behind';
+  note: string;
+  createdAt: string;
+}
+
+export interface OkrKeyResult {
+  id: string;
+  title: string;
+  unit: string;
+  startValue: number;
+  targetValue: number;
+  currentValue: number;
+  syncMetric: OkrSyncMetric;
+  owner: string;
+  checkIns: OkrCheckInLog[];
+}
+
+export interface OkrObjective {
+  id: string;
+  code: string;
+  title: string;
+  period: string; // e.g. Q4-2026
+  level: OkrLevel;
+  parentId?: string;
+  owner: string;
+  department: string;
+  keyResults: OkrKeyResult[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+// 5. Getfly Marketing Automation: Opt-in Form Builder & Multi-Day Drip Journeys
+export interface OptInFormRecord {
+  id: string;
+  formCode: string;
+  name: string;
+  headline: string;
+  subtitle: string;
+  offerBadge: string;
+  ctaLabel: string;
+  utmSource: string;
+  autoSegment: LeadSegment;
+  autoTag: string;
+  interestOptions: string[];
+  linkedJourneyId?: string;
+  active: boolean;
+  viewsCount: number;
+  submissionsCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DripJourneyStep {
+  id: string;
+  dayOffset: number;
+  channel: 'zalo' | 'sms' | 'email';
+  title: string;
+  messageTemplate: string;
+}
+
+export interface DripJourneyEnrollment {
+  id: string;
+  leadName: string;
+  leadPhone: string;
+  enrolledAt: string;
+  completedStepIds: string[];
+  status: 'active' | 'completed';
+}
+
+export interface DripJourneyRecord {
+  id: string;
+  name: string;
+  trigger: 'optin_form' | 'first_purchase' | 'inactive_30d';
+  active: boolean;
+  steps: DripJourneyStep[];
+  enrollments: DripJourneyEnrollment[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+// 6. Base Inside & Base Asset: Company Newsfeed & Asset Allocation
+export type InsidePostCategory = 'announcement' | 'policy' | 'recognition' | 'poll';
+
+export interface InsidePollOption {
+  id: string;
+  label: string;
+  voters: string[];
+}
+
+export interface InsidePostRecord {
+  id: string;
+  title: string;
+  category: InsidePostCategory;
+  content: string;
+  authorName: string;
+  pinned: boolean;
+  acknowledgedBy: string[];
+  pollOptions?: InsidePollOption[];
+  createdAt: string;
+}
+
+export type AssetCategory = 'laptop' | 'pos_scanner' | 'demo_sample' | 'office_gear';
+export type AssetStatus = 'available' | 'assigned_staff' | 'loaned_client' | 'maintenance';
+
+export interface AssetHistoryLog {
+  id: string;
+  action: string;
+  holder: string;
+  actor: string;
+  note: string;
+  at: string;
+}
+
+export interface CompanyAssetRecord {
+  id: string;
+  assetCode: string;
+  name: string;
+  category: AssetCategory;
+  serialNumber: string;
+  valueVnd: number;
+  status: AssetStatus;
+  assignedTo: string;
+  assignedPhone?: string;
+  dueReturnDate?: string;
+  nextMaintenanceDate?: string;
+  notes: string;
+  history: AssetHistoryLog[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+

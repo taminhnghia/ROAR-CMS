@@ -9,6 +9,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  FileInput,
   Gift,
   ImagePlus,
   Loader2,
@@ -60,6 +61,7 @@ import { AffiliateTrackerPanel } from './AffiliateTrackerPanel';
 import { BirthdayRadarPanel } from './BirthdayRadarPanel';
 import { BookingManagerPanel } from './BookingManagerPanel';
 import { SalesDocsHubPanel } from './SalesDocsHubPanel';
+import { OptInDripPanel } from './OptInDripPanel';
 
 interface AutomationHubViewProps {
   uid: string;
@@ -74,6 +76,7 @@ interface AutomationHubViewProps {
   onOpenPublicPreview: (utmSource: string) => void;
   onOpenBookingPreview?: () => void;
   onOpenDocPreview?: (docId: string, viewerName?: string) => void;
+  onOpenFormPreview?: (formId: string) => void;
 }
 
 interface WebhookConfig {
@@ -83,6 +86,7 @@ interface WebhookConfig {
 }
 
 type HubSubTab =
+  | 'optin'
   | 'drip'
   | 'sla'
   | 'rfm'
@@ -109,8 +113,9 @@ export const AutomationHubView: React.FC<AutomationHubViewProps> = ({
   onOpenPublicPreview,
   onOpenBookingPreview,
   onOpenDocPreview,
+  onOpenFormPreview,
 }) => {
-  const [subTab, setSubTab] = useState<HubSubTab>('drip');
+  const [subTab, setSubTab] = useState<HubSubTab>('optin');
   const [drip, setDrip] = useState<DripAutomationConfig>(() => loadDripConfig());
 
   // SLA Watchdog state
@@ -553,7 +558,12 @@ export const AutomationHubView: React.FC<AutomationHubViewProps> = ({
     label: string;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
-    { id: 'drip', label: lang === 'vi' ? 'Drip Follow-up' : 'Drip Rules', icon: Workflow },
+    {
+      id: 'optin',
+      label: lang === 'vi' ? 'Opt-in Form & Chuỗi Drip' : 'Opt-in Forms & Drip',
+      icon: FileInput,
+    },
+    { id: 'drip', label: lang === 'vi' ? 'Quy tắc Follow-up' : 'Follow-up Rules', icon: Workflow },
     {
       id: 'sla',
       label:
@@ -642,6 +652,16 @@ export const AutomationHubView: React.FC<AutomationHubViewProps> = ({
           })}
         </div>
       </div>
+
+      {/* SUBTAB OPTIN: Getfly Opt-in Form Builder & Multi-Day Drip Journeys */}
+      {subTab === 'optin' && (
+        <OptInDripPanel
+          lang={lang}
+          effectiveRole={effectiveRole}
+          leads={leads}
+          onOpenFormPreview={onOpenFormPreview}
+        />
+      )}
 
       {/* SUBTAB RFM: Customer RFM Scoring & Churn Win-Back */}
       {subTab === 'rfm' && (

@@ -5,6 +5,7 @@ import {
   BarChart3,
   Bell,
   Boxes,
+  Briefcase,
   CalendarClock,
   CheckSquare,
   Globe,
@@ -68,7 +69,9 @@ import { PublicQuoteSignPage } from './components/PublicQuoteSignPage';
 import { PublicBookingPage } from './components/PublicBookingPage';
 import { PublicCsatPage } from './components/PublicCsatPage';
 import { PublicDocViewerPage } from './components/PublicDocViewerPage';
+import { PublicOptInFormPage } from './components/PublicOptInFormPage';
 import { OmnichannelInboxView } from './components/OmnichannelInboxView';
+import { OperationsWorkspaceView } from './components/OperationsWorkspaceView';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -83,6 +86,7 @@ type NavTab =
   | 'orders'
   | 'inventory'
   | 'tasks'
+  | 'operations'
   | 'automation'
   | 'reports'
   | 'settings';
@@ -165,6 +169,20 @@ function KovaCRMWorkspace() {
       docId: id.trim(),
       viewerName: (params.get('viewer') || '').trim() || undefined,
       source: (params.get('src') || '').trim() || undefined,
+    };
+  });
+
+  // Public Web Opt-in Lead Form Mode (?form=FRM-SAMPLE2026&utm_source=...)
+  const [publicOptInForm, setPublicOptInForm] = useState<{
+    formId: string;
+    utmSource?: string;
+  } | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('form');
+    if (!id) return null;
+    return {
+      formId: id.trim(),
+      utmSource: (params.get('utm_source') || params.get('src') || '').trim() || undefined,
     };
   });
 
@@ -524,6 +542,7 @@ function KovaCRMWorkspace() {
       { id: 'orders', label: t.nav.orders, icon: ShoppingBag },
       { id: 'inventory', label: lang === 'vi' ? 'Kho & Sản phẩm' : 'Inventory', icon: Boxes },
       { id: 'tasks', label: t.nav.tasks, icon: CalendarClock },
+      { id: 'operations', label: lang === 'vi' ? 'Vận hành & Nội bộ' : 'Operations Hub', icon: Briefcase },
       { id: 'automation', label: t.nav.automation, icon: Zap },
     ];
     if (effectiveRole === 'manager') {
@@ -667,6 +686,26 @@ function KovaCRMWorkspace() {
             ? () => {
                 setPublicDoc(null);
                 if (window.location.search.includes('doc=')) {
+                  window.history.replaceState({}, '', window.location.pathname);
+                }
+                if (twoFactorVerified) syncPendingWebhooks();
+              }
+            : undefined
+        }
+      />
+    );
+  }
+
+  if (publicOptInForm) {
+    return (
+      <PublicOptInFormPage
+        formId={publicOptInForm.formId}
+        utmSource={publicOptInForm.utmSource}
+        onExit={
+          user
+            ? () => {
+                setPublicOptInForm(null);
+                if (window.location.search.includes('form=')) {
                   window.history.replaceState({}, '', window.location.pathname);
                 }
                 if (twoFactorVerified) syncPendingWebhooks();
@@ -1073,6 +1112,16 @@ function KovaCRMWorkspace() {
 
           {activeTab === 'tasks' && <TasksView uid={user.uid} lang={lang} tasks={tasks} />}
 
+          {activeTab === 'operations' && (
+            <OperationsWorkspaceView
+              lang={lang}
+              actorName={profile?.displayName || user.displayName || 'Sales'}
+              effectiveRole={effectiveRole}
+              leads={leads}
+              orders={orders}
+            />
+          )}
+
           {activeTab === 'automation' && (
             <AutomationHubView
               uid={user.uid}
@@ -1091,6 +1140,9 @@ function KovaCRMWorkspace() {
               onOpenBookingPreview={() => setPublicBookingMode(true)}
               onOpenDocPreview={(docId, viewerName) =>
                 setPublicDoc({ docId, viewerName, source: 'preview' })
+              }
+              onOpenFormPreview={(formId) =>
+                setPublicOptInForm({ formId, utmSource: 'preview' })
               }
             />
           )}
