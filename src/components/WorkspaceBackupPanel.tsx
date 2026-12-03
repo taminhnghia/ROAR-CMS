@@ -53,6 +53,13 @@ const STORE_LABELS: Record<string, { vi: string; en: string }> = {
   dripJourneys: { vi: 'Chuỗi Chăm sóc Tự động Drip', en: 'Multi-Day Drip Journeys' },
   insidePosts: { vi: 'Bảng tin Nội bộ & Bình chọn (Inside)', en: 'Internal Newsfeed & Polls' },
   companyAssets: { vi: 'Sổ Tài sản & Thiết bị Demo (Asset)', en: 'Company Assets & Demos' },
+  vatInvoices: { vi: 'Hóa đơn điện tử VAT', en: 'VAT E-Invoices' },
+  warehouses: { vi: 'Hệ thống Đa kho Chi nhánh', en: 'Multi-Warehouse Branches' },
+  stockTransfers: { vi: 'Lệnh Điều chuyển Nội bộ', en: 'Stock Transfers' },
+  fieldVisits: { vi: 'Nhật ký Đi tuyến GPS (DMS)', en: 'Field Sales GPS Visits' },
+  dealRooms: { vi: 'Phòng làm việc Deal B2B', en: 'B2B Mutual Deal Rooms' },
+  payrollConfig: { vi: 'Khung lương & Ngân hàng Nhân sự', en: 'Payroll Salary Rules' },
+  payrollRuns: { vi: 'Kỳ Bảng lương & Phiếu lương', en: 'Monthly Payroll Runs' },
   playbooks: { vi: 'Thư viện xử lý từ chối', en: 'Objection Playbooks' },
   callLogs: { vi: 'Nhật ký cuộc gọi AI', en: 'AI Call Logs' },
   shipments: { vi: 'Mã vận đơn giao hàng', en: 'Shipment Records' },
@@ -185,8 +192,8 @@ export const WorkspaceBackupPanel: React.FC<WorkspaceBackupPanelProps> = ({
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
             {lang === 'vi'
-              ? 'Tải bản sao lưu trọn bộ 36 phân hệ (Dự án Gantt, Quy trình SOP, Đề xuất nội bộ, OKR/KPI, Opt-in Form & Drip, Bảng tin, Tài sản, Kho SKU, Kiểm kê FEFO, Hộp thư Đa kênh, Phê duyệt...) và phục hồi an toàn chỉ với 1 chạm.'
-              : 'Download a complete JSON snapshot of all 36 workspace stores (Projects/Gantt, SOP Workflows, Internal Requests, OKRs, Opt-in Forms & Drip, Inside Newsfeed, Company Assets, Inventory, Inbox, Approvals, and more) and safely restore anytime.'}
+              ? 'Tải bản sao lưu trọn bộ 43 phân hệ (Hóa đơn VAT, Đa kho & Điều chuyển, Đi tuyến GPS, Phòng Deal B2B, Bảng lương, Dự án Gantt, Quy trình SOP, Đề xuất nội bộ, OKR/KPI, Opt-in Form & Drip, Bảng tin, Tài sản, Kho SKU...) và phục hồi an toàn chỉ với 1 chạm.'
+              : 'Download a complete JSON snapshot of all 43 workspace stores (VAT E-Invoices, Multi-Warehouse Transfers, Field GPS Visits, B2B Deal Rooms, Payroll, Projects/Gantt, SOP Workflows, Internal Requests, OKRs, Opt-in Forms, Assets, Inventory, and more) and safely restore anytime.'}
           </p>
         </div>
       </div>

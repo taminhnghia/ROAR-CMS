@@ -10,6 +10,7 @@ import {
   ScanBarcode,
   Trash2,
   Volume2,
+  Warehouse,
   X,
 } from 'lucide-react';
 import { formatCurrency } from '../i18n';
@@ -19,6 +20,7 @@ import { WholesaleMarginSimulator } from './WholesaleMarginSimulator';
 import { PriceListsPanel } from './PriceListsPanel';
 import { SuppliersPoPanel } from './SuppliersPoPanel';
 import { StocktakeBatchPanel } from './StocktakeBatchPanel';
+import { MultiWarehousePanel } from './MultiWarehousePanel';
 
 interface InventoryViewProps {
   lang: Language;
@@ -33,7 +35,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   products,
   onRefreshProducts,
 }) => {
-  const [invTab, setInvTab] = useState<'stock' | 'pricelists' | 'suppliers' | 'stocktake'>('stock');
+  const [invTab, setInvTab] = useState<'stock' | 'pricelists' | 'suppliers' | 'stocktake' | 'warehouses'>('stock');
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [sku, setSku] = useState('');
@@ -255,6 +257,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           <ScanBarcode className="w-3.5 h-3.5" />
           <span>{lang === 'vi' ? 'Kiểm kê Mã vạch & Lô FEFO' : 'Stocktake & FEFO Lots'}</span>
         </button>
+        <button
+          type="button"
+          onClick={() => setInvTab('warehouses')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            invTab === 'warehouses'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Warehouse className="w-3.5 h-3.5" />
+          <span>{lang === 'vi' ? 'Đa kho & Điều chuyển' : 'Multi-Warehouse'}</span>
+        </button>
       </div>
 
       {invTab === 'pricelists' && (
@@ -277,6 +291,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           products={products}
           onRefreshProducts={onRefreshProducts}
         />
+      )}
+
+      {invTab === 'warehouses' && (
+        <MultiWarehousePanel lang={lang} products={products} />
       )}
 
       {invTab === 'stock' && (

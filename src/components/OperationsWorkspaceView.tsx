@@ -5,13 +5,15 @@ import {
   GitBranch,
   Megaphone,
   Target,
+  Wallet,
 } from 'lucide-react';
-import type { Language, Lead, Order, UserRole } from '../types';
+import type { Language, Lead, MonthlyTargetConfig, Order, UserRole } from '../types';
 import { ProjectWorkspacePanel } from './ProjectWorkspacePanel';
 import { SopWorkflowPanel } from './SopWorkflowPanel';
 import { InternalRequestsPanel } from './InternalRequestsPanel';
 import { OkrGoalTreePanel } from './OkrGoalTreePanel';
 import { InsideAssetPanel } from './InsideAssetPanel';
+import { PayrollEnginePanel } from './PayrollEnginePanel';
 
 interface OperationsWorkspaceViewProps {
   lang: Language;
@@ -19,9 +21,10 @@ interface OperationsWorkspaceViewProps {
   effectiveRole: UserRole;
   leads: Lead[];
   orders: Order[];
+  targetConfig?: MonthlyTargetConfig;
 }
 
-type OpsSubTab = 'projects' | 'sop' | 'requests' | 'okr' | 'inside_assets';
+type OpsSubTab = 'projects' | 'sop' | 'requests' | 'okr' | 'inside_assets' | 'payroll';
 
 export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = ({
   lang,
@@ -29,6 +32,7 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
   effectiveRole,
   leads,
   orders,
+  targetConfig,
 }) => {
   const [subTab, setSubTab] = useState<OpsSubTab>('projects');
 
@@ -62,6 +66,11 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
       label: lang === 'vi' ? 'Bảng tin & Tài sản' : 'Newsfeed & Assets',
       icon: Megaphone,
     },
+    {
+      id: 'payroll',
+      label: lang === 'vi' ? 'Bảng lương & Phiếu lương' : 'Payroll & Payslips',
+      icon: Wallet,
+    },
   ];
 
   return (
@@ -75,8 +84,8 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-3xl">
             {lang === 'vi'
-              ? 'Quản lý dự án Kanban/Gantt, quy trình chuẩn hóa liên phòng ban SOP, cổng đề xuất nội bộ 2 cấp, mục tiêu OKR đồng bộ CRM, bảng tin công ty và sổ tài sản cấp phát.'
-              : 'Manage Kanban/Gantt delivery projects, SOP workflows, multi-level internal e-forms, CRM-synced OKRs, internal newsfeed, and company assets.'}
+              ? 'Quản lý dự án Kanban/Gantt, quy trình chuẩn hóa liên phòng ban SOP, cổng đề xuất nội bộ 2 cấp, mục tiêu OKR đồng bộ CRM, bảng tin, tài sản và bảng lương tổng hợp.'
+              : 'Manage Kanban/Gantt delivery projects, SOP workflows, multi-level internal e-forms, CRM-synced OKRs, internal newsfeed, company assets, and monthly payroll.'}
           </p>
         </div>
 
@@ -132,6 +141,15 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
 
       {subTab === 'inside_assets' && (
         <InsideAssetPanel lang={lang} actorName={actorName} effectiveRole={effectiveRole} />
+      )}
+
+      {subTab === 'payroll' && (
+        <PayrollEnginePanel
+          lang={lang}
+          orders={orders}
+          targetConfig={targetConfig}
+          currentUserName={actorName}
+        />
       )}
     </div>
   );

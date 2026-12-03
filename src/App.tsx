@@ -70,6 +70,7 @@ import { PublicBookingPage } from './components/PublicBookingPage';
 import { PublicCsatPage } from './components/PublicCsatPage';
 import { PublicDocViewerPage } from './components/PublicDocViewerPage';
 import { PublicOptInFormPage } from './components/PublicOptInFormPage';
+import { PublicDealRoomPage } from './components/PublicDealRoomPage';
 import { OmnichannelInboxView } from './components/OmnichannelInboxView';
 import { OperationsWorkspaceView } from './components/OperationsWorkspaceView';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
@@ -170,6 +171,13 @@ function KovaCRMWorkspace() {
       viewerName: (params.get('viewer') || '').trim() || undefined,
       source: (params.get('src') || '').trim() || undefined,
     };
+  });
+
+  // Public B2B Mutual Deal Room Mode (?deal=DEAL-2026-01)
+  const [publicDealId, setPublicDealId] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('deal');
+    return id ? id.trim() : null;
   });
 
   // Public Web Opt-in Lead Form Mode (?form=FRM-SAMPLE2026&utm_source=...)
@@ -716,6 +724,24 @@ function KovaCRMWorkspace() {
     );
   }
 
+  if (publicDealId) {
+    return (
+      <PublicDealRoomPage
+        dealId={publicDealId}
+        onClosePreview={
+          user
+            ? () => {
+                setPublicDealId(null);
+                if (window.location.search.includes('deal=')) {
+                  window.history.replaceState({}, '', window.location.pathname);
+                }
+              }
+            : undefined
+        }
+      />
+    );
+  }
+
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-sm text-slate-500 dark:text-slate-400">
@@ -1098,6 +1124,7 @@ function KovaCRMWorkspace() {
               openSlipScannerSignal={slipScannerSignal}
               onOpenQuotePreview={(quoteId) => setPublicQuoteId(quoteId)}
               onOpenCsatPreview={(params) => setPublicCsat(params)}
+              onOpenDealRoomPreview={(dealId) => setPublicDealId(dealId)}
             />
           )}
 
@@ -1119,6 +1146,7 @@ function KovaCRMWorkspace() {
               effectiveRole={effectiveRole}
               leads={leads}
               orders={orders}
+              targetConfig={targetConfig}
             />
           )}
 

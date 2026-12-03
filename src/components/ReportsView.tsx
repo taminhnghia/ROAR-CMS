@@ -43,6 +43,7 @@ import { CashflowExpensePanel } from './CashflowExpensePanel';
 import { ChannelAttributionPanel } from './ChannelAttributionPanel';
 import { ForecastCommissionPanel } from './ForecastCommissionPanel';
 import { OkrGoalTreePanel } from './OkrGoalTreePanel';
+import { CohortCrossSellPanel } from './CohortCrossSellPanel';
 
 interface ReportsViewProps {
   uid: string;
@@ -735,6 +736,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         leads={leads}
         orders={orders}
       />
+
+      {/* Cohort Retention Heatmap & Market Basket Cross-Sell Engine */}
+      <CohortCrossSellPanel lang={lang} orders={orders} products={products} />
 
       {/* Weekly Automated Email Report & AI Summary */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

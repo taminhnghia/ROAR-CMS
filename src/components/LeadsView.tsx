@@ -9,6 +9,7 @@ import {
   GitMerge,
   Kanban,
   List,
+  MapPin,
   MessageSquarePlus,
   Play,
   Plus,
@@ -49,6 +50,7 @@ import { AILeadIntakeModal } from './AILeadIntakeModal';
 import { Customer360Drawer } from './Customer360Drawer';
 import { LeadDedupeModal, findDuplicateLeadClusters } from './LeadDedupeModal';
 import { LeadScoringRoutingPanel } from './LeadScoringRoutingPanel';
+import { FieldSalesCheckinPanel } from './FieldSalesCheckinPanel';
 
 interface LeadsViewProps {
   uid: string;
@@ -92,7 +94,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const salesTeam = useMemo(() => loadSalesTeam(), []);
 
-  const [viewMode, setViewMode] = useState<'table' | 'pipeline' | 'scoring'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'pipeline' | 'scoring' | 'field'>('table');
   const [searchQuery, setSearchQuery] = useState('');
   const [segmentFilter, setSegmentFilter] = useState<'all' | LeadSegment>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | OutreachStatus>('all');
@@ -525,6 +527,17 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
               <Award className="w-3.5 h-3.5" />
               <span>{lang === 'vi' ? 'Chấm điểm & Chia Lead' : 'Scoring & Routing'}</span>
             </button>
+            <button
+              onClick={() => setViewMode('field')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'field'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Đi tuyến GPS' : 'Field GPS'}</span>
+            </button>
           </div>
         </div>
 
@@ -644,8 +657,14 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
         </div>
       )}
 
-      {/* Main Content: Scoring & Routing | Table View | Pipeline Kanban View */}
-      {viewMode === 'scoring' ? (
+      {/* Main Content: Field GPS | Scoring & Routing | Table View | Pipeline Kanban View */}
+      {viewMode === 'field' ? (
+        <FieldSalesCheckinPanel
+          lang={lang}
+          leads={leads}
+          currentUserName={actorName}
+        />
+      ) : viewMode === 'scoring' ? (
         <LeadScoringRoutingPanel
           lang={lang}
           effectiveRole={effectiveRole}

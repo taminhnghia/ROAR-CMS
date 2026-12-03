@@ -997,4 +997,186 @@ export interface CompanyAssetRecord {
   updatedAt: string;
 }
 
+// ============================================================================
+// ENTERPRISE CRM / DMS / ERP PRO MODULES
+// ============================================================================
+
+// 1. VAT E-Invoices & Bank Reconciliation
+export type VatInvoiceStatus = 'unissued' | 'issued' | 'sent';
+
+export interface VatInvoiceRecord {
+  id: string;
+  invoiceNumber: string;
+  serialCode: string; // e.g. 1C26TKV
+  orderId?: string;
+  orderCode: string;
+  companyName: string;
+  taxCode: string; // MST
+  billingAddress: string;
+  invoiceEmail: string;
+  subtotalVnd: number;
+  vatRatePct: number; // 0, 5, 8, 10
+  vatAmountVnd: number;
+  totalVnd: number;
+  status: VatInvoiceStatus;
+  issuedAt?: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// 2. Multi-Warehouse & Inter-Branch Stock Transfers
+export interface WarehouseBranch {
+  id: string;
+  code: string;
+  name: string;
+  city: string;
+  address: string;
+  managerName: string;
+  isDefault?: boolean;
+  /** Map of SKU -> stock count in this branch */
+  skuStock: Record<string, number>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StockTransferStatus = 'in_transit' | 'received' | 'cancelled';
+
+export interface StockTransferLine {
+  sku: string;
+  productName: string;
+  qty: number;
+}
+
+export interface StockTransferRecord {
+  id: string;
+  transferCode: string;
+  fromWarehouseId: string;
+  fromWarehouseName: string;
+  toWarehouseId: string;
+  toWarehouseName: string;
+  items: StockTransferLine[];
+  status: StockTransferStatus;
+  createdBy: string;
+  receivedBy?: string;
+  receivedAt?: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// 3. Field Sales GPS Check-in & Route Visit Log (DMS)
+export type FieldVisitOutcome = 'met_owner' | 'owner_absent' | 'order_closed' | 'follow_up';
+
+export interface FieldVisitRecord {
+  id: string;
+  salesRep: string;
+  customerName: string;
+  customerPhone: string;
+  addressLabel: string;
+  lat: number;
+  lng: number;
+  accuracyMeters?: number;
+  outcome: FieldVisitOutcome;
+  orderValueVnd?: number;
+  notes: string;
+  photoDataUrl?: string;
+  checkedInAt: string;
+}
+
+// 4. B2B Mutual Deal Room (/?deal=ID)
+export type DealRoomStage = 'discovery' | 'proposal' | 'negotiation' | 'contract_review' | 'won';
+
+export interface DealRoomMilestone {
+  id: string;
+  title: string;
+  owner: 'seller' | 'buyer' | 'both';
+  dueDate: string;
+  done: boolean;
+  completedAt?: string;
+}
+
+export interface DealRoomDoc {
+  id: string;
+  title: string;
+  category: 'quote' | 'profile' | 'contract' | 'spec';
+  url?: string;
+  summary: string;
+}
+
+export interface DealRoomComment {
+  id: string;
+  authorName: string;
+  authorRole: 'seller' | 'buyer';
+  message: string;
+  createdAt: string;
+}
+
+export interface DealRoomRecord {
+  id: string;
+  dealCode: string;
+  title: string;
+  clientCompany: string;
+  clientContact: string;
+  clientPhone: string;
+  sellerOwner: string;
+  dealValueVnd: number;
+  stage: DealRoomStage;
+  targetCloseDate: string;
+  welcomeMessage: string;
+  milestones: DealRoomMilestone[];
+  docs: DealRoomDoc[];
+  comments: DealRoomComment[];
+  viewsCount: number;
+  lastClientActivityAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// 5. Unified Monthly Payroll Engine & Payslips
+export interface StaffSalaryRule {
+  staffName: string;
+  roleTitle: string;
+  department: string;
+  bankName: string;
+  bankAccount: string;
+  baseSalaryVnd: number;
+  allowanceVnd: number;
+  hourlyOtRateVnd: number;
+  standardWorkDays: number;
+}
+
+export interface PayrollLineItem {
+  staffName: string;
+  roleTitle: string;
+  department: string;
+  bankName: string;
+  bankAccount: string;
+  workedShifts: number;
+  workedHours: number;
+  baseSalaryVnd: number;
+  allowanceVnd: number;
+  overtimePayVnd: number;
+  commissionVnd: number;
+  salesRevenueVnd: number;
+  advanceDeductionVnd: number;
+  netPayVnd: number;
+}
+
+export interface PayrollRunRecord {
+  id: string;
+  monthKey: string; // YYYY-MM
+  status: 'draft' | 'finalized' | 'paid';
+  totalNetVnd: number;
+  totalBaseVnd: number;
+  totalCommissionVnd: number;
+  totalAdvanceVnd: number;
+  lines: PayrollLineItem[];
+  note: string;
+  finalizedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+
 

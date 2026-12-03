@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Briefcase,
   Building2,
   Check,
   CheckCircle2,
@@ -9,6 +10,7 @@ import {
   CreditCard,
   FileDown,
   FileSignature,
+  FileText,
   Mail,
   Plus,
   Printer,
@@ -56,6 +58,8 @@ import { ProposalsPanel } from './ProposalsPanel';
 import { RecurringContractsPanel } from './RecurringContractsPanel';
 import { CsatFeedbackPanel } from './CsatFeedbackPanel';
 import { ApprovalWorkflowPanel } from './ApprovalWorkflowPanel';
+import { VatBankReconcilePanel } from './VatBankReconcilePanel';
+import { DealRoomsPanel } from './DealRoomsPanel';
 import { exportSingleOrderInvoicePdf } from '../utils/quotePdfGenerator';
 import { recordAuditLog } from '../utils/operationsHelpers';
 
@@ -72,6 +76,7 @@ interface OrdersViewProps {
   openSlipScannerSignal?: number;
   onOpenQuotePreview?: (quoteId: string) => void;
   onOpenCsatPreview?: (params: { orderCode: string; customerName: string; customerPhone: string }) => void;
+  onOpenDealRoomPreview?: (dealId: string) => void;
 }
 
 const PAYMENT_METHODS: PaymentMethod[] = [
@@ -116,11 +121,21 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   openSlipScannerSignal = 0,
   onOpenQuotePreview,
   onOpenCsatPreview,
+  onOpenDealRoomPreview,
 }) => {
   const t = getT(lang);
 
   const [orderTab, setOrderTab] = useState<
-    'ledger' | 'aging' | 'routes' | 'quotes' | 'contracts' | 'approvals' | 'tickets' | 'csat'
+    | 'ledger'
+    | 'aging'
+    | 'routes'
+    | 'quotes'
+    | 'contracts'
+    | 'vat'
+    | 'dealrooms'
+    | 'approvals'
+    | 'tickets'
+    | 'csat'
   >('ledger');
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const [orderSearch, setOrderSearch] = useState('');
@@ -554,6 +569,30 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           <Star className="w-3.5 h-3.5" />
           <span>{lang === 'vi' ? 'Khảo sát CSAT / NPS' : 'CSAT / NPS'}</span>
         </button>
+        <button
+          type="button"
+          onClick={() => setOrderTab('vat')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            orderTab === 'vat'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <FileText className="w-3.5 h-3.5" />
+          <span>{lang === 'vi' ? 'Hóa đơn VAT & Sao kê' : 'VAT & Bank Match'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setOrderTab('dealrooms')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            orderTab === 'dealrooms'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Briefcase className="w-3.5 h-3.5" />
+          <span>{lang === 'vi' ? 'Phòng Deal B2B' : 'B2B Deal Rooms'}</span>
+        </button>
       </div>
 
       {/* Collapsible Merchant VietQR / E-Wallet Configuration */}
@@ -719,6 +758,18 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           effectiveRole={effectiveRole}
           orders={orders}
           onOpenCsatPreview={onOpenCsatPreview}
+        />
+      )}
+
+      {orderTab === 'vat' && (
+        <VatBankReconcilePanel lang={lang} uid={uid} orders={orders} />
+      )}
+
+      {orderTab === 'dealrooms' && (
+        <DealRoomsPanel
+          lang={lang}
+          currentUserName={actorName}
+          onOpenDealRoomPreview={onOpenDealRoomPreview}
         />
       )}
 

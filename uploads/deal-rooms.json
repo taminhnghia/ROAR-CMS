@@ -1,0 +1,79 @@
+[
+  {
+    "id": "DEAL-2026-01",
+    "dealCode": "DEAL-2026-01",
+    "title": "Hợp đồng cung ứng sỉ Q4 — Chuỗi An Phát Mart",
+    "clientCompany": "CÔNG TY TNHH AN PHÁT GROUP",
+    "clientContact": "Chị Nguyễn Lan Anh (Giám đốc Thu mua)",
+    "clientPhone": "0909123456",
+    "sellerOwner": "Lê Minh Tuấn (Key Account)",
+    "dealValueVnd": 185000000,
+    "stage": "negotiation",
+    "targetCloseDate": "2026-12-24",
+    "welcomeMessage": "Chào chị Lan Anh và đội ngũ An Phát! Đây là không gian làm việc chung lưu trữ trọn bộ báo giá chiết khấu bậc 1, hồ sơ năng lực và tiến độ triển khai đơn hàng Q4.",
+    "milestones": [
+      {
+        "id": "dm_1",
+        "title": "Gửi mẫu thử 5 SKU chủ lực & báo giá đại lý cấp 1",
+        "owner": "seller",
+        "dueDate": "2026-12-03",
+        "done": true,
+        "completedAt": "2026-12-03T12:15:52.223Z"
+      },
+      {
+        "id": "dm_2",
+        "title": "Phòng Thu mua An Phát duyệt mẫu & xác nhận sản lượng cam kết",
+        "owner": "buyer",
+        "dueDate": "2026-12-10",
+        "done": false
+      },
+      {
+        "id": "dm_3",
+        "title": "Thống nhất điều khoản công nợ 15 ngày & ký hợp đồng nguyên tắc",
+        "owner": "both",
+        "dueDate": "2026-12-17",
+        "done": false
+      },
+      {
+        "id": "dm_4",
+        "title": "Giao lô hàng đầu tiên tới kho trung tâm TP.HCM",
+        "owner": "seller",
+        "dueDate": "2026-12-24",
+        "done": false
+      }
+    ],
+    "docs": [
+      {
+        "id": "dd_1",
+        "title": "Bảng báo giá Đại lý Cấp 1 (Chiết khấu 25%)",
+        "category": "quote",
+        "summary": "Chi tiết đơn giá 12 SKU kèm chính sách thưởng doanh số quý 3%."
+      },
+      {
+        "id": "dd_2",
+        "title": "Hồ sơ năng lực & Chứng nhận chất lượng ISO",
+        "category": "profile",
+        "summary": "Giấy công bố chất lượng, hóa đơn VAT mẫu và cam kết đổi trả 7 ngày."
+      },
+      {
+        "id": "dd_3",
+        "title": "Dự thảo Hợp đồng nguyên tắc 2026",
+        "category": "contract",
+        "summary": "Điều khoản thanh toán chuyển khoản 50/50 và SLA giao hàng 24h."
+      }
+    ],
+    "comments": [
+      {
+        "id": "dc_1",
+        "authorName": "Lê Minh Tuấn (KovaCRM)",
+        "authorRole": "seller",
+        "message": "Em đã cập nhật bản dự thảo hợp đồng với mức chiết khấu 25% cho đơn đầu tiên từ 150tr ạ.",
+        "createdAt": "2026-12-03T12:15:52.223Z"
+      }
+    ],
+    "viewsCount": 7,
+    "lastClientActivityAt": "2026-12-03T12:15:52.223Z",
+    "createdAt": "2026-12-03T12:15:52.223Z",
+    "updatedAt": "2026-12-03T12:15:52.223Z"
+  }
+]

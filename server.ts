@@ -57,6 +57,13 @@ const OPTIN_FORMS_FILE = path.join(UPLOADS_DIR, 'optin-forms.json');
 const DRIP_JOURNEYS_FILE = path.join(UPLOADS_DIR, 'drip-journeys.json');
 const INSIDE_POSTS_FILE = path.join(UPLOADS_DIR, 'inside-posts.json');
 const COMPANY_ASSETS_FILE = path.join(UPLOADS_DIR, 'company-assets.json');
+const VAT_INVOICES_FILE = path.join(UPLOADS_DIR, 'vat-invoices.json');
+const WAREHOUSES_FILE = path.join(UPLOADS_DIR, 'warehouses.json');
+const STOCK_TRANSFERS_FILE = path.join(UPLOADS_DIR, 'stock-transfers.json');
+const FIELD_VISITS_FILE = path.join(UPLOADS_DIR, 'field-visits.json');
+const DEAL_ROOMS_FILE = path.join(UPLOADS_DIR, 'deal-rooms.json');
+const PAYROLL_CONFIG_FILE = path.join(UPLOADS_DIR, 'payroll-config.json');
+const PAYROLL_RUNS_FILE = path.join(UPLOADS_DIR, 'payroll-runs.json');
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
@@ -6199,6 +6206,1303 @@ app.delete('/api/assets/:id', (req, res) => {
 });
 
 // ============================================================================
+// ENTERPRISE PRO 1: VAT E-INVOICES REGISTRY
+// ============================================================================
+
+interface StoredVatInvoice {
+  id: string;
+  invoiceNumber: string;
+  serialCode: string;
+  orderId?: string;
+  orderCode: string;
+  companyName: string;
+  taxCode: string;
+  billingAddress: string;
+  invoiceEmail: string;
+  subtotalVnd: number;
+  vatRatePct: number;
+  vatAmountVnd: number;
+  totalVnd: number;
+  status: 'unissued' | 'issued' | 'sent';
+  issuedAt?: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const VALID_VAT_STATUS = new Set(['unissued', 'issued', 'sent']);
+
+function getDefaultVatInvoices(): StoredVatInvoice[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'vat_seed_1',
+      invoiceNumber: '0000128',
+      serialCode: '1C26TKV',
+      orderCode: 'KV-882104',
+      companyName: 'CÔNG TY TNHH TM DV AN PHÁT GROUP',
+      taxCode: '0316894210',
+      billingAddress: '125 Nguyễn Huệ, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh',
+      invoiceEmail: 'ketoan@anphatgroup.vn',
+      subtotalVnd: 12500000,
+      vatRatePct: 8,
+      vatAmountVnd: 1000000,
+      totalVnd: 13500000,
+      status: 'sent',
+      issuedAt: now,
+      notes: 'Đã gửi XML & PDF hóa đơn điện tử qua email kế toán.',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'vat_seed_2',
+      invoiceNumber: '0000129',
+      serialCode: '1C26TKV',
+      orderCode: 'KV-882118',
+      companyName: 'CÔNG TY CỔ PHẦN ĐẦU TƯ MINH LONG',
+      taxCode: '0109248812',
+      billingAddress: 'Tầng 8, Tòa nhà Keangnam, Nam Từ Liêm, Hà Nội',
+      invoiceEmail: 'finance@minhlongcorp.vn',
+      subtotalVnd: 8400000,
+      vatRatePct: 10,
+      vatAmountVnd: 840000,
+      totalVnd: 9240000,
+      status: 'unissued',
+      notes: 'Khách yêu cầu xuất hóa đơn VAT trước ngày 25.',
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
+app.get('/api/vat-invoices', (_req, res) => {
+  const items = readJsonFile<StoredVatInvoice[]>(VAT_INVOICES_FILE, getDefaultVatInvoices());
+  res.json({ items });
+});
+
+app.post('/api/vat-invoices', (req, res) => {
+  const body = req.body || {};
+  const companyName = String(body.companyName || '').trim().slice(0, 180);
+  const taxCode = String(body.taxCode || '').trim().replace(/[^0-9-]/g, '').slice(0, 20);
+  const orderCode = String(body.orderCode || '').trim().toUpperCase().slice(0, 40);
+  if (!companyName || taxCode.length < 10 || !orderCode) {
+    res.status(400).json({ error: 'Vui lòng nhập Mã đơn, Tên công ty và Mã số thuế (tối thiểu 10 số).' });
+    return;
+  }
+  const existing = readJsonFile<StoredVatInvoice[]>(VAT_INVOICES_FILE, getDefaultVatInvoices());
+  const vatRatePct = [0, 5, 8, 10].includes(Number(body.vatRatePct)) ? Number(body.vatRatePct) : 8;
+  const subtotalVnd = Math.max(0, Math.round(Number(body.subtotalVnd) || 0));
+  const vatAmountVnd = Math.round((subtotalVnd * vatRatePct) / 100);
+  const totalVnd = subtotalVnd + vatAmountVnd;
+  const status = VALID_VAT_STATUS.has(String(body.status))
+    ? (String(body.status) as StoredVatInvoice['status'])
+    : 'unissued';
+  const now = new Date().toISOString();
+  const nextSeq = String(130 + existing.length).padStart(7, '0');
+  const item: StoredVatInvoice = {
+    id: `vat_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    invoiceNumber: String(body.invoiceNumber || nextSeq).trim().slice(0, 20),
+    serialCode: String(body.serialCode || '1C26TKV').trim().toUpperCase().slice(0, 16),
+    orderId: body.orderId ? String(body.orderId).trim().slice(0, 80) : undefined,
+    orderCode,
+    companyName,
+    taxCode,
+    billingAddress: String(body.billingAddress || '').trim().slice(0, 260),
+    invoiceEmail: String(body.invoiceEmail || '').trim().slice(0, 120),
+    subtotalVnd,
+    vatRatePct,
+    vatAmountVnd,
+    totalVnd,
+    status,
+    issuedAt: status !== 'unissued' ? now : undefined,
+    notes: String(body.notes || '').trim().slice(0, 400),
+    createdAt: now,
+    updatedAt: now,
+  };
+  const next = [item, ...existing].slice(0, 400);
+  writeJsonFile(VAT_INVOICES_FILE, next);
+  res.status(201).json({ item, items: next });
+});
+
+app.patch('/api/vat-invoices/:id', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const existing = readJsonFile<StoredVatInvoice[]>(VAT_INVOICES_FILE, getDefaultVatInvoices());
+  let updated: StoredVatInvoice | null = null;
+  const now = new Date().toISOString();
+  const next = existing.map((inv) => {
+    if (inv.id !== id) return inv;
+    const nextStatus = VALID_VAT_STATUS.has(String(body.status))
+      ? (String(body.status) as StoredVatInvoice['status'])
+      : inv.status;
+    updated = {
+      ...inv,
+      status: nextStatus,
+      issuedAt: nextStatus !== 'unissued' ? inv.issuedAt || now : undefined,
+      invoiceEmail:
+        typeof body.invoiceEmail === 'string'
+          ? body.invoiceEmail.trim().slice(0, 120)
+          : inv.invoiceEmail,
+      notes: typeof body.notes === 'string' ? body.notes.trim().slice(0, 400) : inv.notes,
+      updatedAt: now,
+    };
+    return updated;
+  });
+  if (!updated) {
+    res.status(404).json({ error: 'Không tìm thấy hóa đơn VAT.' });
+    return;
+  }
+  writeJsonFile(VAT_INVOICES_FILE, next);
+  res.json({ item: updated, items: next });
+});
+
+app.delete('/api/vat-invoices/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredVatInvoice[]>(VAT_INVOICES_FILE, getDefaultVatInvoices());
+  const next = existing.filter((i) => i.id !== id);
+  writeJsonFile(VAT_INVOICES_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ============================================================================
+// ENTERPRISE PRO 2: MULTI-WAREHOUSE & INTER-BRANCH STOCK TRANSFERS
+// ============================================================================
+
+interface StoredWarehouseBranch {
+  id: string;
+  code: string;
+  name: string;
+  city: string;
+  address: string;
+  managerName: string;
+  isDefault?: boolean;
+  skuStock: Record<string, number>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface StoredStockTransfer {
+  id: string;
+  transferCode: string;
+  fromWarehouseId: string;
+  fromWarehouseName: string;
+  toWarehouseId: string;
+  toWarehouseName: string;
+  items: Array<{ sku: string; productName: string; qty: number }>;
+  status: 'in_transit' | 'received' | 'cancelled';
+  createdBy: string;
+  receivedBy?: string;
+  receivedAt?: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function getDefaultWarehouses(): StoredWarehouseBranch[] {
+  const now = new Date().toISOString();
+  const inv = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+  const mainStock: Record<string, number> = {};
+  const showroomStock: Record<string, number> = {};
+  const hnStock: Record<string, number> = {};
+  inv.forEach((p, idx) => {
+    const total = Math.max(0, Number(p.stock) || 0);
+    const main = Math.round(total * 0.6);
+    const sr = Math.round(total * 0.25);
+    const hn = Math.max(0, total - main - sr + (idx === 0 ? 4 : 0));
+    mainStock[p.sku] = main;
+    showroomStock[p.sku] = sr;
+    hnStock[p.sku] = hn;
+  });
+  return [
+    {
+      id: 'wh_hcm_main',
+      code: 'KHO-HCM',
+      name: 'Kho Tổng TP.HCM (Tân Bình)',
+      city: 'TP. Hồ Chí Minh',
+      address: '45 Cộng Hòa, P.4, Q. Tân Bình, TP.HCM',
+      managerName: 'Trần Minh Quang',
+      isDefault: true,
+      skuStock: mainStock,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'wh_q1_showroom',
+      code: 'SR-Q1',
+      name: 'Showroom Quận 1',
+      city: 'TP. Hồ Chí Minh',
+      address: '88 Đồng Khởi, P. Bến Nghé, Q.1, TP.HCM',
+      managerName: 'Nguyễn Thảo Vy',
+      skuStock: showroomStock,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'wh_hn_branch',
+      code: 'KHO-HN',
+      name: 'Kho Chi nhánh Hà Nội',
+      city: 'Hà Nội',
+      address: '102 Trần Duy Hưng, Cầu Giấy, Hà Nội',
+      managerName: 'Lê Hoàng Nam',
+      skuStock: hnStock,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
+function getDefaultStockTransfers(): StoredStockTransfer[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'trf_seed_1',
+      transferCode: 'DC-260401',
+      fromWarehouseId: 'wh_hcm_main',
+      fromWarehouseName: 'Kho Tổng TP.HCM (Tân Bình)',
+      toWarehouseId: 'wh_q1_showroom',
+      toWarehouseName: 'Showroom Quận 1',
+      items: [{ sku: 'KV-001', productName: 'Gói Trải Nghiệm Starter', qty: 10 }],
+      status: 'in_transit',
+      createdBy: 'Admin Kho',
+      notes: 'Bổ sung hàng trưng bày cuối tuần cho Showroom Q1',
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
+app.get('/api/warehouses', (_req, res) => {
+  const items = readJsonFile<StoredWarehouseBranch[]>(WAREHOUSES_FILE, getDefaultWarehouses());
+  res.json({ items });
+});
+
+app.post('/api/warehouses', (req, res) => {
+  const body = req.body || {};
+  const name = String(body.name || '').trim().slice(0, 120);
+  const code = String(body.code || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 20);
+  if (!name) {
+    res.status(400).json({ error: 'Vui lòng nhập tên chi nhánh / kho hàng.' });
+    return;
+  }
+  const existing = readJsonFile<StoredWarehouseBranch[]>(WAREHOUSES_FILE, getDefaultWarehouses());
+  const finalCode = code || `KHO-${Math.floor(100 + Math.random() * 900)}`;
+  const now = new Date().toISOString();
+  const branch: StoredWarehouseBranch = {
+    id: `wh_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    code: finalCode,
+    name,
+    city: String(body.city || 'TP. Hồ Chí Minh').trim().slice(0, 80),
+    address: String(body.address || '').trim().slice(0, 220),
+    managerName: String(body.managerName || 'Thủ kho').trim().slice(0, 80),
+    skuStock: {},
+    createdAt: now,
+    updatedAt: now,
+  };
+  const next = [...existing, branch].slice(0, 40);
+  writeJsonFile(WAREHOUSES_FILE, next);
+  res.status(201).json({ item: branch, items: next });
+});
+
+app.patch('/api/warehouses/:id', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const existing = readJsonFile<StoredWarehouseBranch[]>(WAREHOUSES_FILE, getDefaultWarehouses());
+  let updated: StoredWarehouseBranch | null = null;
+  const now = new Date().toISOString();
+  const next = existing.map((wh) => {
+    if (wh.id !== id) return wh;
+    const nextStock = { ...wh.skuStock };
+    if (body.sku && typeof body.sku === 'string' && body.qty !== undefined) {
+      const cleanSku = body.sku.trim().slice(0, 40);
+      if (cleanSku) {
+        nextStock[cleanSku] = Math.max(0, Math.min(1_000_000, Math.round(Number(body.qty) || 0)));
+      }
+    }
+    updated = {
+      ...wh,
+      name: body.name ? String(body.name).trim().slice(0, 120) : wh.name,
+      city: body.city !== undefined ? String(body.city).trim().slice(0, 80) : wh.city,
+      address: body.address !== undefined ? String(body.address).trim().slice(0, 220) : wh.address,
+      managerName:
+        body.managerName !== undefined
+          ? String(body.managerName).trim().slice(0, 80)
+          : wh.managerName,
+      skuStock: nextStock,
+      updatedAt: now,
+    };
+    return updated;
+  });
+  if (!updated) {
+    res.status(404).json({ error: 'Không tìm thấy kho hàng.' });
+    return;
+  }
+  writeJsonFile(WAREHOUSES_FILE, next);
+  res.json({ item: updated, items: next });
+});
+
+app.delete('/api/warehouses/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredWarehouseBranch[]>(WAREHOUSES_FILE, getDefaultWarehouses());
+  if (existing.length <= 1) {
+    res.status(400).json({ error: 'Cần giữ lại ít nhất 1 kho hàng chính.' });
+    return;
+  }
+  const next = existing.filter((w) => w.id !== id);
+  writeJsonFile(WAREHOUSES_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+app.get('/api/stock-transfers', (_req, res) => {
+  const items = readJsonFile<StoredStockTransfer[]>(STOCK_TRANSFERS_FILE, getDefaultStockTransfers());
+  res.json({ items });
+});
+
+app.post('/api/stock-transfers', (req, res) => {
+  const body = req.body || {};
+  const fromWarehouseId = String(body.fromWarehouseId || '').trim();
+  const toWarehouseId = String(body.toWarehouseId || '').trim();
+  if (!fromWarehouseId || !toWarehouseId || fromWarehouseId === toWarehouseId) {
+    res.status(400).json({ error: 'Kho xuất và kho nhận phải khác nhau.' });
+    return;
+  }
+  const warehouses = readJsonFile<StoredWarehouseBranch[]>(WAREHOUSES_FILE, getDefaultWarehouses());
+  const fromWh = warehouses.find((w) => w.id === fromWarehouseId);
+  const toWh = warehouses.find((w) => w.id === toWarehouseId);
+  if (!fromWh || !toWh) {
+    res.status(404).json({ error: 'Không tìm thấy kho xuất hoặc kho nhận.' });
+    return;
+  }
+  const rawItems = Array.isArray(body.items) ? (body.items as Array<Record<string, unknown>>) : [];
+  const items = rawItems
+    .slice(0, 30)
+    .map((it) => ({
+      sku: String(it.sku || '').trim().slice(0, 40),
+      productName: String(it.productName || it.sku || '').trim().slice(0, 140),
+      qty: Math.max(1, Math.min(100_000, Math.round(Number(it.qty) || 0))),
+    }))
+    .filter((x) => x.sku.length > 0 && x.qty > 0);
+  if (items.length === 0) {
+    res.status(400).json({ error: 'Vui lòng chọn ít nhất 1 sản phẩm và số lượng điều chuyển.' });
+    return;
+  }
+  const now = new Date().toISOString();
+  const transfer: StoredStockTransfer = {
+    id: `trf_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    transferCode: `DC-${Math.floor(100000 + Math.random() * 900000)}`,
+    fromWarehouseId: fromWh.id,
+    fromWarehouseName: fromWh.name,
+    toWarehouseId: toWh.id,
+    toWarehouseName: toWh.name,
+    items,
+    status: 'in_transit',
+    createdBy: String(body.createdBy || 'Quản lý kho').trim().slice(0, 80),
+    notes: String(body.notes || '').trim().slice(0, 360),
+    createdAt: now,
+    updatedAt: now,
+  };
+  const existing = readJsonFile<StoredStockTransfer[]>(STOCK_TRANSFERS_FILE, getDefaultStockTransfers());
+  const next = [transfer, ...existing].slice(0, 300);
+  writeJsonFile(STOCK_TRANSFERS_FILE, next);
+  res.status(201).json({ item: transfer, items: next });
+});
+
+app.patch('/api/stock-transfers/:id', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const nextStatus =
+    body.status === 'received' || body.status === 'cancelled'
+      ? (body.status as StoredStockTransfer['status'])
+      : null;
+  if (!nextStatus) {
+    res.status(400).json({ error: 'Trạng thái điều chuyển không hợp lệ.' });
+    return;
+  }
+
+  const existing = readJsonFile<StoredStockTransfer[]>(STOCK_TRANSFERS_FILE, getDefaultStockTransfers());
+  const target = existing.find((t) => t.id === id);
+  if (!target) {
+    res.status(404).json({ error: 'Không tìm thấy phiếu điều chuyển.' });
+    return;
+  }
+
+  // Server-side idempotency guard: only mutate warehouse stock once when moving in_transit -> received
+  let updatedWarehouses: StoredWarehouseBranch[] | null = null;
+  const now = new Date().toISOString();
+  if (target.status === 'in_transit' && nextStatus === 'received') {
+    const warehouses = readJsonFile<StoredWarehouseBranch[]>(WAREHOUSES_FILE, getDefaultWarehouses());
+    updatedWarehouses = warehouses.map((wh) => {
+      if (wh.id !== target.fromWarehouseId && wh.id !== target.toWarehouseId) return wh;
+      const stockCopy = { ...wh.skuStock };
+      for (const line of target.items) {
+        const currentQty = Math.max(0, Number(stockCopy[line.sku]) || 0);
+        if (wh.id === target.fromWarehouseId) {
+          stockCopy[line.sku] = Math.max(0, currentQty - line.qty);
+        } else if (wh.id === target.toWarehouseId) {
+          stockCopy[line.sku] = currentQty + line.qty;
+        }
+      }
+      return { ...wh, skuStock: stockCopy, updatedAt: now };
+    });
+    writeJsonFile(WAREHOUSES_FILE, updatedWarehouses);
+  }
+
+  let updatedItem: StoredStockTransfer | null = null;
+  const next = existing.map((t) => {
+    if (t.id !== id) return t;
+    if (t.status !== 'in_transit') {
+      updatedItem = t;
+      return t;
+    }
+    updatedItem = {
+      ...t,
+      status: nextStatus,
+      receivedBy:
+        nextStatus === 'received'
+          ? String(body.receivedBy || 'Thủ kho nhận').trim().slice(0, 80)
+          : t.receivedBy,
+      receivedAt: nextStatus === 'received' ? now : t.receivedAt,
+      updatedAt: now,
+    };
+    return updatedItem;
+  });
+
+  writeJsonFile(STOCK_TRANSFERS_FILE, next);
+  res.json({
+    item: updatedItem,
+    items: next,
+    warehouses:
+      updatedWarehouses ||
+      readJsonFile<StoredWarehouseBranch[]>(WAREHOUSES_FILE, getDefaultWarehouses()),
+  });
+});
+
+app.delete('/api/stock-transfers/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredStockTransfer[]>(STOCK_TRANSFERS_FILE, getDefaultStockTransfers());
+  const next = existing.filter((t) => t.id !== id);
+  writeJsonFile(STOCK_TRANSFERS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ============================================================================
+// ENTERPRISE PRO 3: FIELD SALES GPS CHECK-IN & ROUTE VISIT LOG (DMS)
+// ============================================================================
+
+interface StoredFieldVisit {
+  id: string;
+  salesRep: string;
+  customerName: string;
+  customerPhone: string;
+  addressLabel: string;
+  lat: number;
+  lng: number;
+  accuracyMeters?: number;
+  outcome: 'met_owner' | 'owner_absent' | 'order_closed' | 'follow_up';
+  orderValueVnd?: number;
+  notes: string;
+  photoDataUrl?: string;
+  checkedInAt: string;
+}
+
+const VALID_VISIT_OUTCOMES = new Set(['met_owner', 'owner_absent', 'order_closed', 'follow_up']);
+
+function getDefaultFieldVisits(): StoredFieldVisit[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'fv_seed_1',
+      salesRep: 'Nguyễn Minh Khoa',
+      customerName: 'Đại lý Gia Dụng Hoàng Gia',
+      customerPhone: '0908112233',
+      addressLabel: '214 Hai Bà Trưng, Quận 1, TP.HCM',
+      lat: 10.7864,
+      lng: 106.6957,
+      accuracyMeters: 18,
+      outcome: 'order_closed',
+      orderValueVnd: 8500000,
+      notes: 'Chủ đại lý hài lòng mẫu mới, đã ký đơn nhập 20 bộ.',
+      checkedInAt: new Date(now - 3 * 3600_000).toISOString(),
+    },
+    {
+      id: 'fv_seed_2',
+      salesRep: 'Nguyễn Minh Khoa',
+      customerName: 'Cửa hàng Tiện Lợi Mai Anh',
+      customerPhone: '0917445566',
+      addressLabel: '512 Cách Mạng Tháng 8, Quận 3, TP.HCM',
+      lat: 10.7819,
+      lng: 106.6708,
+      accuracyMeters: 24,
+      outcome: 'follow_up',
+      notes: 'Đã gửi catalogue & mẫu thử, hẹn thứ 5 gọi lại chốt chiết khấu.',
+      checkedInAt: new Date(now - 90 * 60_000).toISOString(),
+    },
+  ];
+}
+
+app.get('/api/field-visits', (_req, res) => {
+  const items = readJsonFile<StoredFieldVisit[]>(FIELD_VISITS_FILE, getDefaultFieldVisits());
+  res.json({ items });
+});
+
+app.post('/api/field-visits', (req, res) => {
+  const body = req.body || {};
+  const customerName = String(body.customerName || '').trim().slice(0, 120);
+  const lat = Number(body.lat);
+  const lng = Number(body.lng);
+  if (
+    !customerName ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    res.status(400).json({ error: 'Thiếu tên điểm bán hoặc tọa độ GPS không hợp lệ.' });
+    return;
+  }
+
+  let photoDataUrl: string | undefined;
+  if (typeof body.photoDataUrl === 'string' && body.photoDataUrl.length > 0) {
+    const rawPhoto = body.photoDataUrl.trim();
+    if (
+      /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(rawPhoto) &&
+      rawPhoto.length <= 500_000
+    ) {
+      photoDataUrl = rawPhoto;
+    } else {
+      res.status(400).json({ error: 'Ảnh check-in vượt quá giới hạn hoặc định dạng không hợp lệ.' });
+      return;
+    }
+  }
+
+  const outcome = VALID_VISIT_OUTCOMES.has(String(body.outcome))
+    ? (String(body.outcome) as StoredFieldVisit['outcome'])
+    : 'met_owner';
+
+  const visit: StoredFieldVisit = {
+    id: `fv_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    salesRep: String(body.salesRep || 'NV Thị trường').trim().slice(0, 80),
+    customerName,
+    customerPhone: String(body.customerPhone || '').trim().slice(0, 24),
+    addressLabel: String(body.addressLabel || `${lat.toFixed(5)}, ${lng.toFixed(5)}`).trim().slice(0, 220),
+    lat: Math.round(lat * 1_000_000) / 1_000_000,
+    lng: Math.round(lng * 1_000_000) / 1_000_000,
+    accuracyMeters: Number.isFinite(Number(body.accuracyMeters))
+      ? Math.max(1, Math.min(5000, Math.round(Number(body.accuracyMeters))))
+      : undefined,
+    outcome,
+    orderValueVnd:
+      Number(body.orderValueVnd) > 0 ? Math.round(Number(body.orderValueVnd)) : undefined,
+    notes: String(body.notes || '').trim().slice(0, 500),
+    photoDataUrl,
+    checkedInAt: new Date().toISOString(),
+  };
+
+  const existing = readJsonFile<StoredFieldVisit[]>(FIELD_VISITS_FILE, getDefaultFieldVisits());
+  const next = [visit, ...existing].slice(0, 400);
+  writeJsonFile(FIELD_VISITS_FILE, next);
+  res.status(201).json({ item: visit, items: next });
+});
+
+app.delete('/api/field-visits/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredFieldVisit[]>(FIELD_VISITS_FILE, getDefaultFieldVisits());
+  const next = existing.filter((v) => v.id !== id);
+  writeJsonFile(FIELD_VISITS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ============================================================================
+// ENTERPRISE PRO 4: B2B MUTUAL DEAL ROOM (/?deal=ID)
+// ============================================================================
+
+interface StoredDealRoom {
+  id: string;
+  dealCode: string;
+  title: string;
+  clientCompany: string;
+  clientContact: string;
+  clientPhone: string;
+  sellerOwner: string;
+  dealValueVnd: number;
+  stage: 'discovery' | 'proposal' | 'negotiation' | 'contract_review' | 'won';
+  targetCloseDate: string;
+  welcomeMessage: string;
+  milestones: Array<{
+    id: string;
+    title: string;
+    owner: 'seller' | 'buyer' | 'both';
+    dueDate: string;
+    done: boolean;
+    completedAt?: string;
+  }>;
+  docs: Array<{
+    id: string;
+    title: string;
+    category: 'quote' | 'profile' | 'contract' | 'spec';
+    url?: string;
+    summary: string;
+  }>;
+  comments: Array<{
+    id: string;
+    authorName: string;
+    authorRole: 'seller' | 'buyer';
+    message: string;
+    createdAt: string;
+  }>;
+  viewsCount: number;
+  lastClientActivityAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const VALID_DEAL_STAGES = new Set(['discovery', 'proposal', 'negotiation', 'contract_review', 'won']);
+
+function sanitizeDealRoomUrl(raw: unknown): string | undefined {
+  const s = String(raw || '').trim().slice(0, 500);
+  if (!s) return undefined;
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function getDefaultDealRooms(): StoredDealRoom[] {
+  const now = new Date().toISOString();
+  const in7 = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
+  const in14 = new Date(Date.now() + 14 * 86400_000).toISOString().slice(0, 10);
+  const in21 = new Date(Date.now() + 21 * 86400_000).toISOString().slice(0, 10);
+  return [
+    {
+      id: 'DEAL-2026-01',
+      dealCode: 'DEAL-2026-01',
+      title: 'Hợp đồng cung ứng sỉ Q4 — Chuỗi An Phát Mart',
+      clientCompany: 'CÔNG TY TNHH AN PHÁT GROUP',
+      clientContact: 'Chị Nguyễn Lan Anh (Giám đốc Thu mua)',
+      clientPhone: '0909123456',
+      sellerOwner: 'Lê Minh Tuấn (Key Account)',
+      dealValueVnd: 185000000,
+      stage: 'negotiation',
+      targetCloseDate: in21,
+      welcomeMessage:
+        'Chào chị Lan Anh và đội ngũ An Phát! Đây là không gian làm việc chung lưu trữ trọn bộ báo giá chiết khấu bậc 1, hồ sơ năng lực và tiến độ triển khai đơn hàng Q4.',
+      milestones: [
+        {
+          id: 'dm_1',
+          title: 'Gửi mẫu thử 5 SKU chủ lực & báo giá đại lý cấp 1',
+          owner: 'seller',
+          dueDate: new Date().toISOString().slice(0, 10),
+          done: true,
+          completedAt: now,
+        },
+        {
+          id: 'dm_2',
+          title: 'Phòng Thu mua An Phát duyệt mẫu & xác nhận sản lượng cam kết',
+          owner: 'buyer',
+          dueDate: in7,
+          done: false,
+        },
+        {
+          id: 'dm_3',
+          title: 'Thống nhất điều khoản công nợ 15 ngày & ký hợp đồng nguyên tắc',
+          owner: 'both',
+          dueDate: in14,
+          done: false,
+        },
+        {
+          id: 'dm_4',
+          title: 'Giao lô hàng đầu tiên tới kho trung tâm TP.HCM',
+          owner: 'seller',
+          dueDate: in21,
+          done: false,
+        },
+      ],
+      docs: [
+        {
+          id: 'dd_1',
+          title: 'Bảng báo giá Đại lý Cấp 1 (Chiết khấu 25%)',
+          category: 'quote',
+          summary: 'Chi tiết đơn giá 12 SKU kèm chính sách thưởng doanh số quý 3%.',
+        },
+        {
+          id: 'dd_2',
+          title: 'Hồ sơ năng lực & Chứng nhận chất lượng ISO',
+          category: 'profile',
+          summary: 'Giấy công bố chất lượng, hóa đơn VAT mẫu và cam kết đổi trả 7 ngày.',
+        },
+        {
+          id: 'dd_3',
+          title: 'Dự thảo Hợp đồng nguyên tắc 2026',
+          category: 'contract',
+          summary: 'Điều khoản thanh toán chuyển khoản 50/50 và SLA giao hàng 24h.',
+        },
+      ],
+      comments: [
+        {
+          id: 'dc_1',
+          authorName: 'Lê Minh Tuấn (KovaCRM)',
+          authorRole: 'seller',
+          message: 'Em đã cập nhật bản dự thảo hợp đồng với mức chiết khấu 25% cho đơn đầu tiên từ 150tr ạ.',
+          createdAt: now,
+        },
+      ],
+      viewsCount: 6,
+      lastClientActivityAt: now,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
+app.get('/api/deal-rooms', (_req, res) => {
+  const items = readJsonFile<StoredDealRoom[]>(DEAL_ROOMS_FILE, getDefaultDealRooms());
+  res.json({ items });
+});
+
+app.post('/api/deal-rooms', (req, res) => {
+  const body = req.body || {};
+  const title = String(body.title || '').trim().slice(0, 160);
+  const clientCompany = String(body.clientCompany || '').trim().slice(0, 140);
+  if (!title || !clientCompany) {
+    res.status(400).json({ error: 'Vui lòng nhập tiêu đề deal và tên công ty khách hàng.' });
+    return;
+  }
+  const now = new Date().toISOString();
+  const code = `DEAL-${new Date().getFullYear()}-${Math.floor(10 + Math.random() * 89)}`;
+  const in7 = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
+  const in14 = new Date(Date.now() + 14 * 86400_000).toISOString().slice(0, 10);
+
+  const rawMilestones = Array.isArray(body.milestones)
+    ? (body.milestones as Array<Record<string, unknown>>)
+    : [];
+  const milestones: StoredDealRoom['milestones'] =
+    rawMilestones.length > 0
+      ? rawMilestones.slice(0, 15).map((m, i) => ({
+          id: `dm_${Date.now().toString(36)}_${i}`,
+          title: String(m.title || '').trim().slice(0, 180),
+          owner:
+            m.owner === 'seller' || m.owner === 'buyer' || m.owner === 'both' ? m.owner : 'both',
+          dueDate:
+            typeof m.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(m.dueDate)
+              ? m.dueDate
+              : in7,
+          done: Boolean(m.done),
+        }))
+      : [
+          { id: 'dm_a', title: 'Gửi báo giá chính thức & mẫu sản phẩm', owner: 'seller', dueDate: in7, done: false },
+          { id: 'dm_b', title: 'Khách hàng duyệt ngân sách & điều khoản thanh toán', owner: 'buyer', dueDate: in14, done: false },
+          { id: 'dm_c', title: 'Ký xác nhận hợp đồng & lên đơn triển khai', owner: 'both', dueDate: in14, done: false },
+        ];
+
+  const rawDocs = Array.isArray(body.docs) ? (body.docs as Array<Record<string, unknown>>) : [];
+  const docs: StoredDealRoom['docs'] = rawDocs
+    .slice(0, 12)
+    .map((d, i) => ({
+      id: `dd_${Date.now().toString(36)}_${i}`,
+      title: String(d.title || '').trim().slice(0, 140),
+      category: (
+        d.category === 'quote' || d.category === 'profile' || d.category === 'contract' || d.category === 'spec'
+          ? d.category
+          : 'quote'
+      ) as StoredDealRoom['docs'][number]['category'],
+      url: sanitizeDealRoomUrl(d.url),
+      summary: String(d.summary || '').trim().slice(0, 300),
+    }))
+    .filter((d) => d.title.length > 0);
+
+  const room: StoredDealRoom = {
+    id: code,
+    dealCode: code,
+    title,
+    clientCompany,
+    clientContact: String(body.clientContact || '').trim().slice(0, 120),
+    clientPhone: String(body.clientPhone || '').trim().slice(0, 24),
+    sellerOwner: String(body.sellerOwner || 'Account Manager').trim().slice(0, 100),
+    dealValueVnd: Math.max(0, Math.round(Number(body.dealValueVnd) || 0)),
+    stage: VALID_DEAL_STAGES.has(String(body.stage))
+      ? (String(body.stage) as StoredDealRoom['stage'])
+      : 'proposal',
+    targetCloseDate:
+      typeof body.targetCloseDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.targetCloseDate)
+        ? body.targetCloseDate
+        : in14,
+    welcomeMessage: String(
+      body.welcomeMessage ||
+        `Chào quý đối tác ${clientCompany}! Mọi tài liệu báo giá, tiến độ và trao đổi giữa hai bên được đồng bộ minh bạch tại phòng làm việc chung này.`
+    )
+      .trim()
+      .slice(0, 800),
+    milestones: milestones.filter((m) => m.title.length > 0),
+    docs,
+    comments: [],
+    viewsCount: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const existing = readJsonFile<StoredDealRoom[]>(DEAL_ROOMS_FILE, getDefaultDealRooms());
+  const next = [room, ...existing].slice(0, 150);
+  writeJsonFile(DEAL_ROOMS_FILE, next);
+  res.status(201).json({ item: room, items: next });
+});
+
+app.patch('/api/deal-rooms/:id', (req, res) => {
+  const cleanId = String(req.params.id || '').trim().toUpperCase();
+  const body = req.body || {};
+  const existing = readJsonFile<StoredDealRoom[]>(DEAL_ROOMS_FILE, getDefaultDealRooms());
+  let updated: StoredDealRoom | null = null;
+  const now = new Date().toISOString();
+
+  const next = existing.map((room) => {
+    if (room.id.toUpperCase() !== cleanId) return room;
+    let milestones = room.milestones;
+    if (body.toggleMilestoneId) {
+      const mId = String(body.toggleMilestoneId);
+      milestones = room.milestones.map((m) =>
+        m.id === mId
+          ? { ...m, done: !m.done, completedAt: !m.done ? now : undefined }
+          : m
+      );
+    }
+    if (body.addMilestoneTitle) {
+      const t = String(body.addMilestoneTitle).trim().slice(0, 180);
+      if (t) {
+        milestones = [
+          ...milestones,
+          {
+            id: `dm_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+            title: t,
+            owner:
+              body.addMilestoneOwner === 'seller' || body.addMilestoneOwner === 'buyer'
+                ? body.addMilestoneOwner
+                : 'both',
+            dueDate:
+              typeof body.addMilestoneDue === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.addMilestoneDue)
+                ? body.addMilestoneDue
+                : room.targetCloseDate,
+            done: false,
+          },
+        ].slice(0, 20);
+      }
+    }
+
+    let docs = room.docs;
+    if (body.addDoc && typeof body.addDoc === 'object') {
+      const d = body.addDoc as Record<string, unknown>;
+      const dTitle = String(d.title || '').trim().slice(0, 140);
+      if (dTitle) {
+        docs = [
+          ...docs,
+          {
+            id: `dd_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+            title: dTitle,
+            category: (
+              d.category === 'quote' || d.category === 'profile' || d.category === 'contract' || d.category === 'spec'
+                ? d.category
+                : 'quote'
+            ) as StoredDealRoom['docs'][number]['category'],
+            url: sanitizeDealRoomUrl(d.url),
+            summary: String(d.summary || '').trim().slice(0, 300),
+          },
+        ].slice(0, 20);
+      }
+    }
+
+    let comments = room.comments;
+    if (body.addComment && typeof body.addComment === 'object') {
+      const c = body.addComment as Record<string, unknown>;
+      const msg = String(c.message || '').trim().slice(0, 600);
+      if (msg) {
+        comments = [
+          ...comments,
+          {
+            id: `dc_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+            authorName: String(c.authorName || room.sellerOwner || 'Sales').trim().slice(0, 80),
+            authorRole: (c.authorRole === 'buyer' ? 'buyer' : 'seller') as 'buyer' | 'seller',
+            message: msg,
+            createdAt: now,
+          },
+        ].slice(-80);
+      }
+    }
+
+    updated = {
+      ...room,
+      stage: VALID_DEAL_STAGES.has(String(body.stage))
+        ? (String(body.stage) as StoredDealRoom['stage'])
+        : room.stage,
+      milestones,
+      docs,
+      comments,
+      updatedAt: now,
+    };
+    return updated;
+  });
+
+  if (!updated) {
+    res.status(404).json({ error: 'Không tìm thấy phòng Deal B2B.' });
+    return;
+  }
+  writeJsonFile(DEAL_ROOMS_FILE, next);
+  res.json({ item: updated, items: next });
+});
+
+app.delete('/api/deal-rooms/:id', (req, res) => {
+  const cleanId = String(req.params.id || '').trim().toUpperCase();
+  const existing = readJsonFile<StoredDealRoom[]>(DEAL_ROOMS_FILE, getDefaultDealRooms());
+  const next = existing.filter((r) => r.id.toUpperCase() !== cleanId);
+  writeJsonFile(DEAL_ROOMS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// Public Mutual Deal Room endpoints (rate-limited, sanitized)
+app.get('/api/public/deal-rooms/:id', (req, res) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkPublicRateLimit(clientIp)) {
+    res.status(429).json({ error: 'Bạn thao tác quá nhanh, vui lòng thử lại sau 1 phút.' });
+    return;
+  }
+  const cleanId = String(req.params.id || '').trim().toUpperCase().slice(0, 32);
+  const existing = readJsonFile<StoredDealRoom[]>(DEAL_ROOMS_FILE, getDefaultDealRooms());
+  let found: StoredDealRoom | null = null;
+  const now = new Date().toISOString();
+  const next = existing.map((r) => {
+    if (r.id.toUpperCase() !== cleanId) return r;
+    found = { ...r, viewsCount: (r.viewsCount || 0) + 1, lastClientActivityAt: now };
+    return found;
+  });
+  if (!found) {
+    res.status(404).json({ error: 'Phòng Deal không tồn tại hoặc đã đóng.' });
+    return;
+  }
+  writeJsonFile(DEAL_ROOMS_FILE, next);
+  const catalog = readJsonFile<PublicStoreConfig>(PUBLIC_CATALOG_FILE, DEFAULT_PUBLIC_CATALOG);
+  res.json({ room: found, storeName: catalog.storeName });
+});
+
+app.post('/api/public/deal-rooms/:id/comment', (req, res) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkPublicRateLimit(clientIp)) {
+    res.status(429).json({ error: 'Bạn thao tác quá nhanh, vui lòng thử lại sau 1 phút.' });
+    return;
+  }
+  const cleanId = String(req.params.id || '').trim().toUpperCase().slice(0, 32);
+  const body = req.body || {};
+  const authorName = String(body.authorName || '').trim().slice(0, 80);
+  const message = String(body.message || '').trim().slice(0, 600);
+  if (authorName.length < 2 || message.length < 2) {
+    res.status(400).json({ error: 'Vui lòng nhập tên và nội dung trao đổi.' });
+    return;
+  }
+  const existing = readJsonFile<StoredDealRoom[]>(DEAL_ROOMS_FILE, getDefaultDealRooms());
+  let updated: StoredDealRoom | null = null;
+  const now = new Date().toISOString();
+  const next = existing.map((r) => {
+    if (r.id.toUpperCase() !== cleanId) return r;
+    updated = {
+      ...r,
+      comments: [
+        ...r.comments,
+        {
+          id: `dc_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+          authorName,
+          authorRole: 'buyer' as const,
+          message,
+          createdAt: now,
+        },
+      ].slice(-80),
+      lastClientActivityAt: now,
+      updatedAt: now,
+    };
+    return updated;
+  });
+  if (!updated) {
+    res.status(404).json({ error: 'Không tìm thấy phòng Deal.' });
+    return;
+  }
+  writeJsonFile(DEAL_ROOMS_FILE, next);
+  res.status(201).json({ ok: true, room: updated });
+});
+
+app.post('/api/public/deal-rooms/:id/toggle-milestone', (req, res) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkPublicRateLimit(clientIp)) {
+    res.status(429).json({ error: 'Bạn thao tác quá nhanh, vui lòng thử lại sau 1 phút.' });
+    return;
+  }
+  const cleanId = String(req.params.id || '').trim().toUpperCase().slice(0, 32);
+  const milestoneId = String(req.body?.milestoneId || '').trim().slice(0, 64);
+  if (!milestoneId) {
+    res.status(400).json({ error: 'Thiếu mã cột mốc.' });
+    return;
+  }
+  const existing = readJsonFile<StoredDealRoom[]>(DEAL_ROOMS_FILE, getDefaultDealRooms());
+  let updated: StoredDealRoom | null = null;
+  const now = new Date().toISOString();
+  const next = existing.map((r) => {
+    if (r.id.toUpperCase() !== cleanId) return r;
+    updated = {
+      ...r,
+      milestones: r.milestones.map((m) =>
+        m.id === milestoneId
+          ? { ...m, done: !m.done, completedAt: !m.done ? now : undefined }
+          : m
+      ),
+      lastClientActivityAt: now,
+      updatedAt: now,
+    };
+    return updated;
+  });
+  if (!updated) {
+    res.status(404).json({ error: 'Không tìm thấy phòng Deal.' });
+    return;
+  }
+  writeJsonFile(DEAL_ROOMS_FILE, next);
+  res.json({ ok: true, room: updated });
+});
+
+// ============================================================================
+// ENTERPRISE PRO 5: UNIFIED MONTHLY PAYROLL ENGINE & PAYSLIPS
+// ============================================================================
+
+interface StoredStaffSalaryRule {
+  staffName: string;
+  roleTitle: string;
+  department: string;
+  bankName: string;
+  bankAccount: string;
+  baseSalaryVnd: number;
+  allowanceVnd: number;
+  hourlyOtRateVnd: number;
+  standardWorkDays: number;
+}
+
+interface StoredPayrollLineItem {
+  staffName: string;
+  roleTitle: string;
+  department: string;
+  bankName: string;
+  bankAccount: string;
+  workedShifts: number;
+  workedHours: number;
+  baseSalaryVnd: number;
+  allowanceVnd: number;
+  overtimePayVnd: number;
+  commissionVnd: number;
+  salesRevenueVnd: number;
+  advanceDeductionVnd: number;
+  netPayVnd: number;
+}
+
+interface StoredPayrollRun {
+  id: string;
+  monthKey: string;
+  status: 'draft' | 'finalized' | 'paid';
+  totalNetVnd: number;
+  totalBaseVnd: number;
+  totalCommissionVnd: number;
+  totalAdvanceVnd: number;
+  lines: StoredPayrollLineItem[];
+  note: string;
+  finalizedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function getDefaultPayrollConfig(): StoredStaffSalaryRule[] {
+  return [
+    {
+      staffName: 'Nguyễn Minh Khoa',
+      roleTitle: 'Trưởng nhóm Kinh doanh',
+      department: 'Kinh doanh',
+      bankName: 'Vietcombank',
+      bankAccount: '0071001298341',
+      baseSalaryVnd: 14000000,
+      allowanceVnd: 1500000,
+      hourlyOtRateVnd: 120000,
+      standardWorkDays: 26,
+    },
+    {
+      staffName: 'Trần Thảo Vy',
+      roleTitle: 'Chuyên viên Sales & CSKH',
+      department: 'Kinh doanh',
+      bankName: 'Techcombank',
+      bankAccount: '19036281904011',
+      baseSalaryVnd: 9500000,
+      allowanceVnd: 1000000,
+      hourlyOtRateVnd: 85000,
+      standardWorkDays: 26,
+    },
+    {
+      staffName: 'Lê Hoàng Nam',
+      roleTitle: 'Quản lý Kho & Điều phối',
+      department: 'Vận hành',
+      bankName: 'MB Bank',
+      bankAccount: '0888123456789',
+      baseSalaryVnd: 11000000,
+      allowanceVnd: 1200000,
+      hourlyOtRateVnd: 95000,
+      standardWorkDays: 26,
+    },
+  ];
+}
+
+app.get('/api/payroll/config', (_req, res) => {
+  const rules = readJsonFile<StoredStaffSalaryRule[]>(PAYROLL_CONFIG_FILE, getDefaultPayrollConfig());
+  res.json({ rules });
+});
+
+app.post('/api/payroll/config', (req, res) => {
+  const rawRules = Array.isArray(req.body?.rules)
+    ? (req.body.rules as Array<Record<string, unknown>>)
+    : [];
+  const clean: StoredStaffSalaryRule[] = rawRules
+    .slice(0, 60)
+    .map((r) => ({
+      staffName: String(r.staffName || '').trim().slice(0, 100),
+      roleTitle: String(r.roleTitle || 'Nhân viên').trim().slice(0, 100),
+      department: String(r.department || 'Kinh doanh').trim().slice(0, 80),
+      bankName: String(r.bankName || 'Vietcombank').trim().slice(0, 60),
+      bankAccount: String(r.bankAccount || '').trim().replace(/[^A-Za-z0-9]/g, '').slice(0, 32),
+      baseSalaryVnd: Math.max(0, Math.round(Number(r.baseSalaryVnd) || 0)),
+      allowanceVnd: Math.max(0, Math.round(Number(r.allowanceVnd) || 0)),
+      hourlyOtRateVnd: Math.max(0, Math.round(Number(r.hourlyOtRateVnd) || 0)),
+      standardWorkDays: Math.max(1, Math.min(31, Math.round(Number(r.standardWorkDays) || 26))),
+    }))
+    .filter((r) => r.staffName.length > 0);
+  if (clean.length === 0) {
+    res.status(400).json({ error: 'Cần ít nhất 1 nhân sự trong cấu hình bảng lương.' });
+    return;
+  }
+  writeJsonFile(PAYROLL_CONFIG_FILE, clean);
+  res.json({ rules: clean });
+});
+
+app.get('/api/payroll/runs', (_req, res) => {
+  const items = readJsonFile<StoredPayrollRun[]>(PAYROLL_RUNS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/payroll/runs', (req, res) => {
+  const body = req.body || {};
+  const monthKey = String(body.monthKey || '').trim();
+  if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+    res.status(400).json({ error: 'Tháng tính lương không hợp lệ (YYYY-MM).' });
+    return;
+  }
+  const rawLines = Array.isArray(body.lines)
+    ? (body.lines as Array<Record<string, unknown>>)
+    : [];
+  const lines: StoredPayrollLineItem[] = rawLines
+    .slice(0, 80)
+    .map((l) => {
+      const baseSalaryVnd = Math.max(0, Math.round(Number(l.baseSalaryVnd) || 0));
+      const allowanceVnd = Math.max(0, Math.round(Number(l.allowanceVnd) || 0));
+      const overtimePayVnd = Math.max(0, Math.round(Number(l.overtimePayVnd) || 0));
+      const commissionVnd = Math.max(0, Math.round(Number(l.commissionVnd) || 0));
+      const advanceDeductionVnd = Math.max(0, Math.round(Number(l.advanceDeductionVnd) || 0));
+      const netPayVnd = Math.max(
+        0,
+        baseSalaryVnd + allowanceVnd + overtimePayVnd + commissionVnd - advanceDeductionVnd
+      );
+      return {
+        staffName: String(l.staffName || '').trim().slice(0, 100),
+        roleTitle: String(l.roleTitle || '').trim().slice(0, 100),
+        department: String(l.department || '').trim().slice(0, 80),
+        bankName: String(l.bankName || '').trim().slice(0, 60),
+        bankAccount: String(l.bankAccount || '').trim().slice(0, 32),
+        workedShifts: Math.max(0, Math.round(Number(l.workedShifts) || 0)),
+        workedHours: Math.max(0, Math.round((Number(l.workedHours) || 0) * 10) / 10),
+        baseSalaryVnd,
+        allowanceVnd,
+        overtimePayVnd,
+        commissionVnd,
+        salesRevenueVnd: Math.max(0, Math.round(Number(l.salesRevenueVnd) || 0)),
+        advanceDeductionVnd,
+        netPayVnd,
+      };
+    })
+    .filter((l) => l.staffName.length > 0);
+
+  if (lines.length === 0) {
+    res.status(400).json({ error: 'Bảng lương phải có ít nhất 1 nhân viên.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const status =
+    body.status === 'finalized' || body.status === 'paid' ? body.status : 'draft';
+  const run: StoredPayrollRun = {
+    id: `pay_${monthKey.replace('-', '')}_${Date.now().toString(36)}`,
+    monthKey,
+    status,
+    totalNetVnd: lines.reduce((s, l) => s + l.netPayVnd, 0),
+    totalBaseVnd: lines.reduce((s, l) => s + l.baseSalaryVnd + l.allowanceVnd, 0),
+    totalCommissionVnd: lines.reduce((s, l) => s + l.commissionVnd, 0),
+    totalAdvanceVnd: lines.reduce((s, l) => s + l.advanceDeductionVnd, 0),
+    lines,
+    note: String(body.note || '').trim().slice(0, 400),
+    finalizedBy:
+      status !== 'draft'
+        ? String(body.finalizedBy || 'Ban Giám Đốc').trim().slice(0, 80)
+        : undefined,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const existing = readJsonFile<StoredPayrollRun[]>(PAYROLL_RUNS_FILE, []);
+  const next = [run, ...existing.filter((r) => r.monthKey !== monthKey)].slice(0, 36);
+  writeJsonFile(PAYROLL_RUNS_FILE, next);
+  res.status(201).json({ item: run, items: next });
+});
+
+app.patch('/api/payroll/runs/:id', (req, res) => {
+  const { id } = req.params;
+  const nextStatus =
+    req.body?.status === 'draft' ||
+    req.body?.status === 'finalized' ||
+    req.body?.status === 'paid'
+      ? (req.body.status as StoredPayrollRun['status'])
+      : null;
+  if (!nextStatus) {
+    res.status(400).json({ error: 'Trạng thái bảng lương không hợp lệ.' });
+    return;
+  }
+  const existing = readJsonFile<StoredPayrollRun[]>(PAYROLL_RUNS_FILE, []);
+  let updated: StoredPayrollRun | null = null;
+  const now = new Date().toISOString();
+  const next = existing.map((r) => {
+    if (r.id !== id) return r;
+    updated = { ...r, status: nextStatus, updatedAt: now };
+    return updated;
+  });
+  if (!updated) {
+    res.status(404).json({ error: 'Không tìm thấy kỳ bảng lương.' });
+    return;
+  }
+  writeJsonFile(PAYROLL_RUNS_FILE, next);
+  res.json({ item: updated, items: next });
+});
+
+app.delete('/api/payroll/runs/:id', (req, res) => {
+  const { id } = req.params;
+  const existing = readJsonFile<StoredPayrollRun[]>(PAYROLL_RUNS_FILE, []);
+  const next = existing.filter((r) => r.id !== id);
+  writeJsonFile(PAYROLL_RUNS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ============================================================================
 // FULL WORKSPACE JSON BACKUP & RESTORE (ADMIN)
 // ============================================================================
 
@@ -6238,6 +7542,13 @@ app.get('/api/admin/backup', (_req, res) => {
       dripJourneys: readJsonFile(DRIP_JOURNEYS_FILE, getDefaultDripJourneys()),
       insidePosts: readJsonFile(INSIDE_POSTS_FILE, getDefaultInsidePosts()),
       companyAssets: readJsonFile(COMPANY_ASSETS_FILE, getDefaultCompanyAssets()),
+      vatInvoices: readJsonFile(VAT_INVOICES_FILE, getDefaultVatInvoices()),
+      warehouses: readJsonFile(WAREHOUSES_FILE, getDefaultWarehouses()),
+      stockTransfers: readJsonFile(STOCK_TRANSFERS_FILE, getDefaultStockTransfers()),
+      fieldVisits: readJsonFile(FIELD_VISITS_FILE, getDefaultFieldVisits()),
+      dealRooms: readJsonFile(DEAL_ROOMS_FILE, getDefaultDealRooms()),
+      payrollConfig: readJsonFile(PAYROLL_CONFIG_FILE, getDefaultPayrollConfig()),
+      payrollRuns: readJsonFile(PAYROLL_RUNS_FILE, []),
       shipments: readJsonFile(SHIPMENTS_FILE, {}),
       playbooks: readJsonFile(PLAYBOOKS_FILE, DEFAULT_PLAYBOOKS),
       publicCatalog: readJsonFile(PUBLIC_CATALOG_FILE, DEFAULT_PUBLIC_CATALOG),
@@ -6284,6 +7595,13 @@ app.post('/api/admin/restore', (req, res) => {
     ['dripJourneys', DRIP_JOURNEYS_FILE, 60],
     ['insidePosts', INSIDE_POSTS_FILE, 200],
     ['companyAssets', COMPANY_ASSETS_FILE, 300],
+    ['vatInvoices', VAT_INVOICES_FILE, 400],
+    ['warehouses', WAREHOUSES_FILE, 40],
+    ['stockTransfers', STOCK_TRANSFERS_FILE, 300],
+    ['fieldVisits', FIELD_VISITS_FILE, 400],
+    ['dealRooms', DEAL_ROOMS_FILE, 150],
+    ['payrollConfig', PAYROLL_CONFIG_FILE, 60],
+    ['payrollRuns', PAYROLL_RUNS_FILE, 36],
     ['playbooks', PLAYBOOKS_FILE, 200],
     ['callLogs', CALL_LOGS_FILE, 400],
   ];
