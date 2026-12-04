@@ -3,6 +3,48 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <script>
+      (function () {
+        function isExternalExtensionError(msg, stack, filename) {
+          var text = String(msg || '') + '\n' + String(stack || '') + '\n' + String(filename || '');
+          return (
+            text.indexOf('chrome-extension://') !== -1 ||
+            text.indexOf('moz-extension://') !== -1 ||
+            text.indexOf('safari-extension://') !== -1 ||
+            text.indexOf('Failed to connect to MetaMask') !== -1
+          );
+        }
+        window.addEventListener(
+          'error',
+          function (event) {
+            if (
+              isExternalExtensionError(
+                event.message,
+                event.error && event.error.stack,
+                event.filename
+              )
+            ) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+        window.addEventListener(
+          'unhandledrejection',
+          function (event) {
+            var reason = event.reason;
+            var msg = typeof reason === 'string' ? reason : reason && reason.message;
+            var stack = reason && reason.stack;
+            if (isExternalExtensionError(msg, stack, '')) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+      })();
+    </script>
     <title>KovaCRM — Omni-Channel Sales & Customer Care</title>
     <meta
       name="description"

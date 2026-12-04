@@ -14,6 +14,7 @@ import type {
   StaffPermissionConfig,
   UserRole,
 } from '../types';
+import { notifyStaffPermissionsChanged } from '../utils/staffPermissions';
 
 interface TeamShiftsPermissionsPanelProps {
   lang: Language;
@@ -150,6 +151,7 @@ export const TeamShiftsPermissionsPanel: React.FC<TeamShiftsPermissionsPanelProp
       const data = await res.json();
       if (res.ok && data.config) {
         setPerms(data.config);
+        notifyStaffPermissionsChanged(data.config);
         setPermsSaved(true);
         setTimeout(() => setPermsSaved(false), 2400);
       }
@@ -319,6 +321,10 @@ export const TeamShiftsPermissionsPanel: React.FC<TeamShiftsPermissionsPanelProp
                 ['canExportExcel', lang === 'vi' ? 'Cho phép xuất danh sách Excel/PDF' : 'Export Excel / PDF'],
                 ['canDeleteRecords', lang === 'vi' ? 'Cho phép xóa Khách / Đơn hàng' : 'Delete CRM Records'],
                 ['canManageInventory', lang === 'vi' ? 'Cho phép điều chỉnh Tồn kho' : 'Adjust Inventory Stock'],
+                [
+                  'maskCustomerPhones',
+                  lang === 'vi' ? 'Che SĐT khách hàng (Chống lộ Data)' : 'Mask Customer Phones (Anti-Leak)',
+                ],
               ] as Array<[keyof StaffPermissionConfig, string]>
             ).map(([key, label]) => {
               const checked = Boolean(perms[key]);

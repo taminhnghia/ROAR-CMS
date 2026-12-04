@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BarChart3,
   Boxes,
+  Briefcase,
   CalendarClock,
   Command,
   LayoutDashboard,
@@ -10,13 +11,16 @@ import {
   ScanLine,
   Search,
   Settings,
+  ShieldCheck,
   ShoppingBag,
+  ShoppingCart,
+  Smartphone,
   Users,
   X,
   Zap,
 } from 'lucide-react';
 import { formatCurrency } from '../i18n';
-import type { Language, Lead, Order, ProductItem, TaskReminder, UserRole } from '../types';
+import type { Language, Lead, Order, ProductItem, TaskReminder, UserRole, WarrantyRecord } from '../types';
 
 interface CommandPaletteModalProps {
   open: boolean;
@@ -30,6 +34,7 @@ interface CommandPaletteModalProps {
   onNavigate: (tab: string) => void;
   onSelectLeadSearch: (query: string) => void;
   onTriggerSlipScanner: () => void;
+  onOpenClientHubPreview?: (phone: string) => void;
 }
 
 interface PaletteResult {
@@ -53,16 +58,24 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onNavigate,
   onSelectLeadSearch,
   onTriggerSlipScanner,
+  onOpenClientHubPreview,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [warranties, setWarranties] = useState<WarrantyRecord[]>([]);
 
   useEffect(() => {
     if (open) {
       setQuery('');
       setActiveIndex(0);
       setTimeout(() => inputRef.current?.focus(), 30);
+      fetch('/api/warranties')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (Array.isArray(d?.items)) setWarranties(d.items);
+        })
+        .catch(() => {});
     }
   }, [open]);
 
@@ -106,10 +119,21 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         },
       },
       {
+        id: 'nav_pos',
+        group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
+        title: lang === 'vi' ? 'POS Bán lẻ tại quầy & In bill K80' : 'Retail POS & K80 Thermal Receipt',
+        subtitle: 'Barcode · VietQR · Held Carts · Offline Queue',
+        icon: ShoppingCart,
+        run: () => {
+          onNavigate('pos');
+          onClose();
+        },
+      },
+      {
         id: 'nav_orders',
         group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-        title: lang === 'vi' ? 'Đơn hàng, Công nợ & Tuyến giao hàng' : 'Orders, AR Aging & Delivery Routes',
-        subtitle: `${orders.length} orders`,
+        title: lang === 'vi' ? 'Đơn hàng, Công nợ, Sổ quỹ P&L & Bảo hành' : 'Orders, AR Credit, Cashflow P&L & Warranty',
+        subtitle: `${orders.length} orders · VietQR · e-Invoice · Serial QR`,
         icon: ShoppingBag,
         run: () => {
           onNavigate('orders');
@@ -119,11 +143,22 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       {
         id: 'nav_inventory',
         group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-        title: lang === 'vi' ? 'Kho hàng, SKU & Giá vốn' : 'Inventory & COGS',
+        title: lang === 'vi' ? 'Kho hàng, PO NCC, Đa kho & Lô FEFO' : 'Inventory, PO, Multi-Warehouse & FEFO',
         subtitle: `${products.length} SKUs`,
         icon: Boxes,
         run: () => {
           onNavigate('inventory');
+          onClose();
+        },
+      },
+      {
+        id: 'nav_operations',
+        group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
+        title: lang === 'vi' ? 'Điều hành, Phân đội Sales DMS & Bảng lương' : 'Operations, Sales Squads & Payroll',
+        subtitle: 'Projects · SOP · OKR · Payroll',
+        icon: Briefcase,
+        run: () => {
+          onNavigate('operations');
           onClose();
         },
       },
@@ -252,9 +287,50 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           });
         }
       }
+
+      for (const w of warranties) {
+        if (
+          w.serialNumber.toLowerCase().includes(q) ||
+          w.warrantyCode.toLowerCase().includes(q) ||
+          w.customerName.toLowerCase().includes(q) ||
+          w.customerPhone.includes(q) ||
+          w.productName.toLowerCase().includes(q)
+        ) {
+          list.push({
+            id: `war_${w.id}`,
+            group: lang === 'vi' ? 'Bảo hành điện tử' : 'e-Warranty',
+            title: `${w.serialNumber} · ${w.productName}`,
+            subtitle: `${w.customerName} (${w.customerPhone}) · HSD ${w.expiryDate}`,
+            icon: ShieldCheck,
+            run: () => {
+              if (onOpenClientHubPreview && w.customerPhone) {
+                onOpenClientHubPreview(w.customerPhone);
+              } else {
+                onNavigate('orders');
+              }
+              onClose();
+            },
+          });
+        }
+      }
+
+      const digitsOnly = q.replace(/[^\d]/g, '');
+      if (digitsOnly.length >= 8 && onOpenClientHubPreview) {
+        list.push({
+          id: `hub_${digitsOnly}`,
+          group: lang === 'vi' ? 'Cổng khách hàng' : 'Client Hub',
+          title: lang === 'vi' ? `Mở Cổng khách hàng (?hub=${digitsOnly})` : `Open Client Hub (${digitsOnly})`,
+          subtitle: lang === 'vi' ? 'Tra cứu Điểm VIP, Đơn, Bảo hành, HĐĐT & Ký số' : 'Loyalty, Orders, Warranty & eContract',
+          icon: Smartphone,
+          run: () => {
+            onOpenClientHubPreview(digitsOnly);
+            onClose();
+          },
+        });
+      }
     }
 
-    return list.slice(0, 14);
+    return list.slice(0, 16);
   }, [
     query,
     lang,
@@ -263,10 +339,12 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     orders,
     products,
     tasks,
+    warranties,
     onClose,
     onNavigate,
     onSelectLeadSearch,
     onTriggerSlipScanner,
+    onOpenClientHubPreview,
   ]);
 
   useEffect(() => {
@@ -308,8 +386,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
               lang === 'vi'
-                ? 'Tìm nhanh khách hàng, SĐT, mã đơn, mã SKU hoặc thao tác...'
-                : 'Jump to customer, phone, order code, SKU, or quick action...'
+                ? 'Tìm nhanh khách, SĐT, mã đơn, mã SKU, Serial bảo hành hoặc thao tác...'
+                : 'Jump to customer, phone, order, SKU, warranty serial, or action...'
             }
             className="flex-1 bg-transparent text-sm text-slate-900 dark:text-white focus:outline-none"
           />

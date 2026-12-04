@@ -8,10 +8,12 @@ import {
   Clock,
   Copy,
   CreditCard,
+  FileCheck2,
   FileDown,
   FileSignature,
   FileText,
   Mail,
+  PackageCheck,
   Phone,
   Plus,
   Printer,
@@ -20,16 +22,19 @@ import {
   ScanLine,
   Search,
   Send,
+  ShieldCheck,
   ShoppingBag,
   Star,
   Store,
   Trash2,
   Truck,
+  Wallet,
   Wrench,
   X,
 } from 'lucide-react';
 import { formatCurrency, getT } from '../i18n';
 import type {
+  B2BCreditLimitRecord,
   Language,
   Lead,
   Order,
@@ -72,6 +77,10 @@ import { ApprovalWorkflowPanel } from './ApprovalWorkflowPanel';
 import { VatBankReconcilePanel } from './VatBankReconcilePanel';
 import { DealRoomsPanel } from './DealRoomsPanel';
 import { WholesalePartnersPanel } from './WholesalePartnersPanel';
+import { EcommerceShippingPanel } from './EcommerceShippingPanel';
+import { EInvoiceEContractPanel } from './EInvoiceEContractPanel';
+import { CashflowPnlPanel } from './CashflowPnlPanel';
+import { WarrantyManagerPanel } from './WarrantyManagerPanel';
 import { exportSingleOrderInvoicePdf } from '../utils/quotePdfGenerator';
 import { recordAuditLog } from '../utils/operationsHelpers';
 
@@ -90,6 +99,9 @@ interface OrdersViewProps {
   onOpenCsatPreview?: (params: { orderCode: string; customerName: string; customerPhone: string }) => void;
   onOpenDealRoomPreview?: (dealId: string) => void;
   onOpenB2BPreview?: (code: string) => void;
+  onOpenEContractPreview?: (code: string) => void;
+  onOpenClientHubPreview?: (phone: string) => void;
+  defaultCogsPercent?: number;
 }
 
 const PAYMENT_METHODS: PaymentMethod[] = [
@@ -136,22 +148,33 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   onOpenCsatPreview,
   onOpenDealRoomPreview,
   onOpenB2BPreview,
+  onOpenEContractPreview,
+  onOpenClientHubPreview,
+  defaultCogsPercent = 45,
 }) => {
   const t = getT(lang);
 
-  const [orderTab, setOrderTab] = useState<
+  type OrderSubTab =
     | 'ledger'
-    | 'aging'
-    | 'routes'
     | 'quotes'
-    | 'contracts'
-    | 'vat'
     | 'dealrooms'
     | 'b2b'
+    | 'ecommerce'
+    | 'routes'
+    | 'cashflow'
+    | 'aging'
+    | 'einvoice'
+    | 'vat'
+    | 'contracts'
     | 'approvals'
+    | 'warranty'
     | 'tickets'
-    | 'csat'
-  >('ledger');
+    | 'csat';
+
+  type OrderGroupKey = 'commerce' | 'logistics' | 'finance' | 'aftersales';
+
+  const [orderTab, setOrderTab] = useState<OrderSubTab>('ledger');
+  const [orderGroup, setOrderGroup] = useState<OrderGroupKey>('commerce');
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const [orderSearch, setOrderSearch] = useState('');
   const [paymentFilter, setPaymentFilter] = useState<'all' | 'unpaid' | 'paid' | 'refunded'>('all');
@@ -170,6 +193,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const [qrPayload, setQrPayload] = useState('');
   const [copiedPayload, setCopiedPayload] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [creditLimits, setCreditLimits] = useState<B2BCreditLimitRecord[]>([]);
+  const [overrideCreditBlock, setOverrideCreditBlock] = useState(false);
 
   useEffect(() => {
     fetch('/api/shipments')
@@ -178,6 +203,13 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         if (d?.shipments && typeof d.shipments === 'object') {
           setShipmentsMap(d.shipments as Record<string, ShipmentRecord>);
         }
+      })
+      .catch(() => {});
+
+    fetch('/api/credit-limits')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.items)) setCreditLimits(d.items as B2BCreditLimitRecord[]);
       })
       .catch(() => {});
 
@@ -264,9 +296,33 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     setTimeout(() => setBankSaved(false), 2000);
   };
 
+  const creditCheck = useMemo(() => {
+    const cleanPhone = customerPhone.replace(/[^\d]/g, '').replace(/^84/, '0');
+    if (cleanPhone.length < 8) return null;
+    const matched = creditLimits.find(
+      (c) => c.customerPhone.replace(/[^\d]/g, '').replace(/^84/, '0') === cleanPhone
+    );
+    if (!matched) return null;
+    const currentDebtVnd = orders
+      .filter(
+        (o) =>
+          o.paymentStatus === 'unpaid' &&
+          o.orderStatus !== 'cancelled' &&
+          o.currency === 'VND' &&
+          o.customerPhone.replace(/[^\d]/g, '').replace(/^84/, '0') === cleanPhone
+      )
+      .reduce((s, o) => s + o.amount, 0);
+    const orderVnd = currency === 'VND' ? Number(amount) || 0 : (Number(amount) || 0) * USD_VND_RATE;
+    const projectedDebtVnd = currentDebtVnd + orderVnd;
+    const exceeded = projectedDebtVnd > matched.creditLimitVnd;
+    const blocked = exceeded && matched.blockOverLimit && !(effectiveRole === 'manager' && overrideCreditBlock);
+    return { limit: matched, currentDebtVnd, projectedDebtVnd, exceeded, blocked };
+  }, [customerPhone, amount, currency, creditLimits, orders, effectiveRole, overrideCreditBlock]);
+
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customerName.trim() || !customerPhone.trim()) return;
+    if (creditCheck?.blocked) return;
     setBusy(true);
     try {
       await createOrder(uid, {
@@ -499,149 +555,114 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         </div>
       </div>
 
-      {/* Sub-navigation: Ledger | AR Aging | Delivery Route Planner */}
-      <div className="flex sm:inline-flex items-center gap-1 p-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar w-full sm:w-auto max-w-full">
-        <button
-          type="button"
-          onClick={() => setOrderTab('ledger')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-            orderTab === 'ledger'
-              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <ShoppingBag className="w-3.5 h-3.5" />
-          <span>{lang === 'vi' ? `Sổ Đơn Hàng (${orders.length})` : `Order Ledger (${orders.length})`}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setOrderTab('aging')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-            orderTab === 'aging'
-              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Clock className="w-3.5 h-3.5" />
-          <span>
-            {lang === 'vi'
-              ? `Công nợ & Tuổi nợ (${orders.filter((o) => o.paymentStatus === 'unpaid' && o.orderStatus !== 'cancelled').length})`
-              : `AR Aging (${orders.filter((o) => o.paymentStatus === 'unpaid' && o.orderStatus !== 'cancelled').length})`}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setOrderTab('routes')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-            orderTab === 'routes'
-              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Truck className="w-3.5 h-3.5" />
-          <span>{lang === 'vi' ? 'Tuyến Giao Hàng (Maps)' : 'Delivery Routes (Maps)'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setOrderTab('quotes')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-            orderTab === 'quotes'
-              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <FileSignature className="w-3.5 h-3.5" />
-          <span>{lang === 'vi' ? 'Báo giá Ký Online' : 'E-Sign Proposals'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setOrderTab('contracts')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-            orderTab === 'contracts'
-              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Repeat className="w-3.5 h-3.5" />
-          <span>{lang === 'vi' ? 'Hợp đồng Định kỳ' : 'Recurring Contracts'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setOrderTab('approvals')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-            orderTab === 'approvals'
-              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <ClipboardCheck className="w-3.5 h-3.5" />
-          <span>
-            {lang === 'vi'
-              ? `Phê duyệt (${pendingApprovalsCount})`
-              : `Approvals (${pendingApprovalsCount})`}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setOrderTab('tickets')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-            orderTab === 'tickets'
-              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Wrench className="w-3.5 h-3.5" />
-          <span>{lang === 'vi' ? 'Bảo hành & Khiếu nại (RMA)' : 'Warranty & RMA Tickets'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setOrderTab('csat')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-            orderTab === 'csat'
-              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Star className="w-3.5 h-3.5" />
-          <span>{lang === 'vi' ? 'Khảo sát CSAT / NPS' : 'CSAT / NPS'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setOrderTab('vat')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-            orderTab === 'vat'
-              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <FileText className="w-3.5 h-3.5" />
-          <span>{lang === 'vi' ? 'Hóa đơn VAT & Sao kê' : 'VAT & Bank Match'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setOrderTab('dealrooms')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-            orderTab === 'dealrooms'
-              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Briefcase className="w-3.5 h-3.5" />
-          <span>{lang === 'vi' ? 'Phòng Deal B2B' : 'B2B Deal Rooms'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setOrderTab('b2b')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-            orderTab === 'b2b'
-              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Store className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-          <span>{lang === 'vi' ? 'Cổng Sỉ B2B 24/7' : 'B2B Wholesale Portal'}</span>
-        </button>
-      </div>
+      {/* Categorized 2-Level Workspace Sub-navigation */}
+      {(() => {
+        const unpaidCount = orders.filter(
+          (o) => o.paymentStatus === 'unpaid' && o.orderStatus !== 'cancelled'
+        ).length;
+        const groups: Array<{
+          key: OrderGroupKey;
+          label: string;
+          tabs: Array<{
+            id: OrderSubTab;
+            label: string;
+            icon: React.ComponentType<{ className?: string }>;
+            accent?: string;
+          }>;
+        }> = [
+          {
+            key: 'commerce',
+            label: lang === 'vi' ? 'Giao dịch & B2B' : 'Sales & B2B',
+            tabs: [
+              { id: 'ledger', label: lang === 'vi' ? `Sổ Đơn (${orders.length})` : `Ledger (${orders.length})`, icon: ShoppingBag },
+              { id: 'quotes', label: lang === 'vi' ? 'Báo giá Ký Online' : 'Proposals', icon: FileSignature },
+              { id: 'dealrooms', label: lang === 'vi' ? 'Phòng Deal B2B' : 'Deal Rooms', icon: Briefcase },
+              { id: 'b2b', label: lang === 'vi' ? 'Cổng Sỉ B2B 24/7' : 'B2B Portal', icon: Store, accent: 'text-blue-600 dark:text-blue-400' },
+            ],
+          },
+          {
+            key: 'logistics',
+            label: lang === 'vi' ? 'Sàn TMĐT & Giao vận' : 'Marketplaces & Shipping',
+            tabs: [
+              { id: 'ecommerce', label: lang === 'vi' ? 'Sàn TMĐT & GHN/GHTK' : 'Shopee/TikTok & Shipping', icon: PackageCheck, accent: 'text-orange-600 dark:text-orange-400' },
+              { id: 'routes', label: lang === 'vi' ? 'Tuyến Giao Hàng (Maps)' : 'Delivery Routes', icon: Truck },
+            ],
+          },
+          {
+            key: 'finance',
+            label: lang === 'vi' ? 'Tài chính & Pháp lý' : 'Finance & Legal',
+            tabs: [
+              { id: 'cashflow', label: lang === 'vi' ? 'Sổ quỹ & Lãi/Lỗ P&L' : 'Cashflow & P&L', icon: Wallet, accent: 'text-emerald-600 dark:text-emerald-400' },
+              { id: 'aging', label: lang === 'vi' ? `Công nợ (${unpaidCount})` : `AR Aging (${unpaidCount})`, icon: Clock },
+              { id: 'einvoice', label: lang === 'vi' ? 'HĐĐT ND123 & Ký số' : 'e-Invoice & eContract', icon: FileCheck2, accent: 'text-emerald-600 dark:text-emerald-400' },
+              { id: 'vat', label: lang === 'vi' ? 'VAT & Sao kê NH' : 'VAT & Bank Match', icon: FileText },
+              { id: 'contracts', label: lang === 'vi' ? 'HĐ Định kỳ' : 'Recurring', icon: Repeat },
+              { id: 'approvals', label: lang === 'vi' ? `Phê duyệt (${pendingApprovalsCount})` : `Approvals (${pendingApprovalsCount})`, icon: ClipboardCheck },
+            ],
+          },
+          {
+            key: 'aftersales',
+            label: lang === 'vi' ? 'Hậu mãi & Bảo hành' : 'After-Sales & Warranty',
+            tabs: [
+              { id: 'warranty', label: lang === 'vi' ? 'Bảo hành Điện tử QR' : 'e-Warranty & QR', icon: ShieldCheck, accent: 'text-emerald-600 dark:text-emerald-400' },
+              { id: 'tickets', label: lang === 'vi' ? 'Ticket & Khiếu nại' : 'RMA Tickets', icon: Wrench },
+              { id: 'csat', label: lang === 'vi' ? 'Khảo sát CSAT / NPS' : 'CSAT / NPS', icon: Star },
+            ],
+          },
+        ];
+        const activeGroupObj = groups.find((g) => g.key === orderGroup) || groups[0];
+        return (
+          <div className="space-y-2">
+            {/* Level 1: Category Group Switcher */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {groups.map((g) => {
+                const isGroupActive = g.key === orderGroup;
+                return (
+                  <button
+                    key={g.key}
+                    type="button"
+                    onClick={() => {
+                      setOrderGroup(g.key);
+                      if (!g.tabs.some((tb) => tb.id === orderTab)) {
+                        setOrderTab(g.tabs[0].id);
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                      isGroupActive
+                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
+                        : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {g.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Level 2: Focused Sub-Tabs Inside Selected Group */}
+            <div className="flex sm:inline-flex items-center gap-1 p-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar w-full sm:w-auto max-w-full">
+              {activeGroupObj.tabs.map((tb) => {
+                const Icon = tb.icon;
+                return (
+                  <button
+                    key={tb.id}
+                    type="button"
+                    onClick={() => setOrderTab(tb.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      orderTab === tb.id
+                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Icon className={`w-3.5 h-3.5 ${tb.accent || ''}`} />
+                    <span>{tb.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Collapsible Merchant VietQR / E-Wallet Configuration */}
       {showBankConfig && (
@@ -825,6 +846,44 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         <WholesalePartnersPanel
           lang={lang}
           onOpenB2BPreview={(code) => onOpenB2BPreview?.(code)}
+        />
+      )}
+
+      {orderTab === 'ecommerce' && (
+        <EcommerceShippingPanel
+          uid={uid}
+          actorName={actorName}
+          lang={lang}
+          orders={orders}
+          onRefreshProducts={onRefreshProducts}
+        />
+      )}
+
+      {orderTab === 'einvoice' && (
+        <EInvoiceEContractPanel
+          actorName={actorName}
+          lang={lang}
+          orders={orders}
+          onOpenEContractPreview={onOpenEContractPreview}
+        />
+      )}
+
+      {orderTab === 'cashflow' && (
+        <CashflowPnlPanel
+          actorName={actorName}
+          lang={lang}
+          orders={orders}
+          defaultCogsPercent={defaultCogsPercent}
+        />
+      )}
+
+      {orderTab === 'warranty' && (
+        <WarrantyManagerPanel
+          actorName={actorName}
+          lang={lang}
+          orders={orders}
+          products={products}
+          onOpenClientHubPreview={onOpenClientHubPreview}
         />
       )}
 
@@ -1453,6 +1512,42 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               </select>
             </div>
 
+            {creditCheck?.exceeded && (
+              <div className="rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-800 dark:text-rose-200 space-y-1.5">
+                <div className="font-bold">
+                  {lang === 'vi'
+                    ? `Cảnh báo vượt hạn mức công nợ B2B (${creditCheck.limit.customerName})`
+                    : `B2B Credit Limit Exceeded (${creditCheck.limit.customerName})`}
+                </div>
+                <div className="font-mono-num text-[11px]">
+                  {lang === 'vi'
+                    ? `Nợ hiện tại: ${formatCurrency(creditCheck.currentDebtVnd, 'VND')} + Đơn mới → ${formatCurrency(creditCheck.projectedDebtVnd, 'VND')} / Hạn mức ${formatCurrency(creditCheck.limit.creditLimitVnd, 'VND')}`
+                    : `Projected AR ${formatCurrency(creditCheck.projectedDebtVnd, 'VND')} exceeds limit ${formatCurrency(creditCheck.limit.creditLimitVnd, 'VND')}`}
+                </div>
+                {creditCheck.limit.blockOverLimit && effectiveRole === 'manager' ? (
+                  <label className="inline-flex items-center gap-2 pt-1 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={overrideCreditBlock}
+                      onChange={(e) => setOverrideCreditBlock(e.target.checked)}
+                      className="w-3.5 h-3.5 accent-rose-600"
+                    />
+                    <span>
+                      {lang === 'vi'
+                        ? 'Quản lý phê duyệt ngoại lệ cho phép lên đơn vượt hạn mức'
+                        : 'Manager override: approve order above credit limit'}
+                    </span>
+                  </label>
+                ) : creditCheck.limit.blockOverLimit ? (
+                  <div className="text-[11px] font-semibold">
+                    {lang === 'vi'
+                      ? 'Hệ thống đang khóa lên đơn cho Nhân viên. Vui lòng thu hồi công nợ cũ hoặc báo Quản lý duyệt ngoại lệ.'
+                      : 'Order creation blocked for Staff until overdue debt is cleared or approved by Manager.'}
+                  </div>
+                ) : null}
+              </div>
+            )}
+
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -1463,7 +1558,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={busy}
+                disabled={busy || Boolean(creditCheck?.blocked)}
                 className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
               >
                 {t.common.save}

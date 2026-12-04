@@ -14,8 +14,9 @@ import {
   AlertTriangle,
   X,
   CheckCheck,
+  Zap,
 } from 'lucide-react';
-import { Language, Order, VatInvoiceRecord, VatInvoiceStatus } from '../types';
+import { Language, Order, VatInvoiceRecord, VatInvoiceStatus, VietQrWebhookLogRecord } from '../types';
 import { updateOrderStatus } from '../services/crmService';
 import { formatCurrency } from '../i18n';
 
@@ -87,13 +88,28 @@ export const VatBankReconcilePanel: React.FC<VatBankReconcilePanelProps> = ({
   const [reconcilingIds, setReconcilingIds] = useState<Record<string, boolean>>({});
   const [bulkBusy, setBulkBusy] = useState(false);
 
+  // Live VietQR Auto-Reconcile Webhook state
+  const [vietqrLogs, setVietqrLogs] = useState<VietQrWebhookLogRecord[]>([]);
+  const [vqrOrderId, setVqrOrderId] = useState('');
+  const [vqrBankCode, setVqrBankCode] = useState('VCB');
+  const [vqrAmount, setVqrAmount] = useState('');
+  const [vqrMemo, setVqrMemo] = useState('');
+  const [vqrBusy, setVqrBusy] = useState(false);
+
   const loadInvoices = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/vat-invoices');
-      if (res.ok) {
-        const data = await res.json();
+      const [invRes, vqrRes] = await Promise.all([
+        fetch('/api/vat-invoices'),
+        fetch('/api/bank/vietqr-logs'),
+      ]);
+      if (invRes.ok) {
+        const data = await invRes.json();
         setInvoices(Array.isArray(data.items) ? data.items : []);
+      }
+      if (vqrRes.ok) {
+        const data = await vqrRes.json();
+        setVietqrLogs(Array.isArray(data.items) ? data.items : []);
       }
     } catch {
       // ignore
@@ -105,6 +121,86 @@ export const VatBankReconcilePanel: React.FC<VatBankReconcilePanelProps> = ({
   useEffect(() => {
     loadInvoices();
   }, []);
+
+  const handleExportMisaHtkkExcel = () => {
+    const rows = invoices.map((inv, idx) => ({
+      STT: idx + 1,
+      'Ký hiệu hóa đơn': inv.serialCode || '1C26TKV',
+      'Số hóa đơn': inv.invoiceNumber,
+      'Ngày lập': (inv.issuedAt || inv.createdAt).slice(0, 10),
+      'Tên người mua': inv.companyName,
+      'Mã số thuế': inv.taxCode,
+      'Địa chỉ': inv.billingAddress || '',
+      'Mã đơn tham chiếu': inv.orderCode,
+      'Doanh số chưa thuế (VND)': inv.subtotalVnd,
+      'Thuế suất GTGT (%)': inv.vatRatePct,
+      'Tiền thuế GTGT (VND)': inv.vatAmountVnd,
+      'Tổng tiền thanh toán (VND)': inv.totalVnd,
+      'Trạng thái': inv.status,
+    }));
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(rows);
+    XLSX.utils.book_append_sheet(wb, ws, 'BangKe_BanRa_MISA_HTKK');
+    XLSX.writeFile(wb, `KovaCRM-BangKe-VAT-MISA-HTKK-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    flash(
+      'ok',
+      isVi
+        ? `Đã xuất Bảng kê Hóa đơn đầu ra chuẩn MISA/HTKK (${rows.length} dòng).`
+        : `Exported MISA/HTKK VAT ledger (${rows.length} rows).`
+    );
+  };
+
+  const handleTriggerVietQrWebhook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = Number(vqrAmount) || 0;
+    if (amt <= 0 || !vqrMemo.trim()) return;
+    setVqrBusy(true);
+    try {
+      const upperMemo = vqrMemo.toUpperCase();
+      const matchedOrder =
+        orders.find((o) => o.id === vqrOrderId) ||
+        orders.find((o) => o.orderCode && upperMemo.includes(o.orderCode.toUpperCase()));
+
+      const res = await fetch('/api/bank/vietqr-webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bankCode: vqrBankCode,
+          amountVnd: amt,
+          memo: vqrMemo.trim(),
+          matchedOrderCode: matchedOrder?.orderCode,
+          customerName: matchedOrder?.customerName,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        flash('err', data.error || 'Lỗi xử lý webhook VietQR.');
+        return;
+      }
+      if (Array.isArray(data.items)) setVietqrLogs(data.items);
+      if (matchedOrder && matchedOrder.paymentStatus !== 'paid') {
+        await updateOrderStatus(uid, matchedOrder, {
+          paymentStatus: 'paid',
+          orderStatus: matchedOrder.orderStatus === 'pending' ? 'confirmed' : matchedOrder.orderStatus,
+        });
+      }
+      setVqrOrderId('');
+      setVqrAmount('');
+      setVqrMemo('');
+      flash(
+        'ok',
+        matchedOrder
+          ? isVi
+            ? `VietQR tự động khớp đơn ${matchedOrder.orderCode} · Đã gạch nợ & tạo Phiếu thu ${data.item?.cashflowVoucherCode || ''}!`
+            : `VietQR auto-matched ${matchedOrder.orderCode} & posted Cashflow voucher!`
+          : isVi
+            ? 'Đã ghi nhận biến động số dư VietQR (chưa khớp mã đơn).'
+            : 'Recorded VietQR transfer log (unmatched).'
+      );
+    } finally {
+      setVqrBusy(false);
+    }
+  };
 
   const flash = (type: 'ok' | 'err', text: string) => {
     setFeedback({ type, text });
@@ -556,18 +652,29 @@ export const VatBankReconcilePanel: React.FC<VatBankReconcilePanelProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-slate-500 dark:text-slate-400">
               {isVi ? 'Ký hiệu mẫu: 1C26TKV · Hỗ trợ thuế suất 0%, 5%, 8%, 10%' : 'Series 1C26TKV · Supports 0/5/8/10% VAT'}
             </span>
-            <button
-              type="button"
-              onClick={() => setShowForm((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              {isVi ? 'Tạo hóa đơn VAT' : 'New VAT Invoice'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportMisaHtkkExcel}
+                disabled={invoices.length === 0}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {isVi ? 'Xuất Bảng kê MISA / HTKK (.xlsx)' : 'Export MISA / Tax Excel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowForm((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {isVi ? 'Tạo hóa đơn VAT' : 'New VAT Invoice'}
+              </button>
+            </div>
           </div>
 
           {showForm && (
@@ -817,8 +924,117 @@ export const VatBankReconcilePanel: React.FC<VatBankReconcilePanelProps> = ({
           </div>
         </div>
       ) : (
-        /* Bank Statement Auto-Reconciliation */
+        /* Bank Statement & Real-Time VietQR Auto-Reconciliation */
         <div className="space-y-4">
+          {/* Real-time VietQR Webhook Auto-Match */}
+          <form
+            onSubmit={handleTriggerVietQrWebhook}
+            className="bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-900/70 rounded-xl p-4 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <Zap className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  {isVi
+                    ? 'Đối soát Biến động Số dư VietQR Tự động (Webhook → Gạch nợ + Sổ quỹ)'
+                    : 'Real-Time VietQR Auto-Reconcile Webhook'}
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {isVi
+                    ? 'Endpoint Webhook: POST /api/bank/vietqr-webhook · Khi ngân hàng báo có đúng mã đơn, hệ thống tự gạch nợ & tạo Phiếu thu Sổ quỹ.'
+                    : 'POST /api/bank/vietqr-webhook auto-matches order codes, marks orders paid, and posts Cashflow inflow vouchers.'}
+                </p>
+              </div>
+              <span className="font-mono-num text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                {vietqrLogs.length} {isVi ? 'giao dịch đã khớp' : 'webhook logs'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 text-xs">
+              <select
+                value={vqrOrderId}
+                onChange={(e) => {
+                  const oid = e.target.value;
+                  setVqrOrderId(oid);
+                  const found = orders.find((o) => o.id === oid);
+                  if (found) {
+                    setVqrAmount(String(found.amount));
+                    setVqrMemo(`TT VIETQR ${found.orderCode} ${found.customerPhone}`);
+                    if (found.bankCode) setVqrBankCode(found.bankCode);
+                  }
+                }}
+                className="sm:col-span-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-slate-900 dark:text-white"
+              >
+                <option value="">
+                  {isVi ? '-- Chọn nhanh đơn chưa thu để test --' : '-- Pick unpaid order to test --'}
+                </option>
+                {orders
+                  .filter((o) => o.paymentStatus === 'unpaid' && o.orderStatus !== 'cancelled')
+                  .slice(0, 30)
+                  .map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.orderCode} · {o.customerName} ({formatVnd(o.amount)})
+                    </option>
+                  ))}
+              </select>
+              <input
+                value={vqrBankCode}
+                onChange={(e) => setVqrBankCode(e.target.value)}
+                placeholder="VCB"
+                className="sm:col-span-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 font-mono-num text-center text-slate-900 dark:text-white"
+              />
+              <input
+                type="number"
+                required
+                min={1000}
+                value={vqrAmount}
+                onChange={(e) => setVqrAmount(e.target.value)}
+                placeholder={isVi ? 'Số tiền CK (VND)' : 'Amount (VND)'}
+                className="sm:col-span-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 font-mono-num text-slate-900 dark:text-white"
+              />
+              <input
+                required
+                value={vqrMemo}
+                onChange={(e) => setVqrMemo(e.target.value)}
+                placeholder={isVi ? 'Nội dung CK (VD: TT KV-2026-001)' : 'Transfer memo (e.g. KV-2026-001)'}
+                className="sm:col-span-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 font-mono-num text-slate-900 dark:text-white"
+              />
+              <button
+                type="submit"
+                disabled={vqrBusy}
+                className="sm:col-span-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-2 disabled:opacity-50 cursor-pointer"
+              >
+                {vqrBusy ? '...' : isVi ? 'Khớp VietQR' : 'Auto-Match'}
+              </button>
+            </div>
+
+            {vietqrLogs.length > 0 && (
+              <div className="rounded-lg border border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 max-h-40 overflow-y-auto text-[11px]">
+                {vietqrLogs.slice(0, 6).map((lg) => (
+                  <div key={lg.id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono-num font-bold text-slate-900 dark:text-white">
+                        {lg.transactionCode}
+                      </span>
+                      <span className="font-mono-num text-slate-500">{lg.bankCode}</span>
+                      <span className="text-slate-600 dark:text-slate-300">{lg.memo}</span>
+                    </div>
+                    <div className="flex items-center gap-2 font-mono-num">
+                      <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                        +{formatVnd(lg.amountVnd)}
+                      </span>
+                      {lg.cashflowVoucherCode && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold">
+                          {lg.matchedOrderCode} · {lg.cashflowVoucherCode}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </form>
+
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="space-y-1">
               <div className="text-sm font-bold text-slate-900 dark:text-slate-100">

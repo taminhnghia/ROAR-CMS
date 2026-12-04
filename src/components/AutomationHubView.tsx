@@ -12,8 +12,10 @@ import {
   ExternalLink,
   FileInput,
   Gift,
+  Headphones,
   ImagePlus,
   Loader2,
+  MessageCircle,
   Play,
   Plus,
   QrCode,
@@ -67,6 +69,8 @@ import { SalesDocsHubPanel } from './SalesDocsHubPanel';
 import { OptInDripPanel } from './OptInDripPanel';
 import { ChurnWinBackRadarPanel } from './ChurnWinBackRadarPanel';
 import { SalesECardsPanel } from './SalesECardsPanel';
+import { ZaloMetaHubPanel } from './ZaloMetaHubPanel';
+import { VoipCallQaPanel } from './VoipCallQaPanel';
 
 interface AutomationHubViewProps {
   uid: string;
@@ -93,6 +97,8 @@ interface WebhookConfig {
 }
 
 type HubSubTab =
+  | 'zalometa'
+  | 'voipqa'
   | 'optin'
   | 'churn'
   | 'ecards'
@@ -126,7 +132,8 @@ export const AutomationHubView: React.FC<AutomationHubViewProps> = ({
   onOpenFormPreview,
   onOpenECardPreview,
 }) => {
-  const [subTab, setSubTab] = useState<HubSubTab>('optin');
+  const [subTab, setSubTab] = useState<HubSubTab>('zalometa');
+  const [hubGroup, setHubGroup] = useState<'connect' | 'automation' | 'retention' | 'assets'>('connect');
   const [drip, setDrip] = useState<DripAutomationConfig>(() => loadDripConfig());
 
   // SLA Watchdog state
@@ -570,6 +577,16 @@ export const AutomationHubView: React.FC<AutomationHubViewProps> = ({
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     {
+      id: 'zalometa',
+      label: lang === 'vi' ? 'Zalo OA / ZNS & Meta' : 'Zalo OA / ZNS & Meta',
+      icon: MessageCircle,
+    },
+    {
+      id: 'voipqa',
+      label: lang === 'vi' ? 'Tổng đài VoIP & Call QA AI' : 'VoIP Softphone & Call QA',
+      icon: Headphones,
+    },
+    {
       id: 'optin',
       label: lang === 'vi' ? 'Opt-in Form & Chuỗi Drip' : 'Opt-in Forms & Drip',
       icon: FileInput,
@@ -653,26 +670,104 @@ export const AutomationHubView: React.FC<AutomationHubViewProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto max-w-full">
-          {subTabs.map((tab) => {
-            const Icon = tab.icon;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setSubTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                  subTab === tab.id
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {/* Categorized 2-Level Growth Sub-Tabs */}
+        {(() => {
+          const groupDefs: Array<{
+            key: 'connect' | 'automation' | 'retention' | 'assets';
+            label: string;
+            ids: HubSubTab[];
+          }> = [
+            {
+              key: 'connect',
+              label: lang === 'vi' ? 'Kết nối & Tổng đài' : 'Channels & VoIP',
+              ids: ['zalometa', 'voipqa', 'webhooks'],
+            },
+            {
+              key: 'automation',
+              label: lang === 'vi' ? 'Phễu & Tự động hóa' : 'Funnels & Drip',
+              ids: ['optin', 'drip', 'sla', 'booking'],
+            },
+            {
+              key: 'retention',
+              label: lang === 'vi' ? 'Giữ chân & VIP' : 'Retention & Loyalty',
+              ids: ['churn', 'rfm', 'loyalty', 'milestones', 'affiliate'],
+            },
+            {
+              key: 'assets',
+              label: lang === 'vi' ? 'Tài sản Bán hàng' : 'Sales Assets',
+              ids: ['ecards', 'docs', 'voucher', 'public', 'media'],
+            },
+          ];
+          const activeGroup = groupDefs.find((g) => g.key === hubGroup) || groupDefs[0];
+          const visibleTabs = subTabs.filter((t) => activeGroup.ids.includes(t.id));
+
+          return (
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {groupDefs.map((g) => (
+                  <button
+                    key={g.key}
+                    type="button"
+                    onClick={() => {
+                      setHubGroup(g.key);
+                      if (!g.ids.includes(subTab)) {
+                        setSubTab(g.ids[0]);
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                      hubGroup === g.key
+                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
+                        : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto max-w-full">
+                {visibleTabs.map((tab) => {
+                  const Icon = tab.icon;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => setSubTab(tab.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                        subTab === tab.id
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
       </div>
+
+      {/* SUBTAB ZALOMETA: Zalo OA / ZNS & Meta Graph API Hub */}
+      {subTab === 'zalometa' && (
+        <ZaloMetaHubPanel
+          lang={lang}
+          actorName={actorName}
+          leads={leads}
+          orders={orders}
+        />
+      )}
+
+      {/* SUBTAB VOIPQA: VoIP Softphone & Gemini AI Call QA Scorecard */}
+      {subTab === 'voipqa' && (
+        <VoipCallQaPanel
+          uid={uid}
+          actorName={actorName}
+          lang={lang}
+          leads={leads}
+        />
+      )}
 
       {/* SUBTAB OPTIN: Getfly Opt-in Form Builder & Multi-Day Drip Journeys */}
       {subTab === 'optin' && (

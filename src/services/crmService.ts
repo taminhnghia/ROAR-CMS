@@ -42,6 +42,12 @@ import type {
 } from '../types';
 import { detectCarrier, normalizeVietnamPhone } from '../utils/phoneUtils';
 import { sendBrowserPushNotification } from '../utils/voiceAndPush';
+import {
+  isMemberOnlyMode,
+  memberAuthFetch,
+  notifyWorkspaceCrmChanged,
+  subscribeWorkspaceCrmRefresh,
+} from '../utils/memberAuth';
 
 function createSafeId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 10);
@@ -57,6 +63,39 @@ function clampList(items: string[], maxItems: number, maxItemLen: number): strin
     .map((s) => s.trim().slice(0, maxItemLen))
     .filter(Boolean)
     .slice(0, maxItems);
+}
+
+function toSortMillis(val: unknown): number {
+  if (!val) return 0;
+  if (typeof val === 'string') {
+    const ms = Date.parse(val);
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+  if (typeof val === 'object' && val !== null && 'toMillis' in val) {
+    const fn = (val as { toMillis?: () => number }).toMillis;
+    if (typeof fn === 'function') return fn();
+  }
+  return 0;
+}
+
+// --- Shared Member Workspace Sync Helper (debounced single-fetch across collections) ---
+
+let cachedWorkspacePromise: Promise<Record<string, unknown[]> | null> | null = null;
+let cachedWorkspaceTime = 0;
+
+async function fetchMemberWorkspaceState(force = false): Promise<Record<string, unknown[]> | null> {
+  const now = Date.now();
+  if (!force && cachedWorkspacePromise && now - cachedWorkspaceTime < 400) {
+    return cachedWorkspacePromise;
+  }
+  cachedWorkspaceTime = now;
+  cachedWorkspacePromise = memberAuthFetch('/api/workspace-crm/state')
+    .then(async (res) => {
+      if (!res.ok) return null;
+      return (await res.json()) as Record<string, unknown[]>;
+    })
+    .catch(() => null);
+  return cachedWorkspacePromise;
 }
 
 // --- User Profile & Private Security ---
@@ -145,6 +184,14 @@ export async function updateUserPreferences(
     >
   >
 ) {
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch('/api/auth/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
+    return;
+  }
+
   const path = `users/${uid}`;
   const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
   if (updates.displayName !== undefined) clean.displayName = clampString(updates.displayName || 'User', 120);
@@ -165,6 +212,10 @@ export async function updateUserPrivateSecurity(
   uid: string,
   updates: Partial<Pick<UserPrivateSecurity, 'twoFactorSecret' | 'weeklyReportEmail' | 'email'>>
 ) {
+  if (isMemberOnlyMode()) {
+    return;
+  }
+
   const path = `users/${uid}/private/security`;
   const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
   if (updates.twoFactorSecret !== undefined) clean.twoFactorSecret = clampString(updates.twoFactorSecret, 128);
@@ -185,6 +236,33 @@ export function subscribeOwnerCollection<T extends { id: string }>(
   uid: string,
   onData: (items: T[]) => void
 ): Unsubscribe {
+  if (isMemberOnlyMode()) {
+    let active = true;
+    const load = async (force = false) => {
+      const state = await fetchMemberWorkspaceState(force);
+      if (!active || !state) return;
+      const list = Array.isArray(state[collectionName]) ? (state[collectionName] as T[]) : [];
+      const sorted = [...list].sort((a, b) => {
+        const aTime = toSortMillis((a as unknown as { createdAt?: unknown }).createdAt);
+        const bTime = toSortMillis((b as unknown as { createdAt?: unknown }).createdAt);
+        return bTime - aTime;
+      });
+      onData(sorted);
+    };
+    load(false);
+    const unsubRefresh = subscribeWorkspaceCrmRefresh(() => {
+      load(true);
+    });
+    const timer = window.setInterval(() => {
+      load(false);
+    }, 8000);
+    return () => {
+      active = false;
+      unsubRefresh();
+      window.clearInterval(timer);
+    };
+  }
+
   const q = query(collection(db, collectionName), where('ownerId', '==', uid));
   return onSnapshot(
     q,
@@ -194,8 +272,8 @@ export function subscribeOwnerCollection<T extends { id: string }>(
         ...(d.data() as Omit<T, 'id'>),
       })) as T[];
       rows.sort((a, b) => {
-        const aTime = (a as unknown as { createdAt?: { toMillis?: () => number } }).createdAt?.toMillis?.() ?? 0;
-        const bTime = (b as unknown as { createdAt?: { toMillis?: () => number } }).createdAt?.toMillis?.() ?? 0;
+        const aTime = toSortMillis((a as unknown as { createdAt?: unknown }).createdAt);
+        const bTime = toSortMillis((b as unknown as { createdAt?: unknown }).createdAt);
         return bTime - aTime;
       });
       onData(rows);
@@ -215,6 +293,23 @@ export async function pushNotification(
   type: NotificationType
 ) {
   const id = createSafeId('ntf');
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch('/api/workspace-crm/notifications', {
+      method: 'POST',
+      body: JSON.stringify({
+        id,
+        ownerId: uid,
+        title: clampString(title, 140),
+        message: clampString(message, 400),
+        type,
+        read: false,
+      }),
+    });
+    sendBrowserPushNotification(title, message);
+    notifyWorkspaceCrmChanged();
+    return;
+  }
+
   const path = `notifications/${id}`;
   try {
     await setDoc(doc(db, 'notifications', id), {
@@ -232,6 +327,15 @@ export async function pushNotification(
 }
 
 export async function markNotificationRead(notifId: string) {
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch(`/api/workspace-crm/notifications/${encodeURIComponent(notifId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ read: true }),
+    });
+    notifyWorkspaceCrmChanged();
+    return;
+  }
+
   try {
     await updateDoc(doc(db, 'notifications', notifId), { read: true });
   } catch (err) {
@@ -242,6 +346,14 @@ export async function markNotificationRead(notifId: string) {
 export async function markAllNotificationsRead(items: NotificationItem[]) {
   const unread = items.filter((n) => !n.read);
   if (unread.length === 0) return;
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch('/api/workspace-crm/notifications/read-all', {
+      method: 'POST',
+    });
+    notifyWorkspaceCrmChanged();
+    return;
+  }
+
   const batch = writeBatch(db);
   for (const item of unread.slice(0, 50)) {
     batch.update(doc(db, 'notifications', item.id), { read: true });
@@ -276,20 +388,33 @@ export async function createLead(
     throw new Error('Số điện thoại phải có ít nhất 6 chữ số.');
   }
 
+  const payload = {
+    ownerId: uid,
+    fullName: clampString(input.fullName || `Khách hàng ${safeNormalized.slice(-4)}`, 120),
+    phone: safePhone,
+    normalizedPhone: safeNormalized,
+    carrier: clampString(detectCarrier(safeNormalized), 40),
+    segment: input.segment,
+    tags: clampList(input.tags, 10, 40),
+    channels: clampList(input.channels.length ? input.channels : ['zalo', 'facebook'], 5, 24),
+    outreachStatus: 'new' as OutreachStatus,
+    estimatedValue: Math.max(0, Number(input.estimatedValue) || 0),
+    notes: clampString(input.notes || '', 1000),
+    assignedTo: clampString(input.assignedTo || '', 80),
+  };
+
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch('/api/workspace-crm/leads', {
+      method: 'POST',
+      body: JSON.stringify({ id, ...payload }),
+    });
+    notifyWorkspaceCrmChanged();
+    return;
+  }
+
   try {
     await setDoc(doc(db, 'leads', id), {
-      ownerId: uid,
-      fullName: clampString(input.fullName || `Khách hàng ${safeNormalized.slice(-4)}`, 120),
-      phone: safePhone,
-      normalizedPhone: safeNormalized,
-      carrier: clampString(detectCarrier(safeNormalized), 40),
-      segment: input.segment,
-      tags: clampList(input.tags, 10, 40),
-      channels: clampList(input.channels.length ? input.channels : ['zalo', 'facebook'], 5, 24),
-      outreachStatus: 'new' as OutreachStatus,
-      estimatedValue: Math.max(0, Number(input.estimatedValue) || 0),
-      notes: clampString(input.notes || '', 1000),
-      assignedTo: clampString(input.assignedTo || '', 80),
+      ...payload,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -307,6 +432,35 @@ export async function bulkImportLeads(
 ): Promise<number> {
   const slice = leads.slice(0, 100);
   if (slice.length === 0) return 0;
+
+  if (isMemberOnlyMode()) {
+    const items = slice.map((item) => ({
+      id: createSafeId('lead'),
+      ownerId: uid,
+      fullName: clampString(item.fullName, 120),
+      phone: clampString(item.phone, 32),
+      normalizedPhone: clampString(item.normalizedPhone, 24),
+      carrier: clampString(item.carrier, 40),
+      segment,
+      tags: clampList(tags, 10, 40),
+      channels: clampList(channels.length ? channels : ['zalo', 'facebook', 'instagram'], 5, 24),
+      outreachStatus: 'new',
+      estimatedValue: 0,
+      notes: '',
+    }));
+    await memberAuthFetch('/api/workspace-crm/leads', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    });
+    await pushNotification(
+      uid,
+      `Đã nhập ${slice.length} SĐT khách hàng`,
+      `Phân loại vào nhóm ${segment.toUpperCase()} — sẵn sàng quét Zalo, Facebook, Instagram.`,
+      'lead'
+    );
+    notifyWorkspaceCrmChanged();
+    return slice.length;
+  }
 
   const batch = writeBatch(db);
   for (const item of slice) {
@@ -351,24 +505,41 @@ export async function updateLead(
     >
   >
 ) {
-  const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
-  if (updates.fullName !== undefined) clean.fullName = clampString(updates.fullName, 120);
-  if (updates.segment !== undefined) clean.segment = updates.segment;
-  if (updates.tags !== undefined) clean.tags = clampList(updates.tags, 10, 40);
-  if (updates.channels !== undefined) clean.channels = clampList(updates.channels, 5, 24);
-  if (updates.outreachStatus !== undefined) clean.outreachStatus = updates.outreachStatus;
-  if (updates.estimatedValue !== undefined) clean.estimatedValue = Math.max(0, Number(updates.estimatedValue) || 0);
-  if (updates.notes !== undefined) clean.notes = clampString(updates.notes, 1000);
-  if (updates.assignedTo !== undefined) clean.assignedTo = clampString(updates.assignedTo, 80);
+  const cleanFields: Record<string, unknown> = {};
+  if (updates.fullName !== undefined) cleanFields.fullName = clampString(updates.fullName, 120);
+  if (updates.segment !== undefined) cleanFields.segment = updates.segment;
+  if (updates.tags !== undefined) cleanFields.tags = clampList(updates.tags, 10, 40);
+  if (updates.channels !== undefined) cleanFields.channels = clampList(updates.channels, 5, 24);
+  if (updates.outreachStatus !== undefined) cleanFields.outreachStatus = updates.outreachStatus;
+  if (updates.estimatedValue !== undefined) cleanFields.estimatedValue = Math.max(0, Number(updates.estimatedValue) || 0);
+  if (updates.notes !== undefined) cleanFields.notes = clampString(updates.notes, 1000);
+  if (updates.assignedTo !== undefined) cleanFields.assignedTo = clampString(updates.assignedTo, 80);
+
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch(`/api/workspace-crm/leads/${encodeURIComponent(leadId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(cleanFields),
+    });
+    notifyWorkspaceCrmChanged();
+    return;
+  }
 
   try {
-    await updateDoc(doc(db, 'leads', leadId), clean);
+    await updateDoc(doc(db, 'leads', leadId), { ...cleanFields, updatedAt: serverTimestamp() });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `leads/${leadId}`);
   }
 }
 
 export async function deleteLead(leadId: string) {
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch(`/api/workspace-crm/leads/${encodeURIComponent(leadId)}`, {
+      method: 'DELETE',
+    });
+    notifyWorkspaceCrmChanged();
+    return;
+  }
+
   try {
     await deleteDoc(doc(db, 'leads', leadId));
   } catch (err) {
@@ -390,19 +561,32 @@ export async function createCampaign(
   }
 ) {
   const id = createSafeId('cmp');
+  const payload = {
+    ownerId: uid,
+    name: clampString(input.name, 140),
+    channel: input.channel,
+    targetSegment: input.targetSegment,
+    status: input.status,
+    scriptTemplate: clampString(input.scriptTemplate, 2500),
+    followUpSteps: clampList(input.followUpSteps, 6, 400),
+    sentCount: 0,
+    repliedCount: 0,
+    convertedCount: 0,
+    revenue: 0,
+  };
+
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch('/api/workspace-crm/campaigns', {
+      method: 'POST',
+      body: JSON.stringify({ id, ...payload }),
+    });
+    notifyWorkspaceCrmChanged();
+    return;
+  }
+
   try {
     await setDoc(doc(db, 'campaigns', id), {
-      ownerId: uid,
-      name: clampString(input.name, 140),
-      channel: input.channel,
-      targetSegment: input.targetSegment,
-      status: input.status,
-      scriptTemplate: clampString(input.scriptTemplate, 2500),
-      followUpSteps: clampList(input.followUpSteps, 6, 400),
-      sentCount: 0,
-      repliedCount: 0,
-      convertedCount: 0,
-      revenue: 0,
+      ...payload,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -420,23 +604,40 @@ export async function updateCampaign(
     >
   >
 ) {
-  const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
-  if (updates.status !== undefined) clean.status = updates.status;
-  if (updates.sentCount !== undefined) clean.sentCount = Math.max(0, Math.round(updates.sentCount));
-  if (updates.repliedCount !== undefined) clean.repliedCount = Math.max(0, Math.round(updates.repliedCount));
-  if (updates.convertedCount !== undefined) clean.convertedCount = Math.max(0, Math.round(updates.convertedCount));
-  if (updates.revenue !== undefined) clean.revenue = Math.max(0, Number(updates.revenue) || 0);
-  if (updates.scriptTemplate !== undefined) clean.scriptTemplate = clampString(updates.scriptTemplate, 2500);
-  if (updates.followUpSteps !== undefined) clean.followUpSteps = clampList(updates.followUpSteps, 6, 400);
+  const cleanFields: Record<string, unknown> = {};
+  if (updates.status !== undefined) cleanFields.status = updates.status;
+  if (updates.sentCount !== undefined) cleanFields.sentCount = Math.max(0, Math.round(updates.sentCount));
+  if (updates.repliedCount !== undefined) cleanFields.repliedCount = Math.max(0, Math.round(updates.repliedCount));
+  if (updates.convertedCount !== undefined) cleanFields.convertedCount = Math.max(0, Math.round(updates.convertedCount));
+  if (updates.revenue !== undefined) cleanFields.revenue = Math.max(0, Number(updates.revenue) || 0);
+  if (updates.scriptTemplate !== undefined) cleanFields.scriptTemplate = clampString(updates.scriptTemplate, 2500);
+  if (updates.followUpSteps !== undefined) cleanFields.followUpSteps = clampList(updates.followUpSteps, 6, 400);
+
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch(`/api/workspace-crm/campaigns/${encodeURIComponent(campaignId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(cleanFields),
+    });
+    notifyWorkspaceCrmChanged();
+    return;
+  }
 
   try {
-    await updateDoc(doc(db, 'campaigns', campaignId), clean);
+    await updateDoc(doc(db, 'campaigns', campaignId), { ...cleanFields, updatedAt: serverTimestamp() });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `campaigns/${campaignId}`);
   }
 }
 
 export async function deleteCampaign(campaignId: string) {
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch(`/api/workspace-crm/campaigns/${encodeURIComponent(campaignId)}`, {
+      method: 'DELETE',
+    });
+    notifyWorkspaceCrmChanged();
+    return;
+  }
+
   try {
     await deleteDoc(doc(db, 'campaigns', campaignId));
   } catch (err) {
@@ -461,20 +662,39 @@ export async function createOrder(
 ) {
   const id = createSafeId('ord');
   const orderCode = `KV-${Math.floor(100000 + Math.random() * 900000)}`;
+  const payload = {
+    ownerId: uid,
+    orderCode,
+    customerName: clampString(input.customerName, 120),
+    customerPhone: clampString(input.customerPhone, 32),
+    itemsSummary: clampString(input.itemsSummary, 400),
+    amount: Math.max(0, Number(input.amount) || 0),
+    currency: input.currency,
+    paymentMethod: input.paymentMethod,
+    paymentStatus: 'unpaid' as PaymentStatus,
+    orderStatus: 'pending' as OrderStatus,
+    bankCode: clampString(input.bankCode || 'VCB', 32),
+    assignedTo: clampString(input.assignedTo || '', 80),
+  };
+
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch('/api/workspace-crm/orders', {
+      method: 'POST',
+      body: JSON.stringify({ id, ...payload }),
+    });
+    await pushNotification(
+      uid,
+      `Đơn hàng mới ${orderCode}`,
+      `${input.customerName} — ${input.amount.toLocaleString('vi-VN')} ${input.currency} (${input.paymentMethod.toUpperCase()})`,
+      'order'
+    );
+    notifyWorkspaceCrmChanged();
+    return;
+  }
+
   try {
     await setDoc(doc(db, 'orders', id), {
-      ownerId: uid,
-      orderCode,
-      customerName: clampString(input.customerName, 120),
-      customerPhone: clampString(input.customerPhone, 32),
-      itemsSummary: clampString(input.itemsSummary, 400),
-      amount: Math.max(0, Number(input.amount) || 0),
-      currency: input.currency,
-      paymentMethod: input.paymentMethod,
-      paymentStatus: 'unpaid' as PaymentStatus,
-      orderStatus: 'pending' as OrderStatus,
-      bankCode: clampString(input.bankCode || 'VCB', 32),
-      assignedTo: clampString(input.assignedTo || '', 80),
+      ...payload,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -494,14 +714,29 @@ export async function updateOrderStatus(
   order: Order,
   updates: Partial<Pick<Order, 'orderStatus' | 'paymentStatus' | 'paymentMethod' | 'bankCode'>>
 ) {
-  const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
-  if (updates.orderStatus !== undefined) clean.orderStatus = updates.orderStatus;
-  if (updates.paymentStatus !== undefined) clean.paymentStatus = updates.paymentStatus;
-  if (updates.paymentMethod !== undefined) clean.paymentMethod = updates.paymentMethod;
-  if (updates.bankCode !== undefined) clean.bankCode = clampString(updates.bankCode, 32);
+  const cleanFields: Record<string, unknown> = {};
+  if (updates.orderStatus !== undefined) cleanFields.orderStatus = updates.orderStatus;
+  if (updates.paymentStatus !== undefined) cleanFields.paymentStatus = updates.paymentStatus;
+  if (updates.paymentMethod !== undefined) cleanFields.paymentMethod = updates.paymentMethod;
+  if (updates.bankCode !== undefined) cleanFields.bankCode = clampString(updates.bankCode, 32);
+
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch(`/api/workspace-crm/orders/${encodeURIComponent(order.id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(cleanFields),
+    });
+    await pushNotification(
+      uid,
+      `Cập nhật đơn ${order.orderCode}`,
+      `Trạng thái: ${(updates.orderStatus || order.orderStatus).toUpperCase()} · Thanh toán: ${(updates.paymentStatus || order.paymentStatus).toUpperCase()}`,
+      'order'
+    );
+    notifyWorkspaceCrmChanged();
+    return;
+  }
 
   try {
-    await updateDoc(doc(db, 'orders', order.id), clean);
+    await updateDoc(doc(db, 'orders', order.id), { ...cleanFields, updatedAt: serverTimestamp() });
     await pushNotification(
       uid,
       `Cập nhật đơn ${order.orderCode}`,
@@ -514,6 +749,14 @@ export async function updateOrderStatus(
 }
 
 export async function deleteOrder(orderId: string) {
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch(`/api/workspace-crm/orders/${encodeURIComponent(orderId)}`, {
+      method: 'DELETE',
+    });
+    notifyWorkspaceCrmChanged();
+    return;
+  }
+
   try {
     await deleteDoc(doc(db, 'orders', orderId));
   } catch (err) {
@@ -537,18 +780,31 @@ export async function createTask(
   }
 ) {
   const id = createSafeId('tsk');
+  const payload = {
+    ownerId: uid,
+    title: clampString(input.title, 160),
+    category: input.category,
+    tags: clampList(input.tags, 10, 40),
+    priority: input.priority,
+    dueAt: clampString(input.dueAt || new Date(Date.now() + 3600_000).toISOString().slice(0, 16), 40),
+    voiceEnabled: Boolean(input.voiceEnabled),
+    completed: false,
+    customerName: clampString(input.customerName || '', 120),
+    notes: clampString(input.notes || '', 600),
+  };
+
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch('/api/workspace-crm/tasks', {
+      method: 'POST',
+      body: JSON.stringify({ id, ...payload }),
+    });
+    notifyWorkspaceCrmChanged();
+    return;
+  }
+
   try {
     await setDoc(doc(db, 'tasks', id), {
-      ownerId: uid,
-      title: clampString(input.title, 160),
-      category: input.category,
-      tags: clampList(input.tags, 10, 40),
-      priority: input.priority,
-      dueAt: clampString(input.dueAt || new Date(Date.now() + 3600_000).toISOString().slice(0, 16), 40),
-      voiceEnabled: Boolean(input.voiceEnabled),
-      completed: false,
-      customerName: clampString(input.customerName || '', 120),
-      notes: clampString(input.notes || '', 600),
+      ...payload,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -558,6 +814,15 @@ export async function createTask(
 }
 
 export async function toggleTaskCompleted(taskId: string, completed: boolean) {
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch(`/api/workspace-crm/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ completed }),
+    });
+    notifyWorkspaceCrmChanged();
+    return;
+  }
+
   try {
     await updateDoc(doc(db, 'tasks', taskId), {
       completed,
@@ -569,6 +834,14 @@ export async function toggleTaskCompleted(taskId: string, completed: boolean) {
 }
 
 export async function deleteTask(taskId: string) {
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch(`/api/workspace-crm/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'DELETE',
+    });
+    notifyWorkspaceCrmChanged();
+    return;
+  }
+
   try {
     await deleteDoc(doc(db, 'tasks', taskId));
   } catch (err) {
@@ -579,6 +852,12 @@ export async function deleteTask(taskId: string) {
 // --- Seed Realistic Vietnamese CRM Sample Data ---
 
 export async function seedSampleWorkspace(uid: string) {
+  if (isMemberOnlyMode()) {
+    await memberAuthFetch('/api/workspace-crm/seed', { method: 'POST' });
+    notifyWorkspaceCrmChanged();
+    return;
+  }
+
   const batch = writeBatch(db);
   const now = serverTimestamp();
 

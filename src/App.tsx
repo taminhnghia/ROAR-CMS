@@ -20,6 +20,7 @@ import {
   Search,
   Settings,
   ShoppingBag,
+  ShoppingCart,
   Sun,
   Tv,
   Users,
@@ -34,10 +35,12 @@ import type {
   Lead,
   LeadSegment,
   MediaAsset,
+  MemberSessionUser,
   MonthlyTargetConfig,
   NotificationItem,
   Order,
   ProductItem,
+  RoleWorkspaceMode,
   TaskReminder,
   ThemeMode,
   UserPrivateSecurity,
@@ -76,6 +79,10 @@ import { PublicOptInFormPage } from './components/PublicOptInFormPage';
 import { PublicDealRoomPage } from './components/PublicDealRoomPage';
 import { PublicSalesECardPage } from './components/PublicSalesECardPage';
 import { PublicWholesalePortalPage } from './components/PublicWholesalePortalPage';
+import { PublicEContractSignPage } from './components/PublicEContractSignPage';
+import { PublicClientHubPage } from './components/PublicClientHubPage';
+import { PosRetailView } from './components/PosRetailView';
+import { QuickUtilitiesDock } from './components/QuickUtilitiesDock';
 import { VoiceToCrmModal } from './components/VoiceToCrmModal';
 import { TvWarRoomOverlay } from './components/TvWarRoomOverlay';
 import { OmnichannelInboxView } from './components/OmnichannelInboxView';
@@ -85,11 +92,18 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { speakReminder } from './utils/voiceAndPush';
 import { buildCustomerPortalProfiles } from './utils/operationsHelpers';
+import {
+  bridgeFirebaseManagerToken,
+  clearMemberSession,
+  isMemberOnlyMode,
+  setMemberSession,
+} from './utils/memberAuth';
 
 type NavTab =
   | 'dashboard'
   | 'leads'
   | 'inbox'
+  | 'pos'
   | 'campaigns'
   | 'orders'
   | 'inventory'
@@ -102,13 +116,20 @@ type NavTab =
 function KovaCRMWorkspace() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [memberUser, setMemberUser] = useState<MemberSessionUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [security, setSecurity] = useState<UserPrivateSecurity | null>(null);
   const [twoFactorVerified, setTwoFactorVerified] = useState(false);
 
+  const isAuthenticated = Boolean(user || memberUser);
+  const activeUid = user?.uid || memberUser?.id || '';
+  const activeDisplayName =
+    profile?.displayName || user?.displayName || memberUser?.fullName || 'Sales';
+
   const [lang, setLang] = useState<Language>('vi');
   const [theme, setTheme] = useState<ThemeMode>('light');
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [workspaceMode, setWorkspaceMode] = useState<RoleWorkspaceMode>('all');
   const [staffPreviewMode, setStaffPreviewMode] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -215,6 +236,20 @@ function KovaCRMWorkspace() {
     return b ? b.trim() : null;
   });
 
+  // Public Digital eContract Signing Mode (?econtract=EC-2026-001)
+  const [publicEContractCode, setPublicEContractCode] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const ec = params.get('econtract');
+    return ec ? ec.trim() : null;
+  });
+
+  // Public All-in-One Client Hub Mode (?hub=0909234891)
+  const [publicClientHubPhone, setPublicClientHubPhone] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const h = params.get('hub');
+    return h ? h.trim() : null;
+  });
+
   // Global Ctrl+K Command Palette, Hands-Free Voice-to-CRM & TV War-Room
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [voiceCrmOpen, setVoiceCrmOpen] = useState(false);
@@ -304,7 +339,7 @@ function KovaCRMWorkspace() {
   };
 
   const syncPendingWebhooks = async (): Promise<number> => {
-    if (!user || !twoFactorVerified || webhookSyncLock.current) return 0;
+    if (!activeUid || !twoFactorVerified || webhookSyncLock.current) return 0;
     webhookSyncLock.current = true;
     try {
       const res = await fetch('/api/webhooks/pending');
@@ -316,7 +351,7 @@ function KovaCRMWorkspace() {
       const ackIds: string[] = [];
       for (const ev of events) {
         if (ev.kind === 'lead' && ev.payload?.phone) {
-          await createLead(user.uid, {
+          await createLead(activeUid, {
             fullName: String(ev.payload.fullName || 'Khách Web'),
             phone: String(ev.payload.phone),
             segment: (ev.payload.segment as LeadSegment) || 'hot',
@@ -329,7 +364,7 @@ function KovaCRMWorkspace() {
             assignedTo: ev.payload.assignedTo ? String(ev.payload.assignedTo) : undefined,
           });
           await pushNotification(
-            user.uid,
+            activeUid,
             lang === 'vi'
               ? `Lead mới từ ${ev.source || 'Website'}: ${ev.payload.fullName}`
               : `New Website Lead (${ev.source || 'Web'}): ${ev.payload.fullName}`,
@@ -345,7 +380,7 @@ function KovaCRMWorkspace() {
           const itemsSummary = String(ev.payload.itemsSummary || 'Đăng ký tư vấn qua Link');
           const isOrder = ev.payload.mode === 'order' || Boolean(ev.payload.orderCode);
           const repAssigned = ev.payload.assignedTo ? String(ev.payload.assignedTo) : undefined;
-          await createLead(user.uid, {
+          await createLead(activeUid, {
             fullName: custName,
             phone: custPhone,
             segment: srcTag.startsWith('b2b:') ? 'partner' : amountVnd > 0 ? 'hot' : 'new',
@@ -356,7 +391,7 @@ function KovaCRMWorkspace() {
             assignedTo: repAssigned,
           });
           if (isOrder && amountVnd > 0) {
-            await createOrder(user.uid, {
+            await createOrder(activeUid, {
               customerName: custName,
               customerPhone: custPhone,
               itemsSummary,
@@ -368,7 +403,7 @@ function KovaCRMWorkspace() {
             });
           }
           await pushNotification(
-            user.uid,
+            activeUid,
             isOrder
               ? lang === 'vi'
                 ? `Đơn hàng Online mới từ ${custName}`
@@ -394,7 +429,7 @@ function KovaCRMWorkspace() {
             (o) => o.orderCode.toUpperCase() === code
           );
           if (matchedOrder && matchedOrder.paymentStatus !== 'paid') {
-            await updateOrderStatus(user.uid, matchedOrder, {
+            await updateOrderStatus(activeUid, matchedOrder, {
               paymentStatus: 'paid',
               orderStatus:
                 matchedOrder.orderStatus === 'pending' ? 'confirmed' : matchedOrder.orderStatus,
@@ -443,8 +478,9 @@ function KovaCRMWorkspace() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
-      setTwoFactorVerified(false);
       if (firebaseUser) {
+        setMemberUser(null);
+        setTwoFactorVerified(false);
         try {
           const { profile: p, security: s } = await ensureUserDocuments(firebaseUser);
           setProfile(p);
@@ -454,10 +490,17 @@ function KovaCRMWorkspace() {
           if (!p.twoFactorEnabled || !s.twoFactorSecret) {
             setTwoFactorVerified(true);
           }
+          if (p.role === 'manager') {
+            firebaseUser
+              .getIdToken()
+              .then((idToken) => bridgeFirebaseManagerToken(idToken))
+              .catch(() => {});
+          }
         } catch (err) {
           console.error('Failed to bootstrap user docs:', err);
         }
-      } else {
+      } else if (!isMemberOnlyMode()) {
+        setTwoFactorVerified(false);
         setProfile(null);
         setSecurity(null);
         setLeads([]);
@@ -471,40 +514,83 @@ function KovaCRMWorkspace() {
     return () => unsub();
   }, []);
 
-  // Real-time Firestore subscriptions (only when authenticated + 2FA verified)
+  const handleMemberLoginSuccess = (token: string, member: MemberSessionUser) => {
+    setMemberSession(token, member);
+    setMemberUser(member);
+    setProfile({
+      uid: member.id,
+      displayName: member.fullName,
+      role: member.role,
+      language: member.language || 'vi',
+      theme: member.theme || 'light',
+      twoFactorEnabled: false,
+      voiceReminderEnabled: member.voiceReminderEnabled ?? true,
+      weeklyReportDay: 'monday',
+    });
+    setSecurity({
+      uid: member.id,
+      email: member.email || `@${member.username}`,
+      twoFactorSecret: '',
+      weeklyReportEmail: member.email || '',
+    });
+    setLang(member.language || 'vi');
+    setTheme(member.theme || 'light');
+    setTwoFactorVerified(true);
+  };
+
+  const handleSignOutAll = async () => {
+    await clearMemberSession();
+    setMemberUser(null);
+    setProfile(null);
+    setSecurity(null);
+    setTwoFactorVerified(false);
+    setLeads([]);
+    setCampaigns([]);
+    setOrders([]);
+    setTasks([]);
+    setNotifications([]);
+    if (user) {
+      await signOut(auth).catch(() => {});
+    }
+  };
+
+  // Real-time CRM subscriptions (Firestore for Google Auth OR Server Workspace Store for Member Auth)
   useEffect(() => {
-    if (!authReady || !user || !twoFactorVerified) return;
+    if (!authReady || !activeUid || !twoFactorVerified) return;
 
-    const unsubProfile = onSnapshot(
-      doc(db, 'users', user.uid),
-      (snap) => {
-        if (snap.exists()) {
-          const data = snap.data() as UserProfile;
-          setProfile(data);
-        }
-      },
-      (error) => handleFirestoreError(error, OperationType.GET, `users/${user.uid}`)
-    );
+    let unsubProfile: (() => void) | null = null;
+    if (user) {
+      unsubProfile = onSnapshot(
+        doc(db, 'users', user.uid),
+        (snap) => {
+          if (snap.exists()) {
+            const data = snap.data() as UserProfile;
+            setProfile(data);
+          }
+        },
+        (error) => handleFirestoreError(error, OperationType.GET, `users/${user.uid}`)
+      );
+    }
 
-    const unsubLeads = subscribeOwnerCollection<Lead>('leads', user.uid, setLeads);
-    const unsubCampaigns = subscribeOwnerCollection<Campaign>('campaigns', user.uid, setCampaigns);
-    const unsubOrders = subscribeOwnerCollection<Order>('orders', user.uid, setOrders);
-    const unsubTasks = subscribeOwnerCollection<TaskReminder>('tasks', user.uid, setTasks);
+    const unsubLeads = subscribeOwnerCollection<Lead>('leads', activeUid, setLeads);
+    const unsubCampaigns = subscribeOwnerCollection<Campaign>('campaigns', activeUid, setCampaigns);
+    const unsubOrders = subscribeOwnerCollection<Order>('orders', activeUid, setOrders);
+    const unsubTasks = subscribeOwnerCollection<TaskReminder>('tasks', activeUid, setTasks);
     const unsubNotifs = subscribeOwnerCollection<NotificationItem>(
       'notifications',
-      user.uid,
+      activeUid,
       setNotifications
     );
 
     return () => {
-      unsubProfile();
+      unsubProfile?.();
       unsubLeads();
       unsubCampaigns();
       unsubOrders();
       unsubTasks();
       unsubNotifs();
     };
-  }, [authReady, user, twoFactorVerified]);
+  }, [authReady, user, memberUser, activeUid, twoFactorVerified]);
 
   // Voice Reminder scheduler checking due tasks every 45 seconds
   useEffect(() => {
@@ -530,7 +616,7 @@ function KovaCRMWorkspace() {
 
   // Load Media Library, Inventory, Targets & poll incoming Website/VietQR Webhooks every 12 seconds
   useEffect(() => {
-    if (!authReady || !user || !twoFactorVerified) return;
+    if (!authReady || !activeUid || !twoFactorVerified) return;
     refreshMedia();
     refreshProducts();
     refreshTargets();
@@ -539,11 +625,11 @@ function KovaCRMWorkspace() {
       syncPendingWebhooks();
     }, 12_000);
     return () => window.clearInterval(timer);
-  }, [authReady, user, twoFactorVerified]);
+  }, [authReady, activeUid, twoFactorVerified]);
 
   // Silently sync sanitized Customer Loyalty Portal snapshots whenever leads/orders change
   useEffect(() => {
-    if (!authReady || !user || !twoFactorVerified) return;
+    if (!authReady || !activeUid || !twoFactorVerified) return;
     if (leads.length === 0 && orders.length === 0) return;
     const profiles = buildCustomerPortalProfiles(leads, orders);
     if (profiles.length === 0) return;
@@ -552,7 +638,7 @@ function KovaCRMWorkspace() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ profiles }),
     }).catch(() => {});
-  }, [authReady, user, twoFactorVerified, leads, orders]);
+  }, [authReady, activeUid, twoFactorVerified, leads, orders]);
 
   // Global Ctrl+K / Cmd+K shortcut for Command Palette
   useEffect(() => {
@@ -571,56 +657,101 @@ function KovaCRMWorkspace() {
 
   const t = getT(lang);
 
-  const navItems = useMemo(() => {
-    const items: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-      { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
-      { id: 'leads', label: t.nav.leads, icon: Users },
-      { id: 'inbox', label: lang === 'vi' ? 'Hộp thư Đa kênh' : 'Omnichannel Inbox', icon: Inbox },
-      { id: 'campaigns', label: t.nav.campaigns, icon: MessageSquareText },
-      { id: 'orders', label: t.nav.orders, icon: ShoppingBag },
-      { id: 'inventory', label: lang === 'vi' ? 'Kho & Sản phẩm' : 'Inventory', icon: Boxes },
-      { id: 'tasks', label: t.nav.tasks, icon: CalendarClock },
-      { id: 'operations', label: lang === 'vi' ? 'Vận hành & Nội bộ' : 'Operations Hub', icon: Briefcase },
-      { id: 'automation', label: t.nav.automation, icon: Zap },
+  const navSections = useMemo(() => {
+    type NavItemDef = {
+      id: NavTab;
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      roles: RoleWorkspaceMode[];
+    };
+    const allSections: Array<{ id: string; title: string; items: NavItemDef[] }> = [
+      {
+        id: 'crm',
+        title: lang === 'vi' ? 'I. Bán hàng & Chăm sóc' : 'I. Sales & CRM',
+        items: [
+          { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard, roles: ['all', 'sales', 'warehouse', 'accounting'] },
+          { id: 'leads', label: t.nav.leads, icon: Users, roles: ['all', 'sales'] },
+          { id: 'inbox', label: lang === 'vi' ? 'Hộp thư Đa kênh' : 'Omnichannel Inbox', icon: Inbox, roles: ['all', 'sales'] },
+          { id: 'tasks', label: t.nav.tasks, icon: CalendarClock, roles: ['all', 'sales', 'warehouse', 'accounting'] },
+        ],
+      },
+      {
+        id: 'commerce',
+        title: lang === 'vi' ? 'II. Bán lẻ, Đơn & Tài chính' : 'II. POS, Orders & Finance',
+        items: [
+          { id: 'pos', label: lang === 'vi' ? 'POS Bán lẻ & Mã vạch' : 'Retail POS', icon: ShoppingCart, roles: ['all', 'sales', 'warehouse'] },
+          { id: 'orders', label: lang === 'vi' ? 'Đơn hàng, COD & HĐĐT' : 'Orders, COD & Finance', icon: ShoppingBag, roles: ['all', 'sales', 'warehouse', 'accounting'] },
+        ],
+      },
+      {
+        id: 'growth',
+        title: lang === 'vi' ? 'III. Tăng trưởng & Tổng đài' : 'III. Growth & VoIP',
+        items: [
+          { id: 'campaigns', label: t.nav.campaigns, icon: MessageSquareText, roles: ['all', 'sales'] },
+          { id: 'automation', label: lang === 'vi' ? 'Zalo/VoIP & Tự động hóa' : 'Zalo/VoIP & Automation', icon: Zap, roles: ['all', 'sales'] },
+        ],
+      },
+      {
+        id: 'erp',
+        title: lang === 'vi' ? 'IV. Kho vận & Điều hành' : 'IV. Warehouse & DMS',
+        items: [
+          { id: 'inventory', label: lang === 'vi' ? 'Kho & Đa chi nhánh' : 'Inventory & Branches', icon: Boxes, roles: ['all', 'warehouse', 'accounting'] },
+          { id: 'operations', label: lang === 'vi' ? 'Team Sales & Vận hành' : 'Teams & Operations', icon: Briefcase, roles: ['all', 'sales', 'warehouse', 'accounting'] },
+        ],
+      },
+      {
+        id: 'admin',
+        title: lang === 'vi' ? 'V. Báo cáo & Hệ thống' : 'V. Analytics & System',
+        items: [
+          ...(effectiveRole === 'manager'
+            ? [{ id: 'reports' as NavTab, label: t.nav.reports, icon: BarChart3, roles: ['all', 'accounting'] as RoleWorkspaceMode[] }]
+            : []),
+          { id: 'settings', label: t.nav.settings, icon: Settings, roles: ['all', 'sales', 'warehouse', 'accounting'] },
+        ],
+      },
     ];
-    if (effectiveRole === 'manager') {
-      items.push({ id: 'reports', label: t.nav.reports, icon: BarChart3 });
-    }
-    items.push({ id: 'settings', label: t.nav.settings, icon: Settings });
-    return items;
-  }, [effectiveRole, t, lang]);
+
+    return allSections
+      .map((sec) => ({
+        ...sec,
+        items: sec.items.filter((it) => workspaceMode === 'all' || it.roles.includes(workspaceMode)),
+      }))
+      .filter((sec) => sec.items.length > 0);
+  }, [effectiveRole, t, lang, workspaceMode]);
+
+  const navItems = useMemo(() => navSections.flatMap((s) => s.items), [navSections]);
 
   const handleToggleLang = () => {
     const next: Language = lang === 'vi' ? 'en' : 'vi';
     setLang(next);
-    if (user) {
-      updateUserPreferences(user.uid, { language: next }).catch(() => {});
+    if (activeUid) {
+      updateUserPreferences(activeUid, { language: next }).catch(() => {});
     }
   };
 
   const handleToggleTheme = () => {
     const next: ThemeMode = theme === 'dark' ? 'light' : 'dark';
     setTheme(next);
-    if (user) {
-      updateUserPreferences(user.uid, { theme: next }).catch(() => {});
+    if (activeUid) {
+      updateUserPreferences(activeUid, { theme: next }).catch(() => {});
     }
   };
 
   const handleSetLang = (next: Language) => {
     setLang(next);
-    if (user) updateUserPreferences(user.uid, { language: next }).catch(() => {});
+    if (activeUid) updateUserPreferences(activeUid, { language: next }).catch(() => {});
   };
 
   const handleSetTheme = (next: ThemeMode) => {
     setTheme(next);
-    if (user) updateUserPreferences(user.uid, { theme: next }).catch(() => {});
+    if (activeUid) updateUserPreferences(activeUid, { theme: next }).catch(() => {});
   };
 
   const handleLoadSample = async () => {
-    if (!user) return;
+    if (!activeUid) return;
     setLoadingSample(true);
     try {
-      await seedSampleWorkspace(user.uid);
+      await seedSampleWorkspace(activeUid);
     } finally {
       setLoadingSample(false);
     }
@@ -634,7 +765,7 @@ function KovaCRMWorkspace() {
       <CustomerPortalPage
         initialPhone={portalPhone}
         onExitPortal={
-          user
+          isAuthenticated
             ? () => {
                 setPortalPhone(null);
                 if (window.location.search.includes('portal=')) {
@@ -659,7 +790,7 @@ function KovaCRMWorkspace() {
           if (window.location.search.includes('public=order')) {
             window.history.replaceState({}, '', window.location.pathname);
           }
-          if (user && twoFactorVerified) {
+          if (isAuthenticated && twoFactorVerified) {
             syncPendingWebhooks();
           }
         }}
@@ -689,7 +820,7 @@ function KovaCRMWorkspace() {
           if (window.location.search.includes('book=')) {
             window.history.replaceState({}, '', window.location.pathname);
           }
-          if (user && twoFactorVerified) {
+          if (isAuthenticated && twoFactorVerified) {
             syncPendingWebhooks();
           }
         }}
@@ -720,7 +851,7 @@ function KovaCRMWorkspace() {
         viewerName={publicDoc.viewerName}
         source={publicDoc.source}
         onExit={
-          user
+          isAuthenticated
             ? () => {
                 setPublicDoc(null);
                 if (window.location.search.includes('doc=')) {
@@ -740,7 +871,7 @@ function KovaCRMWorkspace() {
         formId={publicOptInForm.formId}
         utmSource={publicOptInForm.utmSource}
         onExit={
-          user
+          isAuthenticated
             ? () => {
                 setPublicOptInForm(null);
                 if (window.location.search.includes('form=')) {
@@ -759,7 +890,7 @@ function KovaCRMWorkspace() {
       <PublicDealRoomPage
         dealId={publicDealId}
         onClosePreview={
-          user
+          isAuthenticated
             ? () => {
                 setPublicDealId(null);
                 if (window.location.search.includes('deal=')) {
@@ -778,7 +909,7 @@ function KovaCRMWorkspace() {
         code={publicECardCode}
         lang={lang}
         onExitPreview={
-          user
+          isAuthenticated
             ? () => {
                 setPublicECardCode(null);
                 if (window.location.search.includes('card=')) {
@@ -798,13 +929,55 @@ function KovaCRMWorkspace() {
         code={publicB2BCode}
         lang={lang}
         onExitPreview={
-          user
+          isAuthenticated
             ? () => {
                 setPublicB2BCode(null);
                 if (window.location.search.includes('b2b=')) {
                   window.history.replaceState({}, '', window.location.pathname);
                 }
                 if (twoFactorVerified) syncPendingWebhooks();
+              }
+            : undefined
+        }
+      />
+    );
+  }
+
+  if (publicEContractCode) {
+    return (
+      <PublicEContractSignPage
+        contractCode={publicEContractCode}
+        lang={lang}
+        onExitPreview={
+          isAuthenticated
+            ? () => {
+                setPublicEContractCode(null);
+                if (window.location.search.includes('econtract=')) {
+                  window.history.replaceState({}, '', window.location.pathname);
+                }
+              }
+            : undefined
+        }
+      />
+    );
+  }
+
+  if (publicClientHubPhone) {
+    return (
+      <PublicClientHubPage
+        phone={publicClientHubPhone}
+        lang={lang}
+        onOpenEContract={(code) => {
+          setPublicClientHubPhone(null);
+          setPublicEContractCode(code);
+        }}
+        onExitPreview={
+          isAuthenticated
+            ? () => {
+                setPublicClientHubPhone(null);
+                if (window.location.search.includes('hub=')) {
+                  window.history.replaceState({}, '', window.location.pathname);
+                }
               }
             : undefined
         }
@@ -820,7 +993,7 @@ function KovaCRMWorkspace() {
     );
   }
 
-  if (!user) {
+  if (!isAuthenticated) {
     return (
       <>
         <AuthGate
@@ -829,6 +1002,7 @@ function KovaCRMWorkspace() {
           theme={theme}
           onToggleLang={handleToggleLang}
           onToggleTheme={handleToggleTheme}
+          onMemberLoginSuccess={handleMemberLoginSuccess}
         />
         <OfflineIndicator lang={lang} />
       </>
@@ -847,7 +1021,7 @@ function KovaCRMWorkspace() {
           twoFactorSecret={security.twoFactorSecret}
           userEmail={security.email}
           onTwoFactorSuccess={() => setTwoFactorVerified(true)}
-          onSignOut={() => signOut(auth)}
+          onSignOut={handleSignOutAll}
         />
         <OfflineIndicator lang={lang} />
       </>
@@ -860,31 +1034,68 @@ function KovaCRMWorkspace() {
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
       {/* Desktop Sidebar (256px) */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-        <div className="h-16 px-6 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
+        <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
           <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
             KovaCRM
           </span>
+          <span className="rounded-md bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 uppercase">
+            {workspaceMode === 'all' ? 'ERP' : workspaceMode}
+          </span>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
+        {/* Role Workspace Focus Switcher */}
+        <div className="px-3 pt-3 pb-1">
+          <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            {(
+              [
+                { id: 'all', vi: 'Tất cả', en: 'All' },
+                { id: 'sales', vi: 'Sales', en: 'Sales' },
+                { id: 'warehouse', vi: 'Kho', en: 'Stock' },
+                { id: 'accounting', vi: 'Kế toán', en: 'Fin' },
+              ] as const
+            ).map((m) => (
               <button
-                key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white'
+                key={m.id}
+                type="button"
+                onClick={() => setWorkspaceMode(m.id)}
+                className={`py-1 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                  workspaceMode === m.id
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
                 }`}
               >
-                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-blue-600 dark:text-blue-400' : ''}`} />
-                <span className="truncate">{item.label}</span>
+                {lang === 'vi' ? m.vi : m.en}
               </button>
-            );
-          })}
+            ))}
+          </div>
+        </div>
+
+        <nav className="flex-1 px-3 py-3 space-y-4 overflow-y-auto no-scrollbar">
+          {navSections.map((section) => (
+            <div key={section.id} className="space-y-1">
+              <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                {section.title}
+              </div>
+              {section.items.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => setActiveTab(item.id)}
+                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
+                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-blue-600 dark:text-blue-400' : ''}`} />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         {/* Sidebar Footer: Role Switch & Account */}
@@ -906,14 +1117,14 @@ function KovaCRMWorkspace() {
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-xs font-medium text-slate-900 dark:text-white truncate">
-                {profile?.displayName || user.displayName}
+                {activeDisplayName}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 {effectiveRole === 'manager' ? t.roles.manager : t.roles.staff}
               </div>
             </div>
             <button
-              onClick={() => signOut(auth)}
+              onClick={handleSignOutAll}
               className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
               title={t.auth.signOut}
               aria-label={t.auth.signOut}
@@ -938,7 +1149,7 @@ function KovaCRMWorkspace() {
                   KovaCRM
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {profile?.displayName || user.displayName} ·{' '}
+                  {activeDisplayName} ·{' '}
                   {effectiveRole === 'manager' ? t.roles.manager : t.roles.staff}
                 </div>
               </div>
@@ -951,32 +1162,65 @@ function KovaCRMWorkspace() {
               </button>
             </div>
 
-            <nav className="flex-1 p-3 space-y-1 overflow-y-auto no-scrollbar">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
+            <div className="px-3 pt-2.5 pb-1 shrink-0">
+              <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                {(
+                  [
+                    { id: 'all', vi: 'Tất cả', en: 'All' },
+                    { id: 'sales', vi: 'Sales', en: 'Sales' },
+                    { id: 'warehouse', vi: 'Kho', en: 'Stock' },
+                    { id: 'accounting', vi: 'Kế toán', en: 'Fin' },
+                  ] as const
+                ).map((m) => (
                   <button
-                    key={item.id}
-                    onClick={() => {
-                      setActiveTab(item.id);
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors active:scale-[0.98] cursor-pointer ${
-                      active
-                        ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                    key={m.id}
+                    type="button"
+                    onClick={() => setWorkspaceMode(m.id)}
+                    className={`py-1.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                      workspaceMode === m.id
+                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-500'
                     }`}
                   >
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        active ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'
-                      }`}
-                    />
-                    <span className="truncate">{item.label}</span>
+                    {lang === 'vi' ? m.vi : m.en}
                   </button>
-                );
-              })}
+                ))}
+              </div>
+            </div>
+
+            <nav className="flex-1 p-3 space-y-3.5 overflow-y-auto no-scrollbar">
+              {navSections.map((section) => (
+                <div key={section.id} className="space-y-1">
+                  <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    {section.title}
+                  </div>
+                  {section.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        onClick={() => {
+                          setActiveTab(item.id);
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`w-full min-h-[42px] flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm font-medium transition-colors active:scale-[0.98] cursor-pointer ${
+                          active
+                            ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                        }`}
+                      >
+                        <Icon
+                          className={`w-4 h-4 shrink-0 ${
+                            active ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'
+                          }`}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
             </nav>
 
             <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
@@ -1027,7 +1271,7 @@ function KovaCRMWorkspace() {
               <PWAInstallButton lang={lang} />
 
               <button
-                onClick={() => signOut(auth)}
+                onClick={handleSignOutAll}
                 className="w-full min-h-[40px] flex items-center justify-center gap-2 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 text-xs font-medium text-red-600 dark:text-red-400 cursor-pointer"
               >
                 <LogOut className="w-4 h-4" />
@@ -1196,7 +1440,7 @@ function KovaCRMWorkspace() {
         <main className="flex-1 px-3.5 py-4 sm:p-4 md:p-6 lg:p-8 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-8 max-w-[1400px] w-full mx-auto overflow-x-hidden">
           {activeTab === 'dashboard' && (
             <DashboardView
-              uid={user.uid}
+              uid={activeUid}
               lang={lang}
               effectiveRole={effectiveRole}
               leads={leads}
@@ -1219,8 +1463,8 @@ function KovaCRMWorkspace() {
 
           {activeTab === 'leads' && (
             <LeadsView
-              uid={user.uid}
-              actorName={profile?.displayName || user.displayName || 'Sales'}
+              uid={activeUid}
+              actorName={activeDisplayName}
               lang={lang}
               effectiveRole={effectiveRole}
               leads={leads}
@@ -1245,8 +1489,8 @@ function KovaCRMWorkspace() {
 
           {activeTab === 'inbox' && (
             <OmnichannelInboxView
-              uid={user.uid}
-              actorName={profile?.displayName || user.displayName || 'Sales'}
+              uid={activeUid}
+              actorName={activeDisplayName}
               lang={lang}
               effectiveRole={effectiveRole}
               leads={leads}
@@ -1261,8 +1505,8 @@ function KovaCRMWorkspace() {
 
           {activeTab === 'campaigns' && (
             <CampaignsView
-              uid={user.uid}
-              actorName={profile?.displayName || user.displayName || 'Sales'}
+              uid={activeUid}
+              actorName={activeDisplayName}
               lang={lang}
               effectiveRole={effectiveRole}
               campaigns={campaigns}
@@ -1271,10 +1515,21 @@ function KovaCRMWorkspace() {
             />
           )}
 
+          {activeTab === 'pos' && (
+            <PosRetailView
+              uid={activeUid}
+              actorName={activeDisplayName}
+              lang={lang}
+              effectiveRole={effectiveRole}
+              products={products}
+              onRefreshProducts={refreshProducts}
+            />
+          )}
+
           {activeTab === 'orders' && (
             <OrdersView
-              uid={user.uid}
-              actorName={profile?.displayName || user.displayName || 'Sales'}
+              uid={activeUid}
+              actorName={activeDisplayName}
               lang={lang}
               effectiveRole={effectiveRole}
               orders={orders}
@@ -1287,6 +1542,9 @@ function KovaCRMWorkspace() {
               onOpenCsatPreview={(params) => setPublicCsat(params)}
               onOpenDealRoomPreview={(dealId) => setPublicDealId(dealId)}
               onOpenB2BPreview={(code) => setPublicB2BCode(code)}
+              onOpenEContractPreview={(code) => setPublicEContractCode(code)}
+              onOpenClientHubPreview={(phone) => setPublicClientHubPhone(phone)}
+              defaultCogsPercent={targetConfig.defaultCogsPercent}
             />
           )}
 
@@ -1299,12 +1557,12 @@ function KovaCRMWorkspace() {
             />
           )}
 
-          {activeTab === 'tasks' && <TasksView uid={user.uid} lang={lang} tasks={tasks} />}
+          {activeTab === 'tasks' && <TasksView uid={activeUid} lang={lang} tasks={tasks} />}
 
           {activeTab === 'operations' && (
             <OperationsWorkspaceView
               lang={lang}
-              actorName={profile?.displayName || user.displayName || 'Sales'}
+              actorName={activeDisplayName}
               effectiveRole={effectiveRole}
               leads={leads}
               orders={orders}
@@ -1314,8 +1572,8 @@ function KovaCRMWorkspace() {
 
           {activeTab === 'automation' && (
             <AutomationHubView
-              uid={user.uid}
-              actorName={profile?.displayName || user.displayName || 'Sales'}
+              uid={activeUid}
+              actorName={activeDisplayName}
               lang={lang}
               effectiveRole={effectiveRole}
               leads={leads}
@@ -1341,7 +1599,7 @@ function KovaCRMWorkspace() {
 
           {activeTab === 'reports' && profile && security && (
             <ReportsView
-              uid={user.uid}
+              uid={activeUid}
               lang={lang}
               effectiveRole={effectiveRole}
               profile={profile}
@@ -1359,7 +1617,7 @@ function KovaCRMWorkspace() {
 
           {activeTab === 'settings' && profile && security && (
             <SettingsView
-              uid={user.uid}
+              uid={activeUid}
               lang={lang}
               theme={theme}
               profile={profile}
@@ -1460,13 +1718,14 @@ function KovaCRMWorkspace() {
           setActiveTab('orders');
           setSlipScannerSignal((s) => s + 1);
         }}
+        onOpenClientHubPreview={(phone) => setPublicClientHubPhone(phone)}
       />
 
       {/* Global Hands-Free Voice-to-CRM Modal */}
       <VoiceToCrmModal
         open={voiceCrmOpen}
-        uid={user.uid}
-        actorName={profile?.displayName || user.displayName || 'Sales'}
+        uid={activeUid}
+        actorName={activeDisplayName}
         lang={lang}
         leads={leads}
         products={products}
@@ -1484,13 +1743,24 @@ function KovaCRMWorkspace() {
         monthlyTargetVnd={targetConfig.teamTargetVnd}
       />
 
-      {/* Floating Quick-Task Widget & Offline Indicator */}
+      {/* Floating Quick-Task Widget, Quick Utilities Dock & Offline Indicator */}
       <QuickTaskWidget
-        uid={user.uid}
+        uid={activeUid}
         lang={lang}
         tasks={tasks}
         open={widgetOpen}
         onClose={() => setWidgetOpen(false)}
+      />
+      <QuickUtilitiesDock
+        lang={lang}
+        activeTab={activeTab}
+        activeTabLabel={activeNavLabel}
+        workspaceMode={workspaceMode}
+        onNavigateTab={(tab) => setActiveTab(tab as NavTab)}
+        onApplySavedView={(view) => {
+          setWorkspaceMode(view.workspaceMode);
+          setActiveTab(view.tab as NavTab);
+        }}
       />
       <OfflineIndicator lang={lang} />
     </div>

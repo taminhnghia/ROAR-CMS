@@ -21,6 +21,7 @@ import { PriceListsPanel } from './PriceListsPanel';
 import { SuppliersPoPanel } from './SuppliersPoPanel';
 import { StocktakeBatchPanel } from './StocktakeBatchPanel';
 import { MultiWarehousePanel } from './MultiWarehousePanel';
+import { useStaffPermissions } from '../utils/staffPermissions';
 
 interface InventoryViewProps {
   lang: Language;
@@ -35,6 +36,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   products,
   onRefreshProducts,
 }) => {
+  const perms = useStaffPermissions(effectiveRole);
   const [invTab, setInvTab] = useState<'stock' | 'pricelists' | 'suppliers' | 'stocktake' | 'warehouses'>('stock');
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -314,7 +316,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             {lang === 'vi' ? 'Giá trị tồn kho (theo giá vốn)' : 'Stock Value (at Cost)'}
           </div>
           <div className="mt-1 font-mono-num text-xl font-bold text-slate-900 dark:text-white">
-            {formatCurrency(totalInventoryCost, 'VND')}
+            {perms.canViewCostPrice ? formatCurrency(totalInventoryCost, 'VND') : '••• (Ẩn theo RBAC)'}
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
@@ -322,7 +324,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             {lang === 'vi' ? 'Biên lãi gộp trung bình' : 'Avg Gross Margin'}
           </div>
           <div className="mt-1 font-mono-num text-xl font-bold text-emerald-700 dark:text-emerald-400">
-            {avgMarginPct.toFixed(1)}%
+            {perms.canViewCostPrice ? `${avgMarginPct.toFixed(1)}%` : '••%'}
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
@@ -393,7 +395,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     <div>
                       <div className="text-[10px] text-slate-500">{lang === 'vi' ? 'Giá vốn' : 'Cost'}</div>
                       <div className="font-mono-num font-medium text-slate-700 dark:text-slate-300">
-                        {formatCurrency(p.costPrice, 'VND')}
+                        {perms.canViewCostPrice ? formatCurrency(p.costPrice, 'VND') : '••••••'}
                       </div>
                     </div>
                     <div>
@@ -405,7 +407,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     <div className="text-right">
                       <div className="text-[10px] text-slate-500">{lang === 'vi' ? 'Lãi gộp' : 'Margin'}</div>
                       <div className="font-mono-num font-semibold text-emerald-700 dark:text-emerald-400">
-                        {marginPct.toFixed(1)}%
+                        {perms.canViewCostPrice ? `${marginPct.toFixed(1)}%` : '••%'}
                       </div>
                     </div>
                   </div>
@@ -480,22 +482,29 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         </div>
                       </td>
                       <td className="py-3 px-4 text-right font-mono-num text-slate-600 dark:text-slate-300">
-                        {formatCurrency(p.costPrice, 'VND')}
+                        {perms.canViewCostPrice ? formatCurrency(p.costPrice, 'VND') : '••••••'}
                       </td>
                       <td className="py-3 px-4 text-right font-mono-num font-semibold text-slate-900 dark:text-white">
                         {formatCurrency(p.salePrice, 'VND')}
                       </td>
                       <td className="py-3 px-4 text-right font-mono-num">
-                        <div className="font-semibold text-emerald-700 dark:text-emerald-400">
-                          {formatCurrency(unitProfit, 'VND')}
-                        </div>
-                        <div className="text-[11px] text-slate-500">{marginPct.toFixed(1)}%</div>
+                        {perms.canViewCostPrice ? (
+                          <>
+                            <div className="font-semibold text-emerald-700 dark:text-emerald-400">
+                              {formatCurrency(unitProfit, 'VND')}
+                            </div>
+                            <div className="text-[11px] text-slate-500">{marginPct.toFixed(1)}%</div>
+                          </>
+                        ) : (
+                          <span className="text-slate-400">••%</span>
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center justify-center gap-1.5">
                           <button
+                            disabled={!perms.canManageInventory}
                             onClick={() => handleQuickAdjustStock(p, -1)}
-                            className="w-6 h-6 rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            className="w-6 h-6 rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
                             aria-label="Decrease stock"
                           >
                             -
@@ -510,8 +519,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             {p.stock} {p.unit}
                           </span>
                           <button
+                            disabled={!perms.canManageInventory}
                             onClick={() => handleQuickAdjustStock(p, 5)}
-                            className="w-6 h-6 rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            className="w-6 h-6 rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
                             title="+5"
                           >
                             +5

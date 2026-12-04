@@ -576,6 +576,7 @@ export interface StaffPermissionConfig {
   canExportExcel: boolean;
   canDeleteRecords: boolean;
   canManageInventory: boolean;
+  maskCustomerPhones?: boolean;
   maxDiscountPct: number;
   updatedAt: string;
 }
@@ -1081,6 +1082,7 @@ export interface FieldVisitRecord {
   orderValueVnd?: number;
   notes: string;
   photoDataUrl?: string;
+  shelfAudit?: ShelfAuditResult;
   checkedInAt: string;
 }
 
@@ -1325,5 +1327,335 @@ export interface B2BPartnerRecord {
   updatedAt: string;
 }
 
+// 7. Member Account Authentication & Management System
+export interface MemberAccountRecord {
+  id: string;
+  username: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  role: UserRole;
+  squadCode: string;
+  active: boolean;
+  language: Language;
+  theme: ThemeMode;
+  voiceReminderEnabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+  lastLoginAt?: string;
+}
 
+export interface MemberSessionUser {
+  id: string;
+  username: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  role: UserRole;
+  squadCode: string;
+  language: Language;
+  theme: ThemeMode;
+  voiceReminderEnabled: boolean;
+}
 
+// 8. Enterprise Integrations: Zalo OA/ZNS & Meta Graph API
+export interface IntegrationEnvStatus {
+  zaloOa: boolean;
+  metaGraph: boolean;
+  voip: boolean;
+  ghn: boolean;
+  ghtk: boolean;
+  viettelPost: boolean;
+  einvoice: boolean;
+}
+
+export interface ZaloZnsTemplate {
+  id: string;
+  name: string;
+  category: 'order_confirm' | 'shipping_update' | 'vip_reorder' | 'thank_you';
+  previewText: string;
+  priceVnd: number;
+  params: string[];
+}
+
+export interface ZaloMetaMessageLog {
+  id: string;
+  channel: 'zalo_zns' | 'zalo_oa' | 'facebook_messenger' | 'facebook_comment';
+  direction: 'outbound' | 'inbound';
+  recipientName: string;
+  recipientContact: string;
+  templateName?: string;
+  messageBody: string;
+  deliveryMode: 'live' | 'sandbox';
+  status: 'sent' | 'delivered' | 'received' | 'failed';
+  externalMessageId?: string;
+  actorName: string;
+  createdAt: string;
+}
+
+// 9. VoIP Softphone & Gemini AI Call QA Scorecard
+export interface VoipCallQaRecord {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  salesRep: string;
+  direction: 'outbound' | 'inbound';
+  durationSec: number;
+  transcript: string;
+  overallScore: number;
+  scores: {
+    greeting: number;
+    discovery: number;
+    objectionHandling: number;
+    valuePitch: number;
+    closing: number;
+  };
+  sentiment: 'positive' | 'neutral' | 'negative';
+  autoSummary: string;
+  keyObjections: string[];
+  strengths: string[];
+  coachingTips: string[];
+  nextBestAction: string;
+  audioAnalyzed: boolean;
+  createdAt: string;
+}
+
+// 10. Multi-Channel E-Commerce Sync & Carrier Waybills / COD Reconciliation
+export type MarketplaceChannel = 'shopee' | 'tiktok_shop' | 'lazada';
+export type CarrierCode = 'ghn' | 'ghtk' | 'viettel_post';
+export type WaybillStatus =
+  | 'ready_to_pick'
+  | 'picking'
+  | 'delivering'
+  | 'delivered'
+  | 'cod_settled'
+  | 'returned';
+
+export interface MarketplaceOrderRecord {
+  id: string;
+  channel: MarketplaceChannel;
+  channelOrderSn: string;
+  customerName: string;
+  customerPhone: string;
+  shippingAddress: string;
+  items: Array<{ sku: string; name: string; qty: number; unitPrice: number }>;
+  totalVnd: number;
+  codAmountVnd: number;
+  platformFeeVnd: number;
+  channelStatus: 'unpaid' | 'ready_to_ship' | 'shipping' | 'completed' | 'cancelled';
+  stockDeducted: boolean;
+  importedToCrm: boolean;
+  createdAt: string;
+}
+
+export interface CarrierWaybillRecord {
+  id: string;
+  orderCode: string;
+  trackingCode: string;
+  carrier: CarrierCode;
+  customerName: string;
+  customerPhone: string;
+  province: string;
+  address: string;
+  weightGrams: number;
+  codAmountVnd: number;
+  shippingFeeVnd: number;
+  etaDays: string;
+  deliveryMode: 'live' | 'sandbox';
+  status: WaybillStatus;
+  codSettled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CodReconciliationBatch {
+  id: string;
+  batchCode: string;
+  carrier: CarrierCode | 'all';
+  waybillIds: string[];
+  waybillCount: number;
+  totalCodVnd: number;
+  totalShippingFeeVnd: number;
+  netPayoutVnd: number;
+  status: 'reconciled' | 'paid_to_bank';
+  actorName: string;
+  createdAt: string;
+}
+
+// 11. ND123/TT78 Electronic Invoices (MISA / Viettel S-Invoice) & Digital eContract
+export type EInvoiceProvider = 'misa_meinvoice' | 'viettel_sinvoice' | 'vnpt_einvoice';
+
+export interface EInvoiceRecord {
+  id: string;
+  invoiceNumber: string;
+  symbol: string;
+  cqtCode: string;
+  provider: EInvoiceProvider;
+  orderCode: string;
+  buyerCompany: string;
+  buyerTaxCode: string;
+  buyerEmail: string;
+  buyerAddress: string;
+  itemsSummary: string;
+  subtotalVnd: number;
+  vatRate: number;
+  vatAmountVnd: number;
+  totalVnd: number;
+  deliveryMode: 'live' | 'sandbox';
+  xmlHash: string;
+  status: 'issued' | 'sent_to_buyer' | 'cancelled';
+  issuedBy: string;
+  issuedAt: string;
+}
+
+export type EContractSignMethod = 'VNPT-CA' | 'FPT-CA' | 'Viettel-CA' | 'OTP-eSign';
+
+export interface EContractRecord {
+  id: string;
+  contractCode: string;
+  title: string;
+  orderCode?: string;
+  partyAName: string;
+  partyATaxCode: string;
+  partyBName: string;
+  partyBContact: string;
+  partyBPhone: string;
+  partyBEmail: string;
+  partyBTaxCode: string;
+  valueVnd: number;
+  termsBody: string;
+  status: 'draft' | 'sent' | 'signed';
+  documentHash: string;
+  signedAt?: string;
+  signerName?: string;
+  signerTitle?: string;
+  signMethod?: EContractSignMethod;
+  certificateSerial?: string;
+  signatureDataUrl?: string;
+  signerIp?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+// 12. Role Workspace Modes, POS Retail, Cashflow P&L, e-Warranty & All-in-One Client Hub
+export type RoleWorkspaceMode = 'all' | 'sales' | 'warehouse' | 'accounting';
+
+export interface PosCartItem {
+  productId: string;
+  sku: string;
+  name: string;
+  qty: number;
+  unitPrice: number;
+  costPrice: number;
+}
+
+export interface PosReceiptRecord {
+  id: string;
+  receiptCode: string;
+  customerName: string;
+  customerPhone: string;
+  cashierName: string;
+  items: PosCartItem[];
+  subtotalVnd: number;
+  discountVnd: number;
+  totalVnd: number;
+  totalCostVnd: number;
+  paymentMethod: 'cash' | 'vietqr' | 'momo' | 'card';
+  receivedVnd: number;
+  changeVnd: number;
+  note: string;
+  createdAt: string;
+}
+
+export type CashflowType = 'inflow' | 'outflow';
+export type CashflowChannel = 'cash' | 'bank' | 'ewallet';
+export type CashflowCategory =
+  | 'sales_revenue'
+  | 'cod_settlement'
+  | 'inventory_purchase'
+  | 'ads_marketing'
+  | 'shipping_fee'
+  | 'payroll_commission'
+  | 'operations_rent'
+  | 'other';
+
+export interface CashflowEntryRecord {
+  id: string;
+  voucherCode: string;
+  type: CashflowType;
+  channel: CashflowChannel;
+  category: CashflowCategory;
+  title: string;
+  amountVnd: number;
+  referenceCode?: string;
+  counterparty: string;
+  actorName: string;
+  entryDate: string;
+  note: string;
+  createdAt: string;
+}
+
+export type WarrantyStatus = 'active' | 'in_service' | 'replaced' | 'expired';
+
+export interface WarrantyClaimLog {
+  id: string;
+  issue: string;
+  resolution: string;
+  actorName: string;
+  createdAt: string;
+}
+
+export interface WarrantyRecord {
+  id: string;
+  warrantyCode: string;
+  serialNumber: string;
+  orderCode: string;
+  productName: string;
+  sku: string;
+  customerName: string;
+  customerPhone: string;
+  purchaseDate: string;
+  months: number;
+  expiryDate: string;
+  status: WarrantyStatus;
+  claims: WarrantyClaimLog[];
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface ShelfAuditResult {
+  overallScore: number;
+  brandVisibilityScore: number;
+  stockAvailabilityScore: number;
+  posmComplianceScore: number;
+  verdict: 'pass' | 'warning' | 'fail';
+  summary: string;
+  detectedStrengths: string[];
+  actionItems: string[];
+  auditedAt: string;
+}
+
+export interface B2BCreditLimitRecord {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  creditLimitVnd: number;
+  blockOverLimit: boolean;
+  paymentTermDays: number;
+  note: string;
+  updatedAt: string;
+}
+
+export interface VietQrWebhookLogRecord {
+  id: string;
+  transactionCode: string;
+  bankCode: string;
+  amountVnd: number;
+  memo: string;
+  matchedOrderCode?: string;
+  customerName?: string;
+  status: 'matched' | 'unmatched';
+  cashflowVoucherCode?: string;
+  receivedAt: string;
+}

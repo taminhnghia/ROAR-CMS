@@ -23,6 +23,8 @@ import { requestBrowserNotificationPermission } from '../utils/voiceAndPush';
 import { PWAInstallButton } from './PWAControls';
 import { WorkspaceBackupPanel } from './WorkspaceBackupPanel';
 import { TeamShiftsPermissionsPanel } from './TeamShiftsPermissionsPanel';
+import { MemberAccountsPanel } from './MemberAccountsPanel';
+import { isMemberOnlyMode } from '../utils/memberAuth';
 
 interface SettingsViewProps {
   uid: string;
@@ -134,7 +136,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          {profile.twoFactorEnabled ? (
+          {isMemberOnlyMode() ? (
+            <span className="rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
+              {lang === 'vi' ? 'Đã bảo vệ bằng mật khẩu nội bộ' : 'Server Password Protected'}
+            </span>
+          ) : profile.twoFactorEnabled ? (
             <button
               onClick={disable2FA}
               className="rounded-lg border border-red-200 dark:border-red-900 px-3.5 py-2 text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 whitespace-nowrap shrink-0 cursor-pointer"
@@ -338,7 +344,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </section>
 
-      {/* Section 4: Team Shifts Check-in & Granular Staff Permissions */}
+      {/* Section 4: Member Account Management (Manager Only) */}
+      <MemberAccountsPanel
+        lang={lang}
+        effectiveRole={profile.role}
+        currentMemberId={uid}
+      />
+
+      {/* Section 5: Team Shifts Check-in & Granular Staff Permissions */}
       <TeamShiftsPermissionsPanel
         lang={lang}
         effectiveRole={profile.role}
@@ -346,7 +359,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         staffEmail={security.email || ''}
       />
 
-      {/* Section 5: Full Workspace JSON Backup & Restore */}
+      {/* Section 6: Full Workspace JSON Backup & Restore */}
       <WorkspaceBackupPanel lang={lang} effectiveRole={profile.role} />
     </div>
   );

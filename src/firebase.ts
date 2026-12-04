@@ -6,11 +6,15 @@ import {
   signInWithPopup,
 } from 'firebase/auth';
 import {
+  getFirestore,
   initializeFirestore,
+  memoryLocalCache,
   persistentLocalCache,
   persistentMultipleTabManager,
   doc,
   getDocFromServer,
+  type Firestore,
+  type FirestoreSettings,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -20,22 +24,49 @@ const firestoreDatabaseId = (
   firebaseConfig as { firestoreDatabaseId?: string }
 ).firestoreDatabaseId;
 
-// Initialize Firestore with multi-tab IndexedDB offline persistence
-export const db = firestoreDatabaseId
-  ? initializeFirestore(
-      app,
-      {
-        localCache: persistentLocalCache({
+const isEmbeddedIframe = (() => {
+  try {
+    return typeof window !== 'undefined' && window.self !== window.top;
+  } catch {
+    return true;
+  }
+})();
+
+function createFirestoreInstance(): Firestore {
+  const settings: FirestoreSettings & { useFetchStreams?: boolean } = {
+    // Force HTTP long-polling (and disable Fetch streaming) so Firestore never hangs for 10s
+    // behind proxies, VPNs, ISP middleboxes, or sandboxed preview iframes.
+    experimentalForceLongPolling: true,
+    useFetchStreams: false,
+    localCache: isEmbeddedIframe
+      ? memoryLocalCache()
+      : persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
-      },
-      firestoreDatabaseId
-    )
-  : initializeFirestore(app, {
-      localCache: persistentLocalCache({
-        tabManager: persistentMultipleTabManager(),
-      }),
-    });
+  };
+
+  try {
+    return firestoreDatabaseId
+      ? initializeFirestore(app, settings, firestoreDatabaseId)
+      : initializeFirestore(app, settings);
+  } catch {
+    // Fallback if already initialized or IndexedDB is unavailable (e.g. private browsing)
+    try {
+      const fallbackSettings: FirestoreSettings & { useFetchStreams?: boolean } = {
+        experimentalForceLongPolling: true,
+        useFetchStreams: false,
+        localCache: memoryLocalCache(),
+      };
+      return firestoreDatabaseId
+        ? initializeFirestore(app, fallbackSettings, firestoreDatabaseId)
+        : initializeFirestore(app, fallbackSettings);
+    } catch {
+      return firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
+    }
+  }
+}
+
+export const db = createFirestoreInstance();
 
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/calendar.events',
@@ -153,6 +184,9 @@ export function handleFirestoreError(
 }
 
 async function testConnection() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {

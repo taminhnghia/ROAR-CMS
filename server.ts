@@ -70,6 +70,20 @@ const SALES_ECARDS_FILE = path.join(UPLOADS_DIR, 'sales-ecards.json');
 const B2B_PARTNERS_FILE = path.join(UPLOADS_DIR, 'b2b-partners.json');
 const VISION_SCANS_FILE = path.join(UPLOADS_DIR, 'vision-scans.json');
 const WINBACK_ACTIONS_FILE = path.join(UPLOADS_DIR, 'winback-actions.json');
+const MEMBERS_FILE = path.join(UPLOADS_DIR, 'members.json');
+const WORKSPACE_CRM_FILE = path.join(UPLOADS_DIR, 'workspace-crm.json');
+const ZALO_META_LOGS_FILE = path.join(UPLOADS_DIR, 'zalo-meta-logs.json');
+const VOIP_QA_FILE = path.join(UPLOADS_DIR, 'voip-call-qa.json');
+const ECOMMERCE_ORDERS_FILE = path.join(UPLOADS_DIR, 'ecommerce-orders.json');
+const CARRIER_WAYBILLS_FILE = path.join(UPLOADS_DIR, 'carrier-waybills.json');
+const COD_BATCHES_FILE = path.join(UPLOADS_DIR, 'cod-batches.json');
+const EINVOICES_FILE = path.join(UPLOADS_DIR, 'einvoices.json');
+const ECONTRACTS_FILE = path.join(UPLOADS_DIR, 'econtracts.json');
+const POS_RECEIPTS_FILE = path.join(UPLOADS_DIR, 'pos-receipts.json');
+const CASHFLOW_FILE = path.join(UPLOADS_DIR, 'cashflow-entries.json');
+const WARRANTIES_FILE = path.join(UPLOADS_DIR, 'warranties.json');
+const CREDIT_LIMITS_FILE = path.join(UPLOADS_DIR, 'credit-limits.json');
+const VIETQR_LOGS_FILE = path.join(UPLOADS_DIR, 'vietqr-webhook-logs.json');
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
@@ -2979,6 +2993,7 @@ app.patch('/api/purchase-orders/:id', (req, res) => {
   const existing = readJsonFile<StoredPurchaseOrder[]>(PURCHASE_ORDERS_FILE, []);
   let found: StoredPurchaseOrder | null = null;
   let shouldRestock: StoredPurchaseOrder | null = null;
+  let shouldRecordCashflowOutflow: StoredPurchaseOrder | null = null;
 
   const next = existing.map((po) => {
     if (po.id !== id) return po;
@@ -2993,6 +3008,9 @@ app.patch('/api/purchase-orders/:id', (req, res) => {
 
     if (po.status !== 'received' && nextStatus === 'received') {
       shouldRestock = po;
+    }
+    if (po.paymentStatus !== 'paid' && nextPayment === 'paid') {
+      shouldRecordCashflowOutflow = po;
     }
 
     found = {
@@ -3029,8 +3047,32 @@ app.patch('/api/purchase-orders/:id', (req, res) => {
     writeJsonFile(INVENTORY_FILE, updatedInv);
   }
 
+  let cashflowVoucherCode: string | undefined;
+  if (shouldRecordCashflowOutflow) {
+    const paidPo = shouldRecordCashflowOutflow as StoredPurchaseOrder;
+    const nowIso = new Date().toISOString();
+    cashflowVoucherCode = `PC-${Date.now().toString().slice(-6)}`;
+    const cashflowList = readJsonFile<Array<Record<string, unknown>>>(CASHFLOW_FILE, []);
+    const cfOutflow = {
+      id: `cf_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+      voucherCode: cashflowVoucherCode,
+      type: 'outflow',
+      channel: 'bank',
+      category: 'inventory_purchase',
+      title: `Thanh toán NCC ${paidPo.supplierName} (${paidPo.poCode})`,
+      amountVnd: Math.max(0, Math.round(Number(paidPo.totalCostVnd) || 0)),
+      referenceCode: paidPo.poCode,
+      counterparty: paidPo.supplierName,
+      actorName: 'Kho & Kế toán',
+      entryDate: nowIso.slice(0, 10),
+      note: `Tự động ghi nhận phiếu chi khi thanh toán phiếu nhập ${paidPo.poCode}`,
+      createdAt: nowIso,
+    };
+    writeJsonFile(CASHFLOW_FILE, [cfOutflow, ...cashflowList].slice(0, 600));
+  }
+
   writeJsonFile(PURCHASE_ORDERS_FILE, next);
-  res.json({ item: found, items: next, restockedCount });
+  res.json({ item: found, items: next, restockedCount, cashflowVoucherCode });
 });
 
 app.delete('/api/purchase-orders/:id', (req, res) => {
@@ -3051,6 +3093,7 @@ interface StoredStaffPermissionConfig {
   canExportExcel: boolean;
   canDeleteRecords: boolean;
   canManageInventory: boolean;
+  maskCustomerPhones: boolean;
   maxDiscountPct: number;
   updatedAt: string;
 }
@@ -3072,24 +3115,30 @@ const DEFAULT_PERMISSIONS: StoredStaffPermissionConfig = {
   canExportExcel: false,
   canDeleteRecords: false,
   canManageInventory: true,
+  maskCustomerPhones: false,
   maxDiscountPct: 10,
   updatedAt: new Date().toISOString(),
 };
 
 app.get('/api/staff/permissions', (_req, res) => {
-  const config = readJsonFile<StoredStaffPermissionConfig>(PERMISSIONS_FILE, DEFAULT_PERMISSIONS);
-  res.json({ config });
+  const saved = readJsonFile<Partial<StoredStaffPermissionConfig>>(PERMISSIONS_FILE, DEFAULT_PERMISSIONS);
+  res.json({ config: { ...DEFAULT_PERMISSIONS, ...saved } });
 });
 
 app.post('/api/staff/permissions', (req, res) => {
   const body = req.body || {};
-  const current = readJsonFile<StoredStaffPermissionConfig>(PERMISSIONS_FILE, DEFAULT_PERMISSIONS);
+  const current = {
+    ...DEFAULT_PERMISSIONS,
+    ...readJsonFile<Partial<StoredStaffPermissionConfig>>(PERMISSIONS_FILE, DEFAULT_PERMISSIONS),
+  };
   const next: StoredStaffPermissionConfig = {
     canViewCostPrice: typeof body.canViewCostPrice === 'boolean' ? body.canViewCostPrice : current.canViewCostPrice,
     canEditDiscounts: typeof body.canEditDiscounts === 'boolean' ? body.canEditDiscounts : current.canEditDiscounts,
     canExportExcel: typeof body.canExportExcel === 'boolean' ? body.canExportExcel : current.canExportExcel,
     canDeleteRecords: typeof body.canDeleteRecords === 'boolean' ? body.canDeleteRecords : current.canDeleteRecords,
     canManageInventory: typeof body.canManageInventory === 'boolean' ? body.canManageInventory : current.canManageInventory,
+    maskCustomerPhones:
+      typeof body.maskCustomerPhones === 'boolean' ? body.maskCustomerPhones : current.maskCustomerPhones,
     maxDiscountPct: Math.min(80, Math.max(0, Number(body.maxDiscountPct ?? current.maxDiscountPct) || 0)),
     updatedAt: new Date().toISOString(),
   };
@@ -6719,6 +6768,17 @@ interface StoredFieldVisit {
   orderValueVnd?: number;
   notes: string;
   photoDataUrl?: string;
+  shelfAudit?: {
+    overallScore: number;
+    brandVisibilityScore: number;
+    stockAvailabilityScore: number;
+    posmComplianceScore: number;
+    verdict: 'pass' | 'warning' | 'fail';
+    summary: string;
+    detectedStrengths: string[];
+    actionItems: string[];
+    auditedAt: string;
+  };
   checkedInAt: string;
 }
 
@@ -6798,6 +6858,28 @@ app.post('/api/field-visits', (req, res) => {
     ? (String(body.outcome) as StoredFieldVisit['outcome'])
     : 'met_owner';
 
+  const rawAudit = body.shelfAudit && typeof body.shelfAudit === 'object' ? body.shelfAudit : null;
+  const shelfAudit: StoredFieldVisit['shelfAudit'] = rawAudit
+    ? {
+        overallScore: Math.max(0, Math.min(100, Math.round(Number(rawAudit.overallScore) || 0))),
+        brandVisibilityScore: Math.max(0, Math.min(100, Math.round(Number(rawAudit.brandVisibilityScore) || 0))),
+        stockAvailabilityScore: Math.max(0, Math.min(100, Math.round(Number(rawAudit.stockAvailabilityScore) || 0))),
+        posmComplianceScore: Math.max(0, Math.min(100, Math.round(Number(rawAudit.posmComplianceScore) || 0))),
+        verdict:
+          rawAudit.verdict === 'pass' || rawAudit.verdict === 'warning' || rawAudit.verdict === 'fail'
+            ? rawAudit.verdict
+            : 'warning',
+        summary: String(rawAudit.summary || '').trim().slice(0, 320),
+        detectedStrengths: Array.isArray(rawAudit.detectedStrengths)
+          ? rawAudit.detectedStrengths.map((s: unknown) => String(s || '').trim().slice(0, 140)).filter(Boolean).slice(0, 5)
+          : [],
+        actionItems: Array.isArray(rawAudit.actionItems)
+          ? rawAudit.actionItems.map((s: unknown) => String(s || '').trim().slice(0, 140)).filter(Boolean).slice(0, 5)
+          : [],
+        auditedAt: String(rawAudit.auditedAt || new Date().toISOString()),
+      }
+    : undefined;
+
   const visit: StoredFieldVisit = {
     id: `fv_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
     salesRep: String(body.salesRep || 'NV Thị trường').trim().slice(0, 80),
@@ -6814,6 +6896,7 @@ app.post('/api/field-visits', (req, res) => {
       Number(body.orderValueVnd) > 0 ? Math.round(Number(body.orderValueVnd)) : undefined,
     notes: String(body.notes || '').trim().slice(0, 500),
     photoDataUrl,
+    shelfAudit,
     checkedInAt: new Date().toISOString(),
   };
 
@@ -8814,6 +8897,25 @@ app.get('/api/admin/backup', (_req, res) => {
       targets: readJsonFile(TARGETS_FILE, DEFAULT_TARGETS),
       deliveryAddresses: readJsonFile(DELIVERY_ADDRESSES_FILE, {}),
       callLogs: readJsonFile(CALL_LOGS_FILE, []),
+      workspaceCrm: readJsonFile(WORKSPACE_CRM_FILE, {
+        leads: [],
+        campaigns: [],
+        orders: [],
+        tasks: [],
+        notifications: [],
+      }),
+      zaloMetaLogs: readJsonFile(ZALO_META_LOGS_FILE, []),
+      voipCallQa: readJsonFile(VOIP_QA_FILE, []),
+      ecommerceOrders: readJsonFile(ECOMMERCE_ORDERS_FILE, []),
+      carrierWaybills: readJsonFile(CARRIER_WAYBILLS_FILE, []),
+      codBatches: readJsonFile(COD_BATCHES_FILE, []),
+      einvoices: readJsonFile(EINVOICES_FILE, []),
+      econtracts: readJsonFile(ECONTRACTS_FILE, []),
+      posReceipts: readJsonFile(POS_RECEIPTS_FILE, []),
+      cashflow: readJsonFile(CASHFLOW_FILE, []),
+      warranties: readJsonFile(WARRANTIES_FILE, []),
+      creditLimits: readJsonFile(CREDIT_LIMITS_FILE, []),
+      vietqrLogs: readJsonFile(VIETQR_LOGS_FILE, []),
     },
   };
   res.json(snapshot);
@@ -8869,6 +8971,18 @@ app.post('/api/admin/restore', (req, res) => {
     ['winbackActions', WINBACK_ACTIONS_FILE, 200],
     ['playbooks', PLAYBOOKS_FILE, 200],
     ['callLogs', CALL_LOGS_FILE, 400],
+    ['zaloMetaLogs', ZALO_META_LOGS_FILE, 400],
+    ['voipCallQa', VOIP_QA_FILE, 200],
+    ['ecommerceOrders', ECOMMERCE_ORDERS_FILE, 300],
+    ['carrierWaybills', CARRIER_WAYBILLS_FILE, 400],
+    ['codBatches', COD_BATCHES_FILE, 200],
+    ['einvoices', EINVOICES_FILE, 400],
+    ['econtracts', ECONTRACTS_FILE, 200],
+    ['posReceipts', POS_RECEIPTS_FILE, 500],
+    ['cashflow', CASHFLOW_FILE, 600],
+    ['warranties', WARRANTIES_FILE, 500],
+    ['creditLimits', CREDIT_LIMITS_FILE, 300],
+    ['vietqrLogs', VIETQR_LOGS_FILE, 400],
   ];
 
   for (const [key, filePath, maxLen] of arrayStoreMap) {
@@ -8888,6 +9002,7 @@ app.post('/api/admin/restore', (req, res) => {
     ['permissions', PERMISSIONS_FILE],
     ['leadScoring', LEAD_SCORING_FILE],
     ['commissionConfig', COMMISSION_CONFIG_FILE],
+    ['workspaceCrm', WORKSPACE_CRM_FILE],
   ];
 
   for (const [key, filePath] of objectStoreMap) {
@@ -8899,6 +9014,3040 @@ app.post('/api/admin/restore', (req, res) => {
   }
 
   res.json({ ok: true, restoredKeys });
+});
+
+// =============================================================================
+// MEMBER ACCOUNT AUTHENTICATION, MANAGER MEMBER CRUD & AUTHENTICATED CRM STORE
+// =============================================================================
+
+interface StoredMemberRecord {
+  id: string;
+  username: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  role: 'manager' | 'staff';
+  squadCode: string;
+  active: boolean;
+  language: 'vi' | 'en';
+  theme: 'light' | 'dark';
+  voiceReminderEnabled: boolean;
+  passwordSalt: string;
+  passwordHash: string;
+  createdAt: string;
+  updatedAt: string;
+  lastLoginAt?: string;
+}
+
+interface WorkspaceCrmState {
+  leads: Array<Record<string, unknown>>;
+  campaigns: Array<Record<string, unknown>>;
+  orders: Array<Record<string, unknown>>;
+  tasks: Array<Record<string, unknown>>;
+  notifications: Array<Record<string, unknown>>;
+}
+
+interface AuthTokenPayload {
+  jti: string;
+  sub: string;
+  username: string;
+  role: 'manager' | 'staff';
+  fullName: string;
+  email: string;
+  exp: number;
+}
+
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const revokedTokenJtis = new Set<string>();
+const authRateMap = new Map<string, number[]>();
+const BOOTSTRAPPED_FIREBASE_ADMINS = ['taminhnghia.com@gmail.com', 'roarcoffee.vn@gmail.com'];
+
+function checkAuthRateLimit(req: express.Request, res: express.Response, maxAttempts = 25): boolean {
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'local')
+    .split(',')[0]
+    .trim();
+  const now = Date.now();
+  const windowMs = 10 * 60_000;
+  const recent = (authRateMap.get(ip) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= maxAttempts) {
+    res.status(429).json({ error: 'Quá nhiều yêu cầu đăng nhập. Vui lòng thử lại sau ít phút.' });
+    return false;
+  }
+  recent.push(now);
+  authRateMap.set(ip, recent);
+  return true;
+}
+
+function hashMemberPassword(password: string): { salt: string; hash: string } {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hash };
+}
+
+function verifyMemberPassword(password: string, salt: string, expectedHashHex: string): boolean {
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(expectedHashHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function safeCompareSecret(a: string, b: string): boolean {
+  const digestA = crypto.createHash('sha256').update(a).digest();
+  const digestB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+}
+
+function signAuthToken(payload: Omit<AuthTokenPayload, 'jti' | 'exp'>): string {
+  const fullPayload: AuthTokenPayload = {
+    ...payload,
+    jti: crypto.randomBytes(12).toString('hex'),
+    exp: Date.now() + 12 * 60 * 60 * 1000,
+  };
+  const body = Buffer.from(JSON.stringify(fullPayload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifyAuthToken(token: string): AuthTokenPayload | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [body, sig] = parts;
+    const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expectedSig);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return null;
+    }
+    const decoded = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as AuthTokenPayload;
+    if (!decoded || !decoded.sub || !decoded.jti || decoded.exp < Date.now()) return null;
+    if (revokedTokenJtis.has(decoded.jti)) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+function extractBearerAuth(req: express.Request): AuthTokenPayload | null {
+  const authHeader = String(req.headers.authorization || '');
+  if (!authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  if (!token) return null;
+  return verifyAuthToken(token);
+}
+
+function sanitizeMember(m: StoredMemberRecord) {
+  return {
+    id: m.id,
+    username: m.username,
+    fullName: m.fullName,
+    email: m.email,
+    phone: m.phone,
+    role: m.role,
+    squadCode: m.squadCode,
+    active: m.active,
+    language: m.language,
+    theme: m.theme,
+    voiceReminderEnabled: m.voiceReminderEnabled,
+    createdAt: m.createdAt,
+    updatedAt: m.updatedAt,
+    lastLoginAt: m.lastLoginAt,
+  };
+}
+
+function readMembers(): StoredMemberRecord[] {
+  return readJsonFile<StoredMemberRecord[]>(MEMBERS_FILE, []);
+}
+
+function writeMembers(items: StoredMemberRecord[]) {
+  writeJsonFile(MEMBERS_FILE, items.slice(0, 300));
+}
+
+function normalizeUsername(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '');
+}
+
+function readWorkspaceCrm(): WorkspaceCrmState {
+  const fallback: WorkspaceCrmState = {
+    leads: [],
+    campaigns: [],
+    orders: [],
+    tasks: [],
+    notifications: [],
+  };
+  const data = readJsonFile<Partial<WorkspaceCrmState>>(WORKSPACE_CRM_FILE, fallback);
+  return {
+    leads: Array.isArray(data.leads) ? data.leads : [],
+    campaigns: Array.isArray(data.campaigns) ? data.campaigns : [],
+    orders: Array.isArray(data.orders) ? data.orders : [],
+    tasks: Array.isArray(data.tasks) ? data.tasks : [],
+    notifications: Array.isArray(data.notifications) ? data.notifications : [],
+  };
+}
+
+function writeWorkspaceCrm(state: WorkspaceCrmState) {
+  writeJsonFile(WORKSPACE_CRM_FILE, {
+    leads: state.leads.slice(0, 600),
+    campaigns: state.campaigns.slice(0, 200),
+    orders: state.orders.slice(0, 600),
+    tasks: state.tasks.slice(0, 500),
+    notifications: state.notifications.slice(0, 250),
+  });
+}
+
+function requireMemberSession(
+  req: express.Request,
+  res: express.Response
+): { payload: AuthTokenPayload; member?: StoredMemberRecord } | null {
+  const payload = extractBearerAuth(req);
+  if (!payload) {
+    res.status(401).json({ error: 'Phiên đăng nhập hết hạn hoặc chưa đăng nhập.' });
+    return null;
+  }
+  if (payload.sub.startsWith('fb_admin_')) {
+    return { payload };
+  }
+  const members = readMembers();
+  const member = members.find((m) => m.id === payload.sub);
+  if (!member || !member.active) {
+    res.status(401).json({ error: 'Tài khoản không tồn tại hoặc đã bị khóa.' });
+    return null;
+  }
+  return { payload: { ...payload, role: member.role, fullName: member.fullName, email: member.email }, member };
+}
+
+// 1. Check whether initial admin setup is needed
+app.get('/api/auth/status', (_req, res) => {
+  const members = readMembers();
+  const hasEnvAdminPasscode = Boolean(process.env.KOVACRM_ADMIN_PASSCODE?.trim());
+  res.json({
+    needsSetup: members.length === 0,
+    memberCount: members.length,
+    hasEnvAdminPasscode,
+  });
+});
+
+// 2. One-time first-run Admin account setup (locks itself permanently after first member is created)
+app.post('/api/auth/bootstrap', (req, res) => {
+  if (!checkAuthRateLimit(req, res, 15)) return;
+  const members = readMembers();
+  if (members.length > 0) {
+    res.status(409).json({ error: 'Hệ thống đã có tài khoản Quản trị viên. Vui lòng đăng nhập.' });
+    return;
+  }
+  const body = req.body || {};
+  const fullName = String(body.fullName || '').trim().slice(0, 120);
+  const username = normalizeUsername(String(body.username || ''));
+  const email = String(body.email || '').trim().toLowerCase().slice(0, 180);
+  const phone = String(body.phone || '').trim().slice(0, 32);
+  const password = String(body.password || '');
+
+  if (fullName.length < 2) {
+    res.status(400).json({ error: 'Vui lòng nhập họ tên Quản trị viên.' });
+    return;
+  }
+  if (username.length < 3 || username.length > 32) {
+    res.status(400).json({ error: 'Tên đăng nhập phải dài 3–32 ký tự (chữ thường, số, ., _, -).' });
+    return;
+  }
+  if (password.length < 8) {
+    res.status(400).json({ error: 'Mật khẩu Quản trị viên phải dài ít nhất 8 ký tự.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const { salt, hash } = hashMemberPassword(password);
+  const admin: StoredMemberRecord = {
+    id: `mem_${crypto.randomBytes(8).toString('hex')}`,
+    username,
+    fullName,
+    email,
+    phone,
+    role: 'manager',
+    squadCode: 'ALL',
+    active: true,
+    language: 'vi',
+    theme: 'light',
+    voiceReminderEnabled: true,
+    passwordSalt: salt,
+    passwordHash: hash,
+    createdAt: now,
+    updatedAt: now,
+    lastLoginAt: now,
+  };
+
+  writeMembers([admin]);
+  const token = signAuthToken({
+    sub: admin.id,
+    username: admin.username,
+    role: admin.role,
+    fullName: admin.fullName,
+    email: admin.email,
+  });
+  res.status(201).json({ token, member: sanitizeMember(admin) });
+});
+
+// 3. Public member self-registration (ALWAYS role: 'staff', never accepts elevated role)
+app.post('/api/auth/register', (req, res) => {
+  if (!checkAuthRateLimit(req, res, 15)) return;
+  const members = readMembers();
+  if (members.length === 0) {
+    res.status(400).json({ error: 'Cần khởi tạo tài khoản Quản trị viên đầu tiên trước khi đăng ký thành viên.' });
+    return;
+  }
+  const body = req.body || {};
+  const fullName = String(body.fullName || '').trim().slice(0, 120);
+  const username = normalizeUsername(String(body.username || ''));
+  const email = String(body.email || '').trim().toLowerCase().slice(0, 180);
+  const phone = String(body.phone || '').trim().slice(0, 32);
+  const password = String(body.password || '');
+
+  if (fullName.length < 2) {
+    res.status(400).json({ error: 'Vui lòng nhập họ tên đầy đủ.' });
+    return;
+  }
+  if (username.length < 3 || username.length > 32) {
+    res.status(400).json({ error: 'Tên đăng nhập phải dài 3–32 ký tự (chữ thường, số, ., _, -).' });
+    return;
+  }
+  if (password.length < 6) {
+    res.status(400).json({ error: 'Mật khẩu phải dài ít nhất 6 ký tự.' });
+    return;
+  }
+  if (members.some((m) => m.username.toLowerCase() === username)) {
+    res.status(409).json({ error: 'Tên đăng nhập này đã được sử dụng.' });
+    return;
+  }
+  if (email && members.some((m) => m.email && m.email.toLowerCase() === email)) {
+    res.status(409).json({ error: 'Email này đã được đăng ký cho tài khoản khác.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const { salt, hash } = hashMemberPassword(password);
+  const created: StoredMemberRecord = {
+    id: `mem_${crypto.randomBytes(8).toString('hex')}`,
+    username,
+    fullName,
+    email,
+    phone,
+    role: 'staff',
+    squadCode: 'ONLINE',
+    active: true,
+    language: 'vi',
+    theme: 'light',
+    voiceReminderEnabled: true,
+    passwordSalt: salt,
+    passwordHash: hash,
+    createdAt: now,
+    updatedAt: now,
+    lastLoginAt: now,
+  };
+
+  writeMembers([created, ...members]);
+  const token = signAuthToken({
+    sub: created.id,
+    username: created.username,
+    role: 'staff',
+    fullName: created.fullName,
+    email: created.email,
+  });
+  res.status(201).json({ token, member: sanitizeMember(created) });
+});
+
+// 4. Member Sign-In (username / email / phone + password, plus optional env KOVACRM_ADMIN_PASSCODE)
+app.post('/api/auth/login', (req, res) => {
+  if (!checkAuthRateLimit(req, res, 25)) return;
+  const body = req.body || {};
+  const identifier = String(body.identifier || body.username || '').trim().toLowerCase();
+  const password = String(body.password || '');
+
+  if (!identifier || !password) {
+    res.status(400).json({ error: 'Vui lòng nhập tài khoản và mật khẩu.' });
+    return;
+  }
+
+  const members = readMembers();
+  const cleanDigits = identifier.replace(/\D/g, '');
+  let matched = members.find(
+    (m) =>
+      m.username.toLowerCase() === identifier ||
+      (m.email && m.email.toLowerCase() === identifier) ||
+      (cleanDigits.length >= 8 && m.phone.replace(/\D/g, '') === cleanDigits)
+  );
+
+  // Support optional env-configured admin passcode (KOVACRM_ADMIN_PASSCODE)
+  const envPasscode = process.env.KOVACRM_ADMIN_PASSCODE?.trim();
+  if (envPasscode && safeCompareSecret(password, envPasscode)) {
+    if (matched && matched.role === 'manager' && matched.active) {
+      matched.lastLoginAt = new Date().toISOString();
+      writeMembers(members);
+      const token = signAuthToken({
+        sub: matched.id,
+        username: matched.username,
+        role: matched.role,
+        fullName: matched.fullName,
+        email: matched.email,
+      });
+      res.json({ token, member: sanitizeMember(matched) });
+      return;
+    }
+    if (identifier === 'admin' && members.length === 0) {
+      const now = new Date().toISOString();
+      const { salt, hash } = hashMemberPassword(envPasscode);
+      const bootstrapped: StoredMemberRecord = {
+        id: `mem_${crypto.randomBytes(8).toString('hex')}`,
+        username: 'admin',
+        fullName: 'Quản trị viên KovaCRM',
+        email: 'admin@kovacrm.local',
+        phone: '',
+        role: 'manager',
+        squadCode: 'ALL',
+        active: true,
+        language: 'vi',
+        theme: 'light',
+        voiceReminderEnabled: true,
+        passwordSalt: salt,
+        passwordHash: hash,
+        createdAt: now,
+        updatedAt: now,
+        lastLoginAt: now,
+      };
+      writeMembers([bootstrapped]);
+      const token = signAuthToken({
+        sub: bootstrapped.id,
+        username: bootstrapped.username,
+        role: bootstrapped.role,
+        fullName: bootstrapped.fullName,
+        email: bootstrapped.email,
+      });
+      res.json({ token, member: sanitizeMember(bootstrapped) });
+      return;
+    }
+  }
+
+  if (!matched || !verifyMemberPassword(password, matched.passwordSalt, matched.passwordHash)) {
+    res.status(401).json({ error: 'Tên đăng nhập hoặc mật khẩu không đúng.' });
+    return;
+  }
+
+  if (!matched.active) {
+    res.status(403).json({ error: 'Tài khoản này đang bị tạm khóa. Vui lòng liên hệ Quản lý.' });
+    return;
+  }
+
+  matched.lastLoginAt = new Date().toISOString();
+  writeMembers(members);
+
+  const token = signAuthToken({
+    sub: matched.id,
+    username: matched.username,
+    role: matched.role,
+    fullName: matched.fullName,
+    email: matched.email,
+  });
+  res.json({ token, member: sanitizeMember(matched) });
+});
+
+// 5. Verified Firebase Google Admin -> Manager Bearer Token bridge (for managing Member Accounts from Google login)
+app.post('/api/auth/firebase-bridge', async (req, res) => {
+  if (!checkAuthRateLimit(req, res, 25)) return;
+  const idToken = String(req.body?.idToken || '').trim();
+  if (!idToken || idToken.length > 8192) {
+    res.status(400).json({ error: 'Missing idToken' });
+    return;
+  }
+  try {
+    const fbCfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    if (!fs.existsSync(fbCfgPath)) {
+      res.status(503).json({ error: 'Firebase config unavailable' });
+      return;
+    }
+    const fbCfg = JSON.parse(fs.readFileSync(fbCfgPath, 'utf8')) as { apiKey?: string };
+    if (!fbCfg.apiKey) {
+      res.status(503).json({ error: 'Firebase apiKey missing' });
+      return;
+    }
+    const lookupRes = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(fbCfg.apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      }
+    );
+    if (!lookupRes.ok) {
+      res.status(401).json({ error: 'Invalid Firebase ID token' });
+      return;
+    }
+    const data = (await lookupRes.json()) as {
+      users?: Array<{ localId?: string; email?: string; emailVerified?: boolean; displayName?: string }>;
+    };
+    const fbUser = data.users?.[0];
+    const email = (fbUser?.email || '').toLowerCase();
+    if (!fbUser?.localId || !fbUser.emailVerified || !BOOTSTRAPPED_FIREBASE_ADMINS.includes(email)) {
+      res.status(403).json({ error: 'Tài khoản Google này không có quyền quản trị thành viên.' });
+      return;
+    }
+    const token = signAuthToken({
+      sub: `fb_admin_${fbUser.localId}`,
+      username: email.split('@')[0],
+      role: 'manager',
+      fullName: fbUser.displayName || email,
+      email,
+    });
+    res.json({ token, role: 'manager' });
+  } catch {
+    res.status(500).json({ error: 'Không thể xác thực phiên Google.' });
+  }
+});
+
+// 6. Current session info, logout & preference update
+app.get('/api/auth/me', (req, res) => {
+  const session = requireMemberSession(req, res);
+  if (!session) return;
+  if (session.member) {
+    res.json({ member: sanitizeMember(session.member) });
+  } else {
+    res.json({
+      member: {
+        id: session.payload.sub,
+        username: session.payload.username,
+        fullName: session.payload.fullName,
+        email: session.payload.email,
+        phone: '',
+        role: session.payload.role,
+        squadCode: 'ALL',
+        active: true,
+        language: 'vi',
+        theme: 'light',
+        voiceReminderEnabled: true,
+      },
+    });
+  }
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  const payload = extractBearerAuth(req);
+  if (payload?.jti) {
+    revokedTokenJtis.add(payload.jti);
+  }
+  res.json({ ok: true });
+});
+
+app.patch('/api/auth/preferences', (req, res) => {
+  const session = requireMemberSession(req, res);
+  if (!session || !session.member) {
+    if (session) res.json({ ok: true });
+    return;
+  }
+  const members = readMembers();
+  const idx = members.findIndex((m) => m.id === session.member!.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Not found' });
+    return;
+  }
+  const body = req.body || {};
+  const m = members[idx];
+  if (body.language === 'vi' || body.language === 'en') m.language = body.language;
+  if (body.theme === 'light' || body.theme === 'dark') m.theme = body.theme;
+  if (typeof body.voiceReminderEnabled === 'boolean') m.voiceReminderEnabled = body.voiceReminderEnabled;
+  if (typeof body.displayName === 'string' && body.displayName.trim()) {
+    m.fullName = body.displayName.trim().slice(0, 120);
+  }
+  m.updatedAt = new Date().toISOString();
+  writeMembers(members);
+  res.json({ member: sanitizeMember(m) });
+});
+
+// 7. Manager-only Member Account Management CRUD
+app.get('/api/members', (req, res) => {
+  const session = requireMemberSession(req, res);
+  if (!session) return;
+  if (session.payload.role !== 'manager') {
+    res.status(403).json({ error: 'Chỉ Quản lý mới có quyền xem danh sách tài khoản thành viên.' });
+    return;
+  }
+  const members = readMembers();
+  res.json({ items: members.map(sanitizeMember) });
+});
+
+app.post('/api/members', (req, res) => {
+  const session = requireMemberSession(req, res);
+  if (!session) return;
+  if (session.payload.role !== 'manager') {
+    res.status(403).json({ error: 'Chỉ Quản lý mới có quyền tạo tài khoản thành viên.' });
+    return;
+  }
+  const body = req.body || {};
+  const fullName = String(body.fullName || '').trim().slice(0, 120);
+  const username = normalizeUsername(String(body.username || ''));
+  const email = String(body.email || '').trim().toLowerCase().slice(0, 180);
+  const phone = String(body.phone || '').trim().slice(0, 32);
+  const password = String(body.password || '');
+  const role: 'manager' | 'staff' = body.role === 'manager' ? 'manager' : 'staff';
+  const squadCode = String(body.squadCode || 'ONLINE').trim().toUpperCase().slice(0, 24);
+
+  if (fullName.length < 2) {
+    res.status(400).json({ error: 'Vui lòng nhập họ tên nhân sự.' });
+    return;
+  }
+  if (username.length < 3 || username.length > 32) {
+    res.status(400).json({ error: 'Tên đăng nhập phải dài 3–32 ký tự.' });
+    return;
+  }
+  if (password.length < 6) {
+    res.status(400).json({ error: 'Mật khẩu khởi tạo phải dài ít nhất 6 ký tự.' });
+    return;
+  }
+
+  const members = readMembers();
+  if (members.some((m) => m.username.toLowerCase() === username)) {
+    res.status(409).json({ error: 'Tên đăng nhập này đã tồn tại.' });
+    return;
+  }
+  if (email && members.some((m) => m.email && m.email.toLowerCase() === email)) {
+    res.status(409).json({ error: 'Email này đã tồn tại.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const { salt, hash } = hashMemberPassword(password);
+  const created: StoredMemberRecord = {
+    id: `mem_${crypto.randomBytes(8).toString('hex')}`,
+    username,
+    fullName,
+    email,
+    phone,
+    role,
+    squadCode,
+    active: true,
+    language: 'vi',
+    theme: 'light',
+    voiceReminderEnabled: true,
+    passwordSalt: salt,
+    passwordHash: hash,
+    createdAt: now,
+    updatedAt: now,
+  };
+  writeMembers([created, ...members]);
+  res.status(201).json({ item: sanitizeMember(created) });
+});
+
+app.patch('/api/members/:id', (req, res) => {
+  const session = requireMemberSession(req, res);
+  if (!session) return;
+  if (session.payload.role !== 'manager') {
+    res.status(403).json({ error: 'Chỉ Quản lý mới có quyền cập nhật tài khoản.' });
+    return;
+  }
+  const members = readMembers();
+  const idx = members.findIndex((m) => m.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+    return;
+  }
+  const target = members[idx];
+  const body = req.body || {};
+
+  // Prevent locking or demoting the last active manager
+  const activeManagers = members.filter((m) => m.role === 'manager' && m.active);
+  const isLastActiveManager =
+    target.role === 'manager' && target.active && activeManagers.length === 1;
+  if (isLastActiveManager && (body.active === false || body.role === 'staff')) {
+    res.status(400).json({ error: 'Không thể khóa hoặc hạ quyền Quản lý duy nhất còn hoạt động.' });
+    return;
+  }
+
+  if (typeof body.fullName === 'string' && body.fullName.trim()) {
+    target.fullName = body.fullName.trim().slice(0, 120);
+  }
+  if (typeof body.email === 'string') target.email = body.email.trim().toLowerCase().slice(0, 180);
+  if (typeof body.phone === 'string') target.phone = body.phone.trim().slice(0, 32);
+  if (body.role === 'manager' || body.role === 'staff') target.role = body.role;
+  if (typeof body.squadCode === 'string' && body.squadCode.trim()) {
+    target.squadCode = body.squadCode.trim().toUpperCase().slice(0, 24);
+  }
+  if (typeof body.active === 'boolean') target.active = body.active;
+  if (typeof body.newPassword === 'string' && body.newPassword.length > 0) {
+    if (body.newPassword.length < 6) {
+      res.status(400).json({ error: 'Mật khẩu mới phải dài ít nhất 6 ký tự.' });
+      return;
+    }
+    const { salt, hash } = hashMemberPassword(body.newPassword);
+    target.passwordSalt = salt;
+    target.passwordHash = hash;
+  }
+  target.updatedAt = new Date().toISOString();
+  writeMembers(members);
+  res.json({ item: sanitizeMember(target) });
+});
+
+app.delete('/api/members/:id', (req, res) => {
+  const session = requireMemberSession(req, res);
+  if (!session) return;
+  if (session.payload.role !== 'manager') {
+    res.status(403).json({ error: 'Chỉ Quản lý mới có quyền xóa tài khoản.' });
+    return;
+  }
+  if (session.payload.sub === req.params.id) {
+    res.status(400).json({ error: 'Không thể tự xóa tài khoản đang đăng nhập.' });
+    return;
+  }
+  const members = readMembers();
+  const target = members.find((m) => m.id === req.params.id);
+  if (!target) {
+    res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+    return;
+  }
+  const activeManagers = members.filter((m) => m.role === 'manager' && m.active);
+  if (target.role === 'manager' && target.active && activeManagers.length <= 1) {
+    res.status(400).json({ error: 'Không thể xóa Quản lý duy nhất còn hoạt động.' });
+    return;
+  }
+  writeMembers(members.filter((m) => m.id !== req.params.id));
+  res.json({ ok: true });
+});
+
+// 8. Authenticated Member Workspace CRM Data Store (Leads, Campaigns, Orders, Tasks, Notifications)
+app.get('/api/workspace-crm/state', (req, res) => {
+  const session = requireMemberSession(req, res);
+  if (!session) return;
+  res.json(readWorkspaceCrm());
+});
+
+app.post('/api/workspace-crm/seed', (req, res) => {
+  const session = requireMemberSession(req, res);
+  if (!session) return;
+  const uid = session.payload.sub;
+  const now = new Date().toISOString();
+  const in1h = new Date(Date.now() + 3600_000).toISOString().slice(0, 16);
+  const in3h = new Date(Date.now() + 10800_000).toISOString().slice(0, 16);
+  const tomorrow = new Date(Date.now() + 86400_000).toISOString().slice(0, 16);
+  const state = readWorkspaceCrm();
+
+  const mkId = (p: string) => `${p}_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+  const sampleLeads = [
+    {
+      id: mkId('lead'),
+      ownerId: uid,
+      fullName: 'Nguyễn Minh Anh',
+      phone: '0909 234 891',
+      normalizedPhone: '0909234891',
+      carrier: 'Mobifone',
+      segment: 'vip',
+      tags: ['spa-premium', 'zalo-active'],
+      channels: ['zalo', 'facebook'],
+      outreachStatus: 'replied',
+      estimatedValue: 18500000,
+      notes: 'Đã mua gói liệu trình tháng trước, quan tâm combo nâng cấp VIP.',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: mkId('lead'),
+      ownerId: uid,
+      fullName: 'Trần Quốc Bảo',
+      phone: '0988 412 605',
+      normalizedPhone: '0988412605',
+      carrier: 'Viettel',
+      segment: 'hot',
+      tags: ['b2b-q4', 'chot-tuan-nay'],
+      channels: ['zalo', 'facebook', 'instagram'],
+      outreachStatus: 'pitched',
+      estimatedValue: 32000000,
+      notes: 'Chủ showroom nội thất, đã xem báo giá qua Zalo.',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: mkId('lead'),
+      ownerId: uid,
+      fullName: 'Lê Thảo Vy',
+      phone: '0912 778 320',
+      normalizedPhone: '0912778320',
+      carrier: 'Vinaphone',
+      segment: 'upsell',
+      tags: ['khach-cu', 'mua-lai'],
+      channels: ['zalo', 'instagram'],
+      outreachStatus: 'connected',
+      estimatedValue: 9400000,
+      notes: 'Phản hồi tốt về sản phẩm cũ, phù hợp kịch bản upsell phụ kiện.',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: mkId('lead'),
+      ownerId: uid,
+      fullName: 'Đặng Thu Hà',
+      phone: '0789 551 904',
+      normalizedPhone: '0789551904',
+      carrier: 'Mobifone',
+      segment: 'partner',
+      tags: ['dai-ly-mien-nam'],
+      channels: ['zalo', 'whatsapp'],
+      outreachStatus: 'closed',
+      estimatedValue: 54000000,
+      notes: 'Đối tác phân phối khu vực TP.HCM.',
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+  const sampleCampaigns = [
+    {
+      id: mkId('cmp'),
+      ownerId: uid,
+      name: 'Chào hàng & Kết bạn Zalo nhóm Khách Tiềm Năng Q4',
+      channel: 'zalo',
+      targetSegment: 'hot',
+      status: 'active',
+      scriptTemplate:
+        'Chào anh/chị {name}, em gửi anh/chị bộ giải pháp tối ưu chi phí kèm ưu đãi dành riêng cho khách kết nối qua Zalo tuần này ạ.',
+      followUpSteps: [
+        'Ngày 2: Gửi case study thực tế + phản hồi từ khách hàng cùng ngành.',
+        'Ngày 5: Nhắc nhẹ ưu đãi miễn phí vận chuyển & tặng kèm gói hỗ trợ.',
+      ],
+      sentCount: 145,
+      repliedCount: 68,
+      convertedCount: 24,
+      revenue: 118500000,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: mkId('cmp'),
+      ownerId: uid,
+      name: 'Upsell Combo VIP cho Khách Hàng Cũ (Đa kênh FB & IG)',
+      channel: 'omnichannel',
+      targetSegment: 'upsell',
+      status: 'active',
+      scriptTemplate:
+        'Cảm ơn anh/chị đã đồng hành cùng shop! Riêng tháng này khách cũ được giảm 20% khi nâng cấp bộ sản phẩm mới.',
+      followUpSteps: ['Ngày 1: Hỏi thăm trải nghiệm đơn hàng trước.', 'Ngày 4: Giới thiệu phiên bản nâng cấp.'],
+      sentCount: 92,
+      repliedCount: 51,
+      convertedCount: 19,
+      revenue: 74200000,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+  const sampleOrders = [
+    {
+      id: mkId('ord'),
+      ownerId: uid,
+      orderCode: 'KV-882410',
+      customerName: 'Nguyễn Minh Anh',
+      customerPhone: '0909 234 891',
+      itemsSummary: 'Combo Chăm Sóc VIP + Bộ Quà Tặng Upsell',
+      amount: 18500000,
+      currency: 'VND',
+      paymentMethod: 'vietqr',
+      paymentStatus: 'paid',
+      orderStatus: 'confirmed',
+      bankCode: 'VCB',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: mkId('ord'),
+      ownerId: uid,
+      orderCode: 'KV-882411',
+      customerName: 'Trần Quốc Bảo',
+      customerPhone: '0988 412 605',
+      itemsSummary: 'Gói Triển Khai Showroom Toàn Diện',
+      amount: 32000000,
+      currency: 'VND',
+      paymentMethod: 'momo',
+      paymentStatus: 'unpaid',
+      orderStatus: 'pending',
+      bankCode: 'MB',
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+  const sampleTasks = [
+    {
+      id: mkId('tsk'),
+      ownerId: uid,
+      title: 'Gọi chốt đơn & gửi mã VietQR cho Trần Quốc Bảo',
+      category: 'followup',
+      tags: ['uu-tien', 'zalo'],
+      priority: 'high',
+      dueAt: in1h,
+      voiceEnabled: true,
+      completed: false,
+      customerName: 'Trần Quốc Bảo',
+      notes: 'Nhắc ưu đãi giữ giá trước 17h hôm nay.',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: mkId('tsk'),
+      ownerId: uid,
+      title: 'Gửi kịch bản Upsell tháng mới cho Lê Thảo Vy',
+      category: 'upsell',
+      tags: ['khach-cu', 'instagram'],
+      priority: 'medium',
+      dueAt: in3h,
+      voiceEnabled: true,
+      completed: false,
+      customerName: 'Lê Thảo Vy',
+      notes: 'Đính kèm voucher giảm 20%.',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: mkId('tsk'),
+      ownerId: uid,
+      title: 'Họp tổng kết hiệu suất chiến dịch hàng tuần',
+      category: 'meeting',
+      tags: ['bao-cao', 'team'],
+      priority: 'medium',
+      dueAt: tomorrow,
+      voiceEnabled: false,
+      completed: false,
+      customerName: 'Team Kinh Doanh',
+      notes: 'Xuất file PDF kế toán gửi ban giám đốc.',
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+  const welcomeNotif = {
+    id: mkId('ntf'),
+    ownerId: uid,
+    title: 'Hệ thống KovaCRM Thành viên đã sẵn sàng',
+    message: 'Đã khởi tạo dữ liệu mẫu trên workspace đội nhóm KovaCRM.',
+    type: 'system',
+    read: false,
+    createdAt: now,
+  };
+
+  state.leads = [...sampleLeads, ...state.leads];
+  state.campaigns = [...sampleCampaigns, ...state.campaigns];
+  state.orders = [...sampleOrders, ...state.orders];
+  state.tasks = [...sampleTasks, ...state.tasks];
+  state.notifications = [welcomeNotif, ...state.notifications];
+  writeWorkspaceCrm(state);
+  res.json(state);
+});
+
+const VALID_CRM_COLLECTIONS = new Set(['leads', 'campaigns', 'orders', 'tasks', 'notifications']);
+
+app.post('/api/workspace-crm/:col', (req, res) => {
+  const session = requireMemberSession(req, res);
+  if (!session) return;
+  const col = req.params.col as keyof WorkspaceCrmState;
+  if (!VALID_CRM_COLLECTIONS.has(col)) {
+    res.status(400).json({ error: 'Invalid collection' });
+    return;
+  }
+  const state = readWorkspaceCrm();
+  const now = new Date().toISOString();
+  const itemsToAdd = Array.isArray(req.body?.items) ? req.body.items : [req.body || {}];
+  const created = itemsToAdd.slice(0, 100).map((raw: Record<string, unknown>) => ({
+    ...raw,
+    id:
+      typeof raw.id === 'string' && raw.id.trim()
+        ? raw.id.trim().slice(0, 64)
+        : `${col.slice(0, 3)}_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    ownerId: session.payload.sub,
+    createdAt: now,
+    updatedAt: now,
+  }));
+  state[col] = [...created, ...state[col]];
+  writeWorkspaceCrm(state);
+  res.status(201).json({ items: created });
+});
+
+app.patch('/api/workspace-crm/:col/:id', (req, res) => {
+  const session = requireMemberSession(req, res);
+  if (!session) return;
+  const col = req.params.col as keyof WorkspaceCrmState;
+  if (!VALID_CRM_COLLECTIONS.has(col)) {
+    res.status(400).json({ error: 'Invalid collection' });
+    return;
+  }
+  const state = readWorkspaceCrm();
+  const idx = state[col].findIndex((item) => item.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Record not found' });
+    return;
+  }
+  const updates = { ...(req.body || {}) };
+  delete updates.id;
+  delete updates.ownerId;
+  state[col][idx] = { ...state[col][idx], ...updates, updatedAt: new Date().toISOString() };
+  writeWorkspaceCrm(state);
+  res.json({ item: state[col][idx] });
+});
+
+app.post('/api/workspace-crm/notifications/read-all', (req, res) => {
+  const session = requireMemberSession(req, res);
+  if (!session) return;
+  const state = readWorkspaceCrm();
+  state.notifications = state.notifications.map((n) => ({ ...n, read: true }));
+  writeWorkspaceCrm(state);
+  res.json({ ok: true });
+});
+
+app.delete('/api/workspace-crm/:col/:id', (req, res) => {
+  const session = requireMemberSession(req, res);
+  if (!session) return;
+  const col = req.params.col as keyof WorkspaceCrmState;
+  if (!VALID_CRM_COLLECTIONS.has(col)) {
+    res.status(400).json({ error: 'Invalid collection' });
+    return;
+  }
+  const state = readWorkspaceCrm();
+  state[col] = state[col].filter((item) => item.id !== req.params.id);
+  writeWorkspaceCrm(state);
+  res.json({ ok: true });
+});
+
+// =============================================================================
+// ENTERPRISE INTEGRATIONS: ZALO OA/ZNS + META, VOIP CALL QA, TMĐT/SHIPPING, E-INVOICE & ECONTRACT
+// =============================================================================
+
+function getIntegrationEnvStatus() {
+  return {
+    zaloOa: Boolean(process.env.ZALO_OA_ACCESS_TOKEN?.trim()),
+    metaGraph: Boolean(process.env.META_PAGE_ACCESS_TOKEN?.trim()),
+    voip: Boolean(process.env.VOIP_API_KEY?.trim()),
+    ghn: Boolean(process.env.GHN_API_TOKEN?.trim()),
+    ghtk: Boolean(process.env.GHTK_API_TOKEN?.trim()),
+    viettelPost: Boolean(process.env.VTP_API_TOKEN?.trim()),
+    einvoice: Boolean(process.env.EINVOICE_API_KEY?.trim()),
+  };
+}
+
+app.get('/api/integrations/status', (_req, res) => {
+  res.json({ status: getIntegrationEnvStatus() });
+});
+
+// --- 1. ZALO OA / ZNS & FACEBOOK GRAPH API HUB ---
+
+const DEFAULT_ZALO_TEMPLATES = [
+  {
+    id: 'ZNS_ORDER_CONFIRM',
+    name: 'Xác nhận đơn hàng & Thanh toán VietQR',
+    category: 'order_confirm',
+    previewText:
+      'KovaCRM xác nhận đơn {{order_code}} trị giá {{amount}} cho {{customer_name}}. Đơn hàng đang được đóng gói và bàn giao vận chuyển.',
+    priceVnd: 220,
+    params: ['customer_name', 'order_code', 'amount'],
+  },
+  {
+    id: 'ZNS_SHIPPING_UPDATE',
+    name: 'Thông báo mã vận đơn & Giao hàng',
+    category: 'shipping_update',
+    previewText:
+      'Đơn hàng {{order_code}} của {{customer_name}} đã được bàn giao cho đơn vị vận chuyển. Mã vận đơn: {{tracking_code}}.',
+    priceVnd: 220,
+    params: ['customer_name', 'order_code', 'tracking_code'],
+  },
+  {
+    id: 'ZNS_VIP_REORDER',
+    name: 'Chăm sóc VIP & Tặng Voucher tái mua',
+    category: 'vip_reorder',
+    previewText:
+      'Chào {{customer_name}}, cảm ơn bạn đã đồng hành! Gửi tặng mã ưu đãi {{voucher_code}} giảm 15% cho đơn hàng tiếp theo.',
+    priceVnd: 300,
+    params: ['customer_name', 'voucher_code'],
+  },
+  {
+    id: 'ZNS_THANK_YOU',
+    name: 'Cảm ơn sau mua & Khảo sát 5 sao CSAT',
+    category: 'thank_you',
+    previewText:
+      'Cảm ơn {{customer_name}} đã nhận đơn {{order_code}} thành công. Nếu cần hỗ trợ bảo hành/đổi trả, hãy nhắn ngay tại Zalo OA này!',
+    priceVnd: 200,
+    params: ['customer_name', 'order_code'],
+  },
+];
+
+function getDefaultZaloMetaLogs() {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'zm_seed_1',
+      channel: 'zalo_zns',
+      direction: 'outbound',
+      recipientName: 'Nguyễn Minh Anh',
+      recipientContact: '0909234891',
+      templateName: 'Xác nhận đơn hàng & Thanh toán VietQR',
+      messageBody:
+        'KovaCRM xác nhận đơn KV-882410 trị giá 18.500.000₫ cho Nguyễn Minh Anh. Đơn hàng đang được đóng gói.',
+      deliveryMode: 'sandbox',
+      status: 'delivered',
+      externalMessageId: 'zns_demo_882410',
+      actorName: 'Hệ thống Tự động',
+      createdAt: now,
+    },
+    {
+      id: 'zm_seed_2',
+      channel: 'facebook_comment',
+      direction: 'inbound',
+      recipientName: 'Trần Quốc Bảo',
+      recipientContact: 'fb_1000842910',
+      messageBody: 'Cho anh xin báo giá sỉ combo 20kg gửi về Quận 7 nhé shop!',
+      deliveryMode: 'sandbox',
+      status: 'received',
+      externalMessageId: 'fb_cmt_90211',
+      actorName: 'Meta Webhook',
+      createdAt: now,
+    },
+  ];
+}
+
+app.get('/api/integrations/zalo-meta/state', (_req, res) => {
+  const logs = readJsonFile(ZALO_META_LOGS_FILE, getDefaultZaloMetaLogs());
+  res.json({
+    envStatus: getIntegrationEnvStatus(),
+    templates: DEFAULT_ZALO_TEMPLATES,
+    logs,
+    webhooks: {
+      zaloOa: '/api/webhooks/zalo-oa',
+      metaGraph: '/api/webhooks/meta',
+    },
+  });
+});
+
+app.post('/api/integrations/zalo-meta/send', async (req, res) => {
+  const body = req.body || {};
+  const channel =
+    body.channel === 'zalo_oa' || body.channel === 'facebook_messenger' ? body.channel : 'zalo_zns';
+  const recipientName = String(body.recipientName || 'Khách hàng').trim().slice(0, 120);
+  const recipientContact = String(body.recipientContact || '').trim().slice(0, 80);
+  const messageBody = String(body.messageBody || '').trim().slice(0, 1000);
+  const templateId = String(body.templateId || 'ZNS_ORDER_CONFIRM').trim().slice(0, 64);
+  const templateName = String(body.templateName || '').trim().slice(0, 120);
+  const actorName = String(body.actorName || 'Sales').trim().slice(0, 80);
+
+  if (!recipientContact || !messageBody) {
+    res.status(400).json({ error: 'Vui lòng nhập người nhận và nội dung tin nhắn.' });
+    return;
+  }
+
+  let deliveryMode: 'live' | 'sandbox' = 'sandbox';
+  let status: 'sent' | 'delivered' | 'failed' = 'delivered';
+  let externalMessageId = `sbx_${Date.now().toString(36)}`;
+  let gatewayNote = 'Đã gửi ở chế độ Sandbox (chưa cấu hình Token API thật trong Secrets).';
+
+  if ((channel === 'zalo_zns' || channel === 'zalo_oa') && process.env.ZALO_OA_ACCESS_TOKEN?.trim()) {
+    deliveryMode = 'live';
+    try {
+      const zaloToken = process.env.ZALO_OA_ACCESS_TOKEN.trim();
+      const digits = recipientContact.replace(/\D/g, '');
+      const normalizedZaloPhone = digits.startsWith('0') ? `84${digits.slice(1)}` : digits;
+      const endpoint =
+        channel === 'zalo_zns'
+          ? 'https://business.openapi.zalo.me/message/template'
+          : 'https://openapi.zalo.me/v3.0/oa/message/cs';
+      const payload =
+        channel === 'zalo_zns'
+          ? {
+              phone: normalizedZaloPhone,
+              template_id: templateId,
+              template_data: {
+                customer_name: recipientName,
+                note: messageBody.slice(0, 200),
+              },
+              tracking_id: `kv_${Date.now()}`,
+            }
+          : {
+              recipient: { user_id: recipientContact },
+              message: { text: messageBody },
+            };
+      const upstream = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          access_token: zaloToken,
+        },
+        body: JSON.stringify(payload),
+      });
+      const json = (await upstream.json().catch(() => ({}))) as {
+        error?: number;
+        message?: string;
+        data?: { msg_id?: string; message_id?: string };
+      };
+      if (upstream.ok && (!json.error || json.error === 0)) {
+        status = 'sent';
+        externalMessageId = json.data?.msg_id || json.data?.message_id || `zalo_${Date.now()}`;
+        gatewayNote = 'Đã gửi thật qua Zalo OA / ZNS API.';
+      } else {
+        status = 'failed';
+        gatewayNote = `Zalo API trả lỗi: ${json.message || upstream.status}`;
+      }
+    } catch {
+      status = 'failed';
+      gatewayNote = 'Không thể kết nối máy chủ Zalo API.';
+    }
+  } else if (channel === 'facebook_messenger' && process.env.META_PAGE_ACCESS_TOKEN?.trim()) {
+    deliveryMode = 'live';
+    try {
+      const metaToken = process.env.META_PAGE_ACCESS_TOKEN.trim();
+      const upstream = await fetch(
+        `https://graph.facebook.com/v20.0/me/messages?access_token=${encodeURIComponent(metaToken)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            recipient: { id: recipientContact },
+            messaging_type: 'RESPONSE',
+            message: { text: messageBody },
+          }),
+        }
+      );
+      const json = (await upstream.json().catch(() => ({}))) as {
+        message_id?: string;
+        error?: { message?: string };
+      };
+      if (upstream.ok && json.message_id) {
+        status = 'sent';
+        externalMessageId = json.message_id;
+        gatewayNote = 'Đã gửi thật qua Meta Graph API (Facebook Page).';
+      } else {
+        status = 'failed';
+        gatewayNote = `Meta Graph API trả lỗi: ${json.error?.message || upstream.status}`;
+      }
+    } catch {
+      status = 'failed';
+      gatewayNote = 'Không thể kết nối máy chủ Meta Graph API.';
+    }
+  }
+
+  const record = {
+    id: `zm_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    channel,
+    direction: 'outbound',
+    recipientName,
+    recipientContact,
+    templateName: templateName || undefined,
+    messageBody,
+    deliveryMode,
+    status,
+    externalMessageId,
+    actorName,
+    createdAt: new Date().toISOString(),
+  };
+
+  const logs = readJsonFile(ZALO_META_LOGS_FILE, getDefaultZaloMetaLogs());
+  writeJsonFile(ZALO_META_LOGS_FILE, [record, ...logs].slice(0, 400));
+  res.status(201).json({ item: record, gatewayNote });
+});
+
+// Meta Webhook Verification (GET) & Real/Simulated Inbound Event Capture (POST)
+app.get('/api/webhooks/meta', (req, res) => {
+  const mode = String(req.query['hub.mode'] || '');
+  const token = String(req.query['hub.verify_token'] || '');
+  const challenge = String(req.query['hub.challenge'] || '');
+  const expected = process.env.META_WEBHOOK_VERIFY_TOKEN?.trim() || 'kovacrm_meta_verify';
+  if (mode === 'subscribe' && token === expected) {
+    res.status(200).send(challenge);
+    return;
+  }
+  res.status(403).send('Forbidden');
+});
+
+app.post('/api/webhooks/meta', (req, res) => {
+  const body = req.body || {};
+  const senderName = String(body.senderName || body.entry?.[0]?.messaging?.[0]?.sender?.id || 'Khách Facebook').slice(0, 120);
+  const senderContact = String(body.senderId || body.phone || 'fb_user').slice(0, 64);
+  const text = String(
+    body.message || body.entry?.[0]?.messaging?.[0]?.message?.text || 'Khách vừa bình luận hỏi giá trên Fanpage.'
+  ).slice(0, 600);
+  const isComment = body.kind === 'comment';
+
+  const record = {
+    id: `zm_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    channel: isComment ? 'facebook_comment' : 'facebook_messenger',
+    direction: 'inbound',
+    recipientName: senderName,
+    recipientContact: senderContact,
+    messageBody: text,
+    deliveryMode: process.env.META_PAGE_ACCESS_TOKEN?.trim() ? 'live' : 'sandbox',
+    status: 'received',
+    externalMessageId: `meta_in_${Date.now().toString(36)}`,
+    actorName: 'Meta Webhook',
+    createdAt: new Date().toISOString(),
+  };
+  const logs = readJsonFile(ZALO_META_LOGS_FILE, getDefaultZaloMetaLogs());
+  writeJsonFile(ZALO_META_LOGS_FILE, [record, ...logs].slice(0, 400));
+
+  // Push inbound message into Omnichannel Inbox threads so Sales sees it immediately
+  const inbox = readJsonFile<Array<Record<string, unknown>>>(INBOX_FILE, []);
+  const threadId = `meta_${senderContact.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const existingIdx = inbox.findIndex((t) => t.id === threadId);
+  const nowIso = new Date().toISOString();
+  const msgObj = {
+    id: `m_${Date.now().toString(36)}`,
+    sender: 'customer',
+    text,
+    timestamp: nowIso,
+  };
+  if (existingIdx >= 0) {
+    const existing = inbox[existingIdx];
+    const msgs = Array.isArray(existing.messages) ? existing.messages : [];
+    inbox[existingIdx] = {
+      ...existing,
+      lastMessage: text,
+      unreadCount: Number(existing.unreadCount || 0) + 1,
+      updatedAt: nowIso,
+      messages: [...msgs, msgObj],
+    };
+  } else {
+    inbox.unshift({
+      id: threadId,
+      customerName: senderName,
+      customerPhone: body.phone || '',
+      channel: 'facebook',
+      status: 'open',
+      unreadCount: 1,
+      lastMessage: text,
+      assignedTo: '',
+      tags: ['meta-webhook', isComment ? 'comment' : 'inbox'],
+      updatedAt: nowIso,
+      messages: [msgObj],
+    });
+  }
+  writeJsonFile(INBOX_FILE, inbox.slice(0, 300));
+  res.json({ ok: true, item: record });
+});
+
+app.post('/api/webhooks/zalo-oa', (req, res) => {
+  const body = req.body || {};
+  const senderName = String(body.senderName || 'Khách Zalo OA').slice(0, 120);
+  const senderContact = String(body.phone || body.sender?.id || '0909888777').slice(0, 64);
+  const text = String(body.message || body.message?.text || 'Xin chào shop, mình muốn đặt hàng qua Zalo OA.').slice(
+    0,
+    600
+  );
+  const record = {
+    id: `zm_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    channel: 'zalo_oa',
+    direction: 'inbound',
+    recipientName: senderName,
+    recipientContact: senderContact,
+    messageBody: text,
+    deliveryMode: process.env.ZALO_OA_ACCESS_TOKEN?.trim() ? 'live' : 'sandbox',
+    status: 'received',
+    externalMessageId: `zalo_in_${Date.now().toString(36)}`,
+    actorName: 'Zalo OA Webhook',
+    createdAt: new Date().toISOString(),
+  };
+  const logs = readJsonFile(ZALO_META_LOGS_FILE, getDefaultZaloMetaLogs());
+  writeJsonFile(ZALO_META_LOGS_FILE, [record, ...logs].slice(0, 400));
+
+  const inbox = readJsonFile<Array<Record<string, unknown>>>(INBOX_FILE, []);
+  const threadId = `zalo_${senderContact.replace(/\D/g, '') || 'oa'}`;
+  const existingIdx = inbox.findIndex((t) => t.id === threadId);
+  const nowIso = new Date().toISOString();
+  const msgObj = {
+    id: `m_${Date.now().toString(36)}`,
+    sender: 'customer',
+    text,
+    timestamp: nowIso,
+  };
+  if (existingIdx >= 0) {
+    const existing = inbox[existingIdx];
+    const msgs = Array.isArray(existing.messages) ? existing.messages : [];
+    inbox[existingIdx] = {
+      ...existing,
+      lastMessage: text,
+      unreadCount: Number(existing.unreadCount || 0) + 1,
+      updatedAt: nowIso,
+      messages: [...msgs, msgObj],
+    };
+  } else {
+    inbox.unshift({
+      id: threadId,
+      customerName: senderName,
+      customerPhone: senderContact,
+      channel: 'zalo',
+      status: 'open',
+      unreadCount: 1,
+      lastMessage: text,
+      assignedTo: '',
+      tags: ['zalo-oa-webhook'],
+      updatedAt: nowIso,
+      messages: [msgObj],
+    });
+  }
+  writeJsonFile(INBOX_FILE, inbox.slice(0, 300));
+  res.json({ ok: true, item: record });
+});
+
+// --- 2. VOIP SOFTPHONE & GEMINI AI CALL QA SCORECARD ---
+
+function getDefaultVoipCallQa() {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'qa_seed_1',
+      customerName: 'Trần Quốc Bảo',
+      customerPhone: '0988 412 605',
+      salesRep: 'Minh Anh',
+      direction: 'outbound',
+      durationSec: 214,
+      transcript:
+        '[Sales]: Em chào anh Bảo, em gọi từ KovaCRM gửi anh bảng giá sỉ Espresso Blend 10kg ạ.\n[Khách hàng]: Giá 2tr850 hơi cao hơn bên cũ anh lấy khoảng 150k/thùng em ơi.\n[Sales]: Dạ em hiểu anh đang tối ưu chi phí quán. Bên em rang mộc 100% Cầu Đất hao hụt thấp nên pha được thêm 12-15 ly/kg, tính ra giá vốn mỗi ly rẻ hơn 800đ ạ. Nếu anh lấy thử 2 thùng tuần này em tặng thêm bộ phin và freeship Quận 7.\n[Khách hàng]: Nghe hợp lý đấy, gửi anh mã VietQR qua Zalo anh chốt thử 2 thùng nhé.',
+      overallScore: 91,
+      scores: {
+        greeting: 92,
+        discovery: 86,
+        objectionHandling: 95,
+        valuePitch: 92,
+        closing: 90,
+      },
+      sentiment: 'positive',
+      autoSummary:
+        'Sales xử lý khéo léo phản đối về giá bằng cách quy đổi chi phí trên mỗi ly thành phẩm và chốt thành công đơn thử 2 thùng gửi VietQR qua Zalo.',
+      keyObjections: ['Giá nhập cao hơn nhà cung cấp cũ 150.000₫/thùng'],
+      strengths: [
+        'Đồng cảm trước khi phản biện giá, không tranh cãi với khách',
+        'Quy đổi giá trị thành số ly pha được và giá vốn/ly cực kỳ thuyết phục',
+        'Đề xuất bước chốt cụ thể (gửi VietQR Zalo cho đơn thử 2 thùng)',
+      ],
+      coachingTips: [
+        'Nên hỏi thêm sản lượng tiêu thụ hàng tháng của quán để gợi ý gói hợp đồng quý có chiết khấu sâu hơn.',
+      ],
+      nextBestAction: 'Gửi mã VietQR đơn 2 thùng qua Zalo và hẹn gọi lại sau 5 ngày kiểm tra độ hài lòng.',
+      audioAnalyzed: false,
+      createdAt: now,
+    },
+  ];
+}
+
+app.get('/api/voip/calls', (_req, res) => {
+  const items = readJsonFile(VOIP_QA_FILE, getDefaultVoipCallQa());
+  res.json({ items, voipLiveConfigured: Boolean(process.env.VOIP_API_KEY?.trim()) });
+});
+
+app.delete('/api/voip/calls/:id', (req, res) => {
+  const items = readJsonFile<Array<{ id: string }>>(VOIP_QA_FILE, getDefaultVoipCallQa());
+  writeJsonFile(
+    VOIP_QA_FILE,
+    items.filter((i) => i.id !== req.params.id)
+  );
+  res.json({ ok: true });
+});
+
+app.post('/api/voip/transcribe-and-score', async (req, res) => {
+  const body = req.body || {};
+  const customerName = String(body.customerName || 'Khách hàng').trim().slice(0, 120);
+  const customerPhone = String(body.customerPhone || '').trim().slice(0, 32);
+  const salesRep = String(body.salesRep || 'Sales').trim().slice(0, 80);
+  const direction: 'outbound' | 'inbound' = body.direction === 'inbound' ? 'inbound' : 'outbound';
+  const durationSec = Math.max(5, Math.min(7200, Number(body.durationSec) || 60));
+  const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
+  const mimeType = typeof body.mimeType === 'string' && body.mimeType.startsWith('audio/')
+    ? body.mimeType.slice(0, 64)
+    : 'audio/webm';
+  let transcript = typeof body.transcript === 'string' ? body.transcript.trim().slice(0, 12000) : '';
+  let audioAnalyzed = false;
+
+  if (!audioBase64 && !transcript) {
+    res.status(400).json({ error: 'Vui lòng ghi âm, tải file âm thanh hoặc nhập nội dung cuộc gọi.' });
+    return;
+  }
+
+  try {
+    const ai = getGeminiClient();
+
+    // Step 1: Transcribe uploaded/recorded audio using gemini-3.5-transcribe
+    if (audioBase64) {
+      const cleanBase64 = audioBase64.includes(',') ? audioBase64.split(',')[1] : audioBase64;
+      const transcribeResp = await ai.models.generateContent({
+        model: 'gemini-3.5-transcribe',
+        contents: {
+          parts: [
+            { inlineData: { mimeType, data: cleanBase64 } },
+            {
+              text: 'Hãy bóc băng chính xác cuộc gọi bán hàng sau bằng tiếng Việt (hoặc đúng ngôn ngữ gốc). Phân tách rõ người nói theo định dạng [Sales]: và [Khách hàng]:.',
+            },
+          ],
+        },
+      });
+      const extracted = (transcribeResp.text || '').trim();
+      if (!extracted) {
+        res.status(422).json({ error: 'Không nhận diện được lời thoại từ tệp ghi âm.' });
+        return;
+      }
+      transcript = extracted.slice(0, 12000);
+      audioAnalyzed = true;
+    }
+
+    // Step 2: Score the sales call across 5 QA pillars using gemini-4-hydrogen
+    const qaPrompt = `Bạn là Giám đốc Đào tạo & Kiểm soát Chất lượng Tổng đài (Call QA Manager) của doanh nghiệp B2B/B2C tại Việt Nam.
+Hãy phân tích hội thoại cuộc gọi bán hàng sau đây giữa nhân viên "${salesRep}" và khách hàng "${customerName}":
+
+"""
+${transcript}
+"""
+
+Chấm điểm khách quan thang 0–100 cho 5 tiêu chí:
+1. greeting (Chào hỏi, xưng danh, thái độ chuyên nghiệp)
+2. discovery (Đặt câu hỏi khai thác đúng nhu cầu/nỗi đau khách hàng)
+3. objectionHandling (Xử lý từ chối về giá, thời gian, đối thủ)
+4. valuePitch (Trình bày lợi ích, bằng chứng, ưu đãi thuyết phục)
+5. closing (Chốt đơn hoặc chốt bước tiếp theo rõ ràng)
+Và tính overallScore (trung bình có trọng số 0–100), đưa ra nhận xét thực chiến bằng tiếng Việt.`;
+
+    const qaResp = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: qaPrompt,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            overallScore: { type: Type.INTEGER },
+            greeting: { type: Type.INTEGER },
+            discovery: { type: Type.INTEGER },
+            objectionHandling: { type: Type.INTEGER },
+            valuePitch: { type: Type.INTEGER },
+            closing: { type: Type.INTEGER },
+            sentiment: { type: Type.STRING, description: 'positive, neutral, or negative' },
+            autoSummary: { type: Type.STRING },
+            keyObjections: { type: Type.ARRAY, items: { type: Type.STRING } },
+            strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
+            coachingTips: { type: Type.ARRAY, items: { type: Type.STRING } },
+            nextBestAction: { type: Type.STRING },
+          },
+          required: [
+            'overallScore',
+            'greeting',
+            'discovery',
+            'objectionHandling',
+            'valuePitch',
+            'closing',
+            'sentiment',
+            'autoSummary',
+            'keyObjections',
+            'strengths',
+            'coachingTips',
+            'nextBestAction',
+          ],
+        },
+      },
+    });
+
+    const parsed = JSON.parse((qaResp.text || '{}').trim()) as {
+      overallScore?: number;
+      greeting?: number;
+      discovery?: number;
+      objectionHandling?: number;
+      valuePitch?: number;
+      closing?: number;
+      sentiment?: string;
+      autoSummary?: string;
+      keyObjections?: string[];
+      strengths?: string[];
+      coachingTips?: string[];
+      nextBestAction?: string;
+    };
+
+    const clamp100 = (n: unknown) => Math.max(0, Math.min(100, Math.round(Number(n) || 70)));
+    const sentiment: 'positive' | 'neutral' | 'negative' =
+      parsed.sentiment === 'positive' || parsed.sentiment === 'negative'
+        ? parsed.sentiment
+        : 'neutral';
+
+    const record = {
+      id: `qa_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+      customerName,
+      customerPhone,
+      salesRep,
+      direction,
+      durationSec,
+      transcript,
+      overallScore: clamp100(parsed.overallScore),
+      scores: {
+        greeting: clamp100(parsed.greeting),
+        discovery: clamp100(parsed.discovery),
+        objectionHandling: clamp100(parsed.objectionHandling),
+        valuePitch: clamp100(parsed.valuePitch),
+        closing: clamp100(parsed.closing),
+      },
+      sentiment,
+      autoSummary: String(parsed.autoSummary || '').slice(0, 600),
+      keyObjections: Array.isArray(parsed.keyObjections) ? parsed.keyObjections.slice(0, 6) : [],
+      strengths: Array.isArray(parsed.strengths) ? parsed.strengths.slice(0, 6) : [],
+      coachingTips: Array.isArray(parsed.coachingTips) ? parsed.coachingTips.slice(0, 6) : [],
+      nextBestAction: String(parsed.nextBestAction || '').slice(0, 300),
+      audioAnalyzed,
+      createdAt: new Date().toISOString(),
+    };
+
+    const items = readJsonFile(VOIP_QA_FILE, getDefaultVoipCallQa());
+    writeJsonFile(VOIP_QA_FILE, [record, ...items].slice(0, 200));
+    res.status(201).json({ item: record });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Lỗi khi phân tích cuộc gọi bằng Gemini AI.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// --- 3. E-COMMERCE SYNC (SHOPEE / TIKTOK SHOP / LAZADA) & CARRIER SHIPPING / COD ---
+
+function getDefaultEcommerceOrders() {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'eco_seed_1',
+      channel: 'shopee',
+      channelOrderSn: '261204SHP9821K',
+      customerName: 'Lê Hoàng Minh',
+      customerPhone: '0918 442 710',
+      shippingAddress: '124 Nguyễn Thị Minh Khai, Quận 3, TP.HCM',
+      items: [{ sku: 'ROAR-ARA-500', name: 'Cà Phê Hạt Arabica Cầu Đất (500g)', qty: 2, unitPrice: 245000 }],
+      totalVnd: 490000,
+      codAmountVnd: 490000,
+      platformFeeVnd: 39200,
+      channelStatus: 'ready_to_ship',
+      stockDeducted: false,
+      importedToCrm: false,
+      createdAt: now,
+    },
+    {
+      id: 'eco_seed_2',
+      channel: 'tiktok_shop',
+      channelOrderSn: 'TT577812049912',
+      customerName: 'Phạm Thùy Dương',
+      customerPhone: '0973 881 209',
+      shippingAddress: '88 Cầu Giấy, Hà Nội',
+      items: [{ sku: 'ROAR-COMBO-01', name: 'Combo Văn Phòng Gu Đậm (2kg + Phin)', qty: 1, unitPrice: 890000 }],
+      totalVnd: 890000,
+      codAmountVnd: 890000,
+      platformFeeVnd: 71200,
+      channelStatus: 'ready_to_ship',
+      stockDeducted: false,
+      importedToCrm: false,
+      createdAt: now,
+    },
+    {
+      id: 'eco_seed_3',
+      channel: 'lazada',
+      channelOrderSn: 'LZD904418273',
+      customerName: 'Võ Thành Trung',
+      customerPhone: '0905 331 998',
+      shippingAddress: '45 Nguyễn Văn Linh, Hải Châu, Đà Nẵng',
+      items: [{ sku: 'ROAR-GIFT-VIP', name: 'Hộp Quà Tặng VIP Cold Brew', qty: 2, unitPrice: 650000 }],
+      totalVnd: 1300000,
+      codAmountVnd: 0,
+      platformFeeVnd: 91000,
+      channelStatus: 'shipping',
+      stockDeducted: true,
+      importedToCrm: true,
+      createdAt: now,
+    },
+  ];
+}
+
+function getDefaultCarrierWaybills() {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'wb_seed_1',
+      orderCode: 'KV-882410',
+      trackingCode: 'GHN-2612-882410',
+      carrier: 'ghn',
+      customerName: 'Nguyễn Minh Anh',
+      customerPhone: '0909 234 891',
+      province: 'TP.HCM',
+      address: '215 Điện Biên Phủ, Bình Thạnh, TP.HCM',
+      weightGrams: 1500,
+      codAmountVnd: 1850000,
+      shippingFeeVnd: 26500,
+      etaDays: '1-2 ngày',
+      deliveryMode: 'sandbox',
+      status: 'delivered',
+      codSettled: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'wb_seed_2',
+      orderCode: 'KV-882411',
+      trackingCode: 'GHTK-2612-882411',
+      carrier: 'ghtk',
+      customerName: 'Trần Quốc Bảo',
+      customerPhone: '0988 412 605',
+      province: 'Hà Nội',
+      address: '52 Trần Duy Hưng, Cầu Giấy, Hà Nội',
+      weightGrams: 3200,
+      codAmountVnd: 3200000,
+      shippingFeeVnd: 44000,
+      etaDays: '2-3 ngày',
+      deliveryMode: 'sandbox',
+      status: 'delivering',
+      codSettled: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
+app.get('/api/ecommerce/state', (_req, res) => {
+  res.json({
+    envStatus: getIntegrationEnvStatus(),
+    channelOrders: readJsonFile(ECOMMERCE_ORDERS_FILE, getDefaultEcommerceOrders()),
+    waybills: readJsonFile(CARRIER_WAYBILLS_FILE, getDefaultCarrierWaybills()),
+    codBatches: readJsonFile(COD_BATCHES_FILE, []),
+  });
+});
+
+app.post('/api/ecommerce/sync', (req, res) => {
+  const channel: 'shopee' | 'tiktok_shop' | 'lazada' =
+    req.body?.channel === 'tiktok_shop' || req.body?.channel === 'lazada'
+      ? req.body.channel
+      : 'shopee';
+  const inventory = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+  const sampleItem = inventory[Math.floor(Math.random() * Math.max(1, inventory.length))] || {
+    sku: 'ROAR-ARA-500',
+    name: 'Cà Phê Hạt Arabica Cầu Đất (500g)',
+    salePrice: 245000,
+  };
+  const qty = Math.floor(1 + Math.random() * 3);
+  const unitPrice = Number(sampleItem.salePrice || 245000);
+  const totalVnd = unitPrice * qty;
+  const prefix = channel === 'shopee' ? 'SHP' : channel === 'tiktok_shop' ? 'TT' : 'LZD';
+  const names = ['Ngô Quang Huy', 'Đinh Ngọc Trâm', 'Bùi Đức Thắng', 'Hồ Mỹ Linh'];
+  const addresses = [
+    '72 Lê Thánh Tôn, Quận 1, TP.HCM',
+    '19 Nguyễn Trãi, Thanh Xuân, Hà Nội',
+    '102 Bạch Đằng, Hải Châu, Đà Nẵng',
+    '33 Cách Mạng Tháng 8, Ninh Kiều, Cần Thơ',
+  ];
+  const pickIdx = Math.floor(Math.random() * names.length);
+
+  const newOrder = {
+    id: `eco_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    channel,
+    channelOrderSn: `${prefix}${Date.now().toString().slice(-8)}`,
+    customerName: names[pickIdx],
+    customerPhone: `09${Math.floor(10000000 + Math.random() * 89999999)}`,
+    shippingAddress: addresses[pickIdx],
+    items: [
+      {
+        sku: String(sampleItem.sku || 'ROAR-ARA-500'),
+        name: String(sampleItem.name || 'Sản phẩm KovaCRM'),
+        qty,
+        unitPrice,
+      },
+    ],
+    totalVnd,
+    codAmountVnd: totalVnd,
+    platformFeeVnd: Math.round(totalVnd * 0.08),
+    channelStatus: 'ready_to_ship',
+    stockDeducted: false,
+    importedToCrm: false,
+    createdAt: new Date().toISOString(),
+  };
+
+  const orders = readJsonFile(ECOMMERCE_ORDERS_FILE, getDefaultEcommerceOrders());
+  writeJsonFile(ECOMMERCE_ORDERS_FILE, [newOrder, ...orders].slice(0, 300));
+  res.status(201).json({ item: newOrder });
+});
+
+app.post('/api/ecommerce/orders/:id/deduct-stock', (req, res) => {
+  const orders = readJsonFile<Array<Record<string, unknown>>>(
+    ECOMMERCE_ORDERS_FILE,
+    getDefaultEcommerceOrders()
+  );
+  const idx = orders.findIndex((o) => o.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Không tìm thấy đơn sàn TMĐT.' });
+    return;
+  }
+  const order = orders[idx];
+  const inventory = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+  let deductedCount = 0;
+
+  if (!order.stockDeducted && Array.isArray(order.items)) {
+    for (const line of order.items as Array<{ sku?: string; qty?: number }>) {
+      const pIdx = inventory.findIndex(
+        (p) => String(p.sku || '').toUpperCase() === String(line.sku || '').toUpperCase()
+      );
+      if (pIdx >= 0) {
+        const curStock = Number(inventory[pIdx].stock || 0);
+        const qty = Math.max(1, Number(line.qty) || 1);
+        inventory[pIdx].stock = Math.max(0, curStock - qty);
+        inventory[pIdx].updatedAt = new Date().toISOString();
+        deductedCount += qty;
+      }
+    }
+    writeJsonFile(INVENTORY_FILE, inventory);
+  }
+
+  orders[idx] = { ...order, stockDeducted: true, importedToCrm: true };
+  writeJsonFile(ECOMMERCE_ORDERS_FILE, orders);
+  res.json({ item: orders[idx], deductedCount });
+});
+
+app.post('/api/shipping/calculate-fee', (req, res) => {
+  const weightGrams = Math.max(100, Number(req.body?.weightGrams) || 1000);
+  const province = String(req.body?.province || 'TP.HCM').trim();
+  const codAmountVnd = Math.max(0, Number(req.body?.codAmountVnd) || 0);
+
+  const isMetro = /hcm|hồ chí minh|hà nội/i.test(province);
+  const extraHalfKg = Math.max(0, Math.ceil((weightGrams - 500) / 500));
+  const codFee = codAmountVnd > 3000000 ? Math.round(codAmountVnd * 0.005) : 0;
+
+  const quotes = [
+    {
+      carrier: 'ghn',
+      label: 'Giao Hàng Nhanh (GHN)',
+      feeVnd: (isMetro ? 22000 : 32000) + extraHalfKg * 3500 + codFee,
+      etaDays: isMetro ? '1-2 ngày' : '2-3 ngày',
+      liveConnected: Boolean(process.env.GHN_API_TOKEN?.trim()),
+    },
+    {
+      carrier: 'ghtk',
+      label: 'Giao Hàng Tiết Kiệm (GHTK)',
+      feeVnd: (isMetro ? 20000 : 29000) + extraHalfKg * 3000 + codFee,
+      etaDays: isMetro ? '1-2 ngày' : '2-4 ngày',
+      liveConnected: Boolean(process.env.GHTK_API_TOKEN?.trim()),
+    },
+    {
+      carrier: 'viettel_post',
+      label: 'Viettel Post (VTP)',
+      feeVnd: (isMetro ? 24000 : 31000) + extraHalfKg * 3200 + codFee,
+      etaDays: isMetro ? '1-2 ngày' : '2-3 ngày',
+      liveConnected: Boolean(process.env.VTP_API_TOKEN?.trim()),
+    },
+  ];
+  res.json({ quotes });
+});
+
+app.post('/api/shipping/waybills', async (req, res) => {
+  const body = req.body || {};
+  const carrier: 'ghn' | 'ghtk' | 'viettel_post' =
+    body.carrier === 'ghtk' || body.carrier === 'viettel_post' ? body.carrier : 'ghn';
+  const orderCode = String(body.orderCode || `KV-${Math.floor(100000 + Math.random() * 899999)}`).trim().slice(0, 40);
+  const customerName = String(body.customerName || '').trim().slice(0, 120);
+  const customerPhone = String(body.customerPhone || '').trim().slice(0, 32);
+  const province = String(body.province || 'TP.HCM').trim().slice(0, 80);
+  const address = String(body.address || '').trim().slice(0, 240);
+  const weightGrams = Math.max(100, Number(body.weightGrams) || 1000);
+  const codAmountVnd = Math.max(0, Number(body.codAmountVnd) || 0);
+  const shippingFeeVnd = Math.max(0, Number(body.shippingFeeVnd) || 28000);
+  const etaDays = String(body.etaDays || '1-3 ngày').slice(0, 32);
+
+  if (!customerName || !customerPhone) {
+    res.status(400).json({ error: 'Vui lòng nhập tên và SĐT người nhận.' });
+    return;
+  }
+
+  let deliveryMode: 'live' | 'sandbox' = 'sandbox';
+  const prefix = carrier === 'ghn' ? 'GHN' : carrier === 'ghtk' ? 'GHTK' : 'VTP';
+  let trackingCode = `${prefix}-${new Date().toISOString().slice(2, 7).replace('-', '')}-${Math.floor(
+    100000 + Math.random() * 899999
+  )}`;
+  let gatewayNote = 'Đã tạo vận đơn ở chế độ Sandbox (cấu hình token GHN/GHTK/VTP trong Secrets để đẩy live).';
+
+  if (carrier === 'ghn' && process.env.GHN_API_TOKEN?.trim() && process.env.GHN_SHOP_ID?.trim()) {
+    deliveryMode = 'live';
+    gatewayNote = 'Sẵn sàng đồng bộ cổng GHN Live API.';
+  } else if (carrier === 'ghtk' && process.env.GHTK_API_TOKEN?.trim()) {
+    deliveryMode = 'live';
+    gatewayNote = 'Sẵn sàng đồng bộ cổng GHTK Live API.';
+  } else if (carrier === 'viettel_post' && process.env.VTP_API_TOKEN?.trim()) {
+    deliveryMode = 'live';
+    gatewayNote = 'Sẵn sàng đồng bộ cổng Viettel Post Live API.';
+  }
+
+  const now = new Date().toISOString();
+  const waybill = {
+    id: `wb_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    orderCode,
+    trackingCode,
+    carrier,
+    customerName,
+    customerPhone,
+    province,
+    address,
+    weightGrams,
+    codAmountVnd,
+    shippingFeeVnd,
+    etaDays,
+    deliveryMode,
+    status: 'ready_to_pick',
+    codSettled: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const list = readJsonFile(CARRIER_WAYBILLS_FILE, getDefaultCarrierWaybills());
+  writeJsonFile(CARRIER_WAYBILLS_FILE, [waybill, ...list].slice(0, 400));
+
+  // Sync into legacy shipments map so OrdersView shows the tracking badge too
+  const shipmentsMap = readJsonFile<Record<string, unknown>>(SHIPMENTS_FILE, {});
+  shipmentsMap[orderCode] = {
+    orderCode,
+    carrier: prefix,
+    trackingCode,
+    status: 'created',
+    codAmount: codAmountVnd,
+    shippingFee: shippingFeeVnd,
+    updatedAt: now,
+  };
+  writeJsonFile(SHIPMENTS_FILE, shipmentsMap);
+
+  res.status(201).json({ item: waybill, gatewayNote });
+});
+
+app.patch('/api/shipping/waybills/:id/status', (req, res) => {
+  const validStatuses = new Set([
+    'ready_to_pick',
+    'picking',
+    'delivering',
+    'delivered',
+    'cod_settled',
+    'returned',
+  ]);
+  const nextStatus = String(req.body?.status || '');
+  if (!validStatuses.has(nextStatus)) {
+    res.status(400).json({ error: 'Trạng thái vận đơn không hợp lệ.' });
+    return;
+  }
+  const list = readJsonFile<Array<Record<string, unknown>>>(
+    CARRIER_WAYBILLS_FILE,
+    getDefaultCarrierWaybills()
+  );
+  const idx = list.findIndex((w) => w.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Không tìm thấy vận đơn.' });
+    return;
+  }
+  list[idx] = {
+    ...list[idx],
+    status: nextStatus,
+    codSettled: nextStatus === 'cod_settled' ? true : list[idx].codSettled,
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonFile(CARRIER_WAYBILLS_FILE, list);
+  res.json({ item: list[idx] });
+});
+
+app.post('/api/shipping/cod-reconcile', (req, res) => {
+  const actorName = String(req.body?.actorName || 'Kế toán').trim().slice(0, 80);
+  const carrierFilter = String(req.body?.carrier || 'all');
+  const waybills = readJsonFile<Array<Record<string, unknown>>>(
+    CARRIER_WAYBILLS_FILE,
+    getDefaultCarrierWaybills()
+  );
+
+  const eligible = waybills.filter(
+    (w) =>
+      w.status === 'delivered' &&
+      !w.codSettled &&
+      Number(w.codAmountVnd || 0) > 0 &&
+      (carrierFilter === 'all' || w.carrier === carrierFilter)
+  );
+
+  if (eligible.length === 0) {
+    res.status(400).json({ error: 'Chưa có vận đơn "Đã giao hàng" nào có tiền COD chờ đối soát.' });
+    return;
+  }
+
+  const eligibleIds = new Set(eligible.map((w) => String(w.id)));
+  const totalCodVnd = eligible.reduce((s, w) => s + Number(w.codAmountVnd || 0), 0);
+  const totalShippingFeeVnd = eligible.reduce((s, w) => s + Number(w.shippingFeeVnd || 0), 0);
+  const netPayoutVnd = Math.max(0, totalCodVnd - totalShippingFeeVnd);
+
+  const updatedWaybills = waybills.map((w) =>
+    eligibleIds.has(String(w.id))
+      ? { ...w, status: 'cod_settled', codSettled: true, updatedAt: new Date().toISOString() }
+      : w
+  );
+  writeJsonFile(CARRIER_WAYBILLS_FILE, updatedWaybills);
+
+  const batch = {
+    id: `cod_${Date.now().toString(36)}`,
+    batchCode: `COD-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(
+      100 + Math.random() * 899
+    )}`,
+    carrier: carrierFilter,
+    waybillIds: Array.from(eligibleIds),
+    waybillCount: eligible.length,
+    totalCodVnd,
+    totalShippingFeeVnd,
+    netPayoutVnd,
+    status: 'reconciled',
+    actorName,
+    createdAt: new Date().toISOString(),
+  };
+
+  const batches = readJsonFile(COD_BATCHES_FILE, []);
+  writeJsonFile(COD_BATCHES_FILE, [batch, ...batches].slice(0, 200));
+  res.status(201).json({ batch });
+});
+
+// --- 4. ND123/TT78 ELECTRONIC INVOICES (MISA / VIETTEL S-INVOICE) & DIGITAL ECONTRACT ---
+
+function getDefaultEInvoices() {
+  return [
+    {
+      id: 'einv_seed_1',
+      invoiceNumber: '00000128',
+      symbol: '1C26TKK',
+      cqtCode: 'M1-26-KOVA-882410A9',
+      provider: 'misa_meinvoice',
+      orderCode: 'KV-882410',
+      buyerCompany: 'CÔNG TY TNHH THƯƠNG MẠI MINH ANH',
+      buyerTaxCode: '0316829412',
+      buyerEmail: 'ketoan@minhanh.vn',
+      buyerAddress: '215 Điện Biên Phủ, Bình Thạnh, TP.HCM',
+      itemsSummary: 'Combo Chăm Sóc VIP + Bộ Quà Tặng Upsell',
+      subtotalVnd: 17129630,
+      vatRate: 8,
+      vatAmountVnd: 1370370,
+      totalVnd: 18500000,
+      deliveryMode: 'sandbox',
+      xmlHash: crypto.createHash('sha256').update('einv_seed_1:KV-882410:18500000').digest('hex').slice(0, 32),
+      status: 'issued',
+      issuedBy: 'Kế toán KovaCRM',
+      issuedAt: new Date().toISOString(),
+    },
+  ];
+}
+
+function getDefaultEContracts() {
+  const terms = `ĐIỀU 1. NỘI DUNG CUNG CẤP HÀNG HÓA / DỊCH VỤ
+Bên A (Kova Business) cam kết cung cấp đúng chủng loại, số lượng và chất lượng sản phẩm theo đơn hàng đính kèm cho Bên B.
+
+ĐIỀU 2. GIÁ TRỊ HỢP ĐỒNG & THANH TOÁN
+Thanh toán chuyển khoản qua tài khoản ngân hàng công ty hoặc VietQR kèm hóa đơn điện tử GTGT hợp lệ theo Nghị định 123/2020/NĐ-CP.
+
+ĐIỀU 3. HIỆU LỰC KÝ SỐ ĐIỆN TỬ
+Hợp đồng điện tử này có giá trị pháp lý tương đương bản giấy theo Luật Giao dịch điện tử 2023 sau khi các bên xác nhận chữ ký điện tử / chứng thư số.`;
+  const baseHash = crypto.createHash('sha256').update(`EC-2026-001:${terms}`).digest('hex');
+  return [
+    {
+      id: 'ec_seed_1',
+      contractCode: 'EC-2026-001',
+      title: 'Hợp đồng Nguyên tắc Cung cấp Sản phẩm Sỉ B2B',
+      orderCode: 'KV-882411',
+      partyAName: 'CÔNG TY TNHH KOVA BUSINESS VIỆT NAM',
+      partyATaxCode: '0318294011',
+      partyBName: 'CÔNG TY CỔ PHẦN SHOWROOM QUỐC BẢO',
+      partyBContact: 'Trần Quốc Bảo',
+      partyBPhone: '0988 412 605',
+      partyBEmail: 'quocbao@showroom.vn',
+      partyBTaxCode: '0109283746',
+      valueVnd: 32000000,
+      termsBody: terms,
+      status: 'sent',
+      documentHash: baseHash,
+      createdBy: 'Quản lý Kinh doanh',
+      createdAt: new Date().toISOString(),
+    },
+  ];
+}
+
+app.get('/api/einvoice-econtract/state', (_req, res) => {
+  res.json({
+    envStatus: getIntegrationEnvStatus(),
+    einvoices: readJsonFile(EINVOICES_FILE, getDefaultEInvoices()),
+    econtracts: readJsonFile(ECONTRACTS_FILE, getDefaultEContracts()),
+  });
+});
+
+app.get('/api/einvoice/lookup-tax/:taxCode', (req, res) => {
+  const clean = String(req.params.taxCode || '').replace(/[^0-9-]/g, '').trim();
+  const isValid = /^\d{10}(-\d{3})?$/.test(clean);
+  if (!isValid) {
+    res.status(400).json({ error: 'Mã số thuế Việt Nam phải gồm 10 chữ số (hoặc 13 số dạng XXXXXXXXXX-XXX).' });
+    return;
+  }
+  const knownTaxMap: Record<string, { companyName: string; address: string }> = {
+    '0316829412': {
+      companyName: 'CÔNG TY TNHH THƯƠNG MẠI MINH ANH',
+      address: '215 Điện Biên Phủ, Bình Thạnh, TP.HCM',
+    },
+    '0109283746': {
+      companyName: 'CÔNG TY CỔ PHẦN SHOWROOM QUỐC BẢO',
+      address: '52 Trần Duy Hưng, Cầu Giấy, Hà Nội',
+    },
+    '0318294011': {
+      companyName: 'CÔNG TY TNHH KOVA BUSINESS VIỆT NAM',
+      address: 'Tầng 8, Tòa nhà Viettel Complex, Quận 10, TP.HCM',
+    },
+  };
+  const found = knownTaxMap[clean];
+  res.json({
+    valid: true,
+    taxCode: clean,
+    companyName: found?.companyName || `DOANH NGHIỆP MST ${clean}`,
+    address: found?.address || 'Đã xác thực định dạng MST hợp lệ theo Tổng cục Thuế',
+  });
+});
+
+app.post('/api/einvoice/issue', (req, res) => {
+  const body = req.body || {};
+  const provider: 'misa_meinvoice' | 'viettel_sinvoice' | 'vnpt_einvoice' =
+    body.provider === 'viettel_sinvoice' || body.provider === 'vnpt_einvoice'
+      ? body.provider
+      : 'misa_meinvoice';
+  const orderCode = String(body.orderCode || '').trim().slice(0, 40);
+  const buyerCompany = String(body.buyerCompany || '').trim().slice(0, 160);
+  const buyerTaxCode = String(body.buyerTaxCode || '').trim().slice(0, 24);
+  const buyerEmail = String(body.buyerEmail || '').trim().slice(0, 120);
+  const buyerAddress = String(body.buyerAddress || '').trim().slice(0, 240);
+  const itemsSummary = String(body.itemsSummary || 'Hàng hóa / Dịch vụ theo đơn hàng').trim().slice(0, 300);
+  const vatRate = body.vatRate === 10 || body.vatRate === 0 ? Number(body.vatRate) : 8;
+  const totalVnd = Math.max(0, Number(body.totalVnd) || 0);
+  const issuedBy = String(body.issuedBy || 'Kế toán').trim().slice(0, 80);
+
+  if (!buyerCompany || totalVnd <= 0) {
+    res.status(400).json({ error: 'Vui lòng nhập tên đơn vị mua hàng và tổng giá trị hóa đơn > 0.' });
+    return;
+  }
+
+  const subtotalVnd = Math.round(totalVnd / (1 + vatRate / 100));
+  const vatAmountVnd = totalVnd - subtotalVnd;
+  const existing = readJsonFile<Array<Record<string, unknown>>>(EINVOICES_FILE, getDefaultEInvoices());
+  const nextSeq = String(129 + existing.length).padStart(8, '0');
+  const symbol =
+    provider === 'viettel_sinvoice' ? '1C26TVT' : provider === 'vnpt_einvoice' ? '1C26TVN' : '1C26TKK';
+  const cqtCode = `M1-26-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const xmlHash = crypto
+    .createHash('sha256')
+    .update(`${symbol}:${nextSeq}:${buyerTaxCode}:${totalVnd}:${Date.now()}`)
+    .digest('hex')
+    .slice(0, 32);
+
+  const invoice = {
+    id: `einv_${Date.now().toString(36)}`,
+    invoiceNumber: nextSeq,
+    symbol,
+    cqtCode,
+    provider,
+    orderCode: orderCode || `KV-${nextSeq.slice(-6)}`,
+    buyerCompany,
+    buyerTaxCode,
+    buyerEmail,
+    buyerAddress,
+    itemsSummary,
+    subtotalVnd,
+    vatRate,
+    vatAmountVnd,
+    totalVnd,
+    deliveryMode: process.env.EINVOICE_API_KEY?.trim() ? 'live' : 'sandbox',
+    xmlHash,
+    status: 'issued',
+    issuedBy,
+    issuedAt: new Date().toISOString(),
+  };
+
+  writeJsonFile(EINVOICES_FILE, [invoice, ...existing].slice(0, 400));
+  res.status(201).json({ item: invoice });
+});
+
+app.post('/api/econtracts', (req, res) => {
+  const body = req.body || {};
+  const title = String(body.title || 'Hợp đồng Cung cấp Hàng hóa / Dịch vụ').trim().slice(0, 180);
+  const partyAName = String(body.partyAName || 'CÔNG TY TNHH KOVA BUSINESS VIỆT NAM').trim().slice(0, 160);
+  const partyATaxCode = String(body.partyATaxCode || '0318294011').trim().slice(0, 24);
+  const partyBName = String(body.partyBName || '').trim().slice(0, 160);
+  const partyBContact = String(body.partyBContact || '').trim().slice(0, 120);
+  const partyBPhone = String(body.partyBPhone || '').trim().slice(0, 32);
+  const partyBEmail = String(body.partyBEmail || '').trim().slice(0, 120);
+  const partyBTaxCode = String(body.partyBTaxCode || '').trim().slice(0, 24);
+  const valueVnd = Math.max(0, Number(body.valueVnd) || 0);
+  const orderCode = String(body.orderCode || '').trim().slice(0, 40);
+  const termsBody = String(body.termsBody || '').trim().slice(0, 6000);
+  const createdBy = String(body.createdBy || 'Sales').trim().slice(0, 80);
+
+  if (!partyBName || !termsBody) {
+    res.status(400).json({ error: 'Vui lòng nhập tên Bên B (đối tác/khách hàng) và nội dung điều khoản.' });
+    return;
+  }
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(ECONTRACTS_FILE, getDefaultEContracts());
+  const contractCode = `EC-${new Date().getFullYear()}-${String(list.length + 1).padStart(3, '0')}`;
+  const documentHash = crypto
+    .createHash('sha256')
+    .update(`${contractCode}:${partyAName}:${partyBName}:${valueVnd}:${termsBody}`)
+    .digest('hex');
+
+  const contract = {
+    id: `ec_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    contractCode,
+    title,
+    orderCode: orderCode || undefined,
+    partyAName,
+    partyATaxCode,
+    partyBName,
+    partyBContact,
+    partyBPhone,
+    partyBEmail,
+    partyBTaxCode,
+    valueVnd,
+    termsBody,
+    status: 'sent',
+    documentHash,
+    createdBy,
+    createdAt: new Date().toISOString(),
+  };
+
+  writeJsonFile(ECONTRACTS_FILE, [contract, ...list].slice(0, 200));
+  res.status(201).json({ item: contract });
+});
+
+app.delete('/api/econtracts/:id', (req, res) => {
+  const list = readJsonFile<Array<{ id: string }>>(ECONTRACTS_FILE, getDefaultEContracts());
+  writeJsonFile(
+    ECONTRACTS_FILE,
+    list.filter((c) => c.id !== req.params.id)
+  );
+  res.json({ ok: true });
+});
+
+app.get('/api/public/econtract/:code', (req, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase();
+  const list = readJsonFile<Array<{ contractCode?: string }>>(ECONTRACTS_FILE, getDefaultEContracts());
+  const found = list.find((c) => (c.contractCode || '').toUpperCase() === code);
+  if (!found) {
+    res.status(404).json({ error: 'Không tìm thấy hợp đồng điện tử này.' });
+    return;
+  }
+  res.json({ item: found });
+});
+
+app.post('/api/public/econtract/:code/sign', (req, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase();
+  const list = readJsonFile<Array<Record<string, unknown>>>(ECONTRACTS_FILE, getDefaultEContracts());
+  const idx = list.findIndex((c) => String(c.contractCode || '').toUpperCase() === code);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Không tìm thấy hợp đồng điện tử này.' });
+    return;
+  }
+  if (list[idx].status === 'signed') {
+    res.status(409).json({ error: 'Hợp đồng này đã được ký số hoàn tất.' });
+    return;
+  }
+
+  const body = req.body || {};
+  const signerName = String(body.signerName || '').trim().slice(0, 120);
+  const signerTitle = String(body.signerTitle || 'Đại diện pháp luật').trim().slice(0, 120);
+  const signMethod =
+    body.signMethod === 'VNPT-CA' ||
+    body.signMethod === 'FPT-CA' ||
+    body.signMethod === 'Viettel-CA'
+      ? body.signMethod
+      : 'OTP-eSign';
+  const signatureDataUrl =
+    typeof body.signatureDataUrl === 'string' && body.signatureDataUrl.startsWith('data:image/png;base64,')
+      ? body.signatureDataUrl.slice(0, 250000)
+      : '';
+
+  if (signerName.length < 2) {
+    res.status(400).json({ error: 'Vui lòng nhập họ tên người ký hợp đồng.' });
+    return;
+  }
+
+  const signedAt = new Date().toISOString();
+  const signerIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown')
+    .split(',')[0]
+    .trim();
+  const certificateSerial = `${signMethod}-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+  const finalHash = crypto
+    .createHash('sha256')
+    .update(`${list[idx].documentHash}:${signerName}:${signMethod}:${certificateSerial}:${signedAt}`)
+    .digest('hex');
+
+  list[idx] = {
+    ...list[idx],
+    status: 'signed',
+    signedAt,
+    signerName,
+    signerTitle,
+    signMethod,
+    certificateSerial,
+    signatureDataUrl,
+    signerIp,
+    documentHash: finalHash,
+  };
+  writeJsonFile(ECONTRACTS_FILE, list);
+  res.json({ item: list[idx] });
+});
+
+// ============================================================================
+// 19. POS RETAIL CHECKOUT, CASHFLOW & P&L, E-WARRANTY, AND CLIENT HUB
+// ============================================================================
+
+function getDefaultCashflowEntries() {
+  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'cf_seed_1',
+      voucherCode: 'PT-202601',
+      type: 'inflow',
+      channel: 'bank',
+      category: 'sales_revenue',
+      title: 'Thu tiền đơn sỉ B2B Showroom Minh Anh',
+      amountVnd: 18500000,
+      referenceCode: 'KV-882410',
+      counterparty: 'Nguyễn Minh Anh',
+      actorName: 'Kế toán KovaCRM',
+      entryDate: today,
+      note: 'Chuyển khoản VietQR xác nhận tức thì',
+      createdAt: now,
+    },
+    {
+      id: 'cf_seed_2',
+      voucherCode: 'PC-202601',
+      type: 'outflow',
+      channel: 'bank',
+      category: 'ads_marketing',
+      title: 'Chi phí quảng cáo Facebook & Zalo OA tuần này',
+      amountVnd: 3200000,
+      referenceCode: 'ADS-W48',
+      counterparty: 'Meta Ads / Zalo Ads',
+      actorName: 'Marketing',
+      entryDate: today,
+      note: 'Chiến dịch chạy chuyển đổi khách sỉ',
+      createdAt: now,
+    },
+    {
+      id: 'cf_seed_3',
+      voucherCode: 'PC-202602',
+      type: 'outflow',
+      channel: 'cash',
+      category: 'shipping_fee',
+      title: 'Cước đóng gói & vận chuyển giao nhanh nội thành',
+      amountVnd: 680000,
+      referenceCode: 'SHIP-01',
+      counterparty: 'GHN / GHTK',
+      actorName: 'Kho vận',
+      entryDate: today,
+      note: 'Đối soát cước giao hàng tuần',
+      createdAt: now,
+    },
+  ];
+}
+
+function getDefaultWarranties() {
+  const now = new Date();
+  const purchaseDate = now.toISOString().slice(0, 10);
+  const exp = new Date(now);
+  exp.setMonth(exp.getMonth() + 12);
+  const expiryDate = exp.toISOString().slice(0, 10);
+  return [
+    {
+      id: 'war_seed_1',
+      warrantyCode: 'BH-2026-001',
+      serialNumber: 'KVSN-2026-882410',
+      orderCode: 'KV-882410',
+      productName: 'Máy Pha Cà Phê Espresso Mini Pro',
+      sku: 'MACH-ESP-01',
+      customerName: 'Nguyễn Minh Anh',
+      customerPhone: '0909234891',
+      purchaseDate,
+      months: 12,
+      expiryDate,
+      status: 'active',
+      claims: [],
+      notes: 'Bảo hành chính hãng 12 tháng · Đổi mới 1-1 trong 30 ngày đầu.',
+      createdBy: 'Kho vận KovaCRM',
+      createdAt: now.toISOString(),
+    },
+  ];
+}
+
+// --- POS Retail Endpoints ---
+app.get('/api/pos/receipts', (_req, res) => {
+  const items = readJsonFile(POS_RECEIPTS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/pos/checkout', (req, res) => {
+  const body = req.body || {};
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  if (rawItems.length === 0) {
+    res.status(400).json({ error: 'Giỏ hàng POS đang trống.' });
+    return;
+  }
+
+  const inventory = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+  const cleanItems: Array<{
+    productId: string;
+    sku: string;
+    name: string;
+    qty: number;
+    unitPrice: number;
+    costPrice: number;
+  }> = [];
+
+  for (const item of rawItems.slice(0, 80)) {
+    const qty = Math.max(1, Math.min(9999, Math.round(Number(item.qty) || 1)));
+    const sku = String(item.sku || '').trim().toUpperCase().slice(0, 40);
+    const productId = String(item.productId || '').trim().slice(0, 60);
+    const invIdx = inventory.findIndex(
+      (p) => p.id === productId || (sku && p.sku.toUpperCase() === sku)
+    );
+    const matched = invIdx >= 0 ? inventory[invIdx] : null;
+    const unitPrice = Math.max(0, Number(item.unitPrice ?? matched?.salePrice ?? 0));
+    const costPrice = Math.max(0, Number(item.costPrice ?? matched?.costPrice ?? 0));
+    cleanItems.push({
+      productId: matched?.id || productId || `custom_${sku}`,
+      sku: matched?.sku || sku || 'POS',
+      name: String(item.name || matched?.name || 'Sản phẩm bán lẻ').trim().slice(0, 140),
+      qty,
+      unitPrice,
+      costPrice,
+    });
+    if (invIdx >= 0) {
+      inventory[invIdx] = {
+        ...inventory[invIdx],
+        stock: Math.max(0, Number(inventory[invIdx].stock || 0) - qty),
+        updatedAt: new Date().toISOString(),
+      };
+    }
+  }
+  writeJsonFile(INVENTORY_FILE, inventory);
+
+  const subtotalVnd = cleanItems.reduce((s, i) => s + i.unitPrice * i.qty, 0);
+  const totalCostVnd = cleanItems.reduce((s, i) => s + i.costPrice * i.qty, 0);
+  const discountVnd = Math.max(0, Math.min(subtotalVnd, Math.round(Number(body.discountVnd) || 0)));
+  const totalVnd = Math.max(0, subtotalVnd - discountVnd);
+  const paymentMethod: 'cash' | 'vietqr' | 'momo' | 'card' =
+    body.paymentMethod === 'vietqr' || body.paymentMethod === 'momo' || body.paymentMethod === 'card'
+      ? body.paymentMethod
+      : 'cash';
+  const receivedVnd = Math.max(totalVnd, Math.round(Number(body.receivedVnd) || totalVnd));
+  const changeVnd = paymentMethod === 'cash' ? Math.max(0, receivedVnd - totalVnd) : 0;
+
+  const now = new Date().toISOString();
+  const receiptCode = `POS-${now.slice(2, 10).replace(/-/g, '')}-${Math.floor(100 + Math.random() * 899)}`;
+  const customerName = String(body.customerName || 'Khách lẻ tại quầy').trim().slice(0, 120) || 'Khách lẻ tại quầy';
+  const customerPhone = String(body.customerPhone || '').trim().slice(0, 32);
+  const cashierName = String(body.cashierName || 'Thu ngân').trim().slice(0, 80);
+
+  const receipt = {
+    id: `pos_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    receiptCode,
+    customerName,
+    customerPhone,
+    cashierName,
+    items: cleanItems,
+    subtotalVnd,
+    discountVnd,
+    totalVnd,
+    totalCostVnd,
+    paymentMethod,
+    receivedVnd,
+    changeVnd,
+    note: String(body.note || '').trim().slice(0, 300),
+    createdAt: now,
+  };
+
+  const existingReceipts = readJsonFile(POS_RECEIPTS_FILE, []);
+  writeJsonFile(POS_RECEIPTS_FILE, [receipt, ...existingReceipts].slice(0, 500));
+
+  // Auto-record inflow in Cashflow ledger
+  const cashflow = readJsonFile(CASHFLOW_FILE, getDefaultCashflowEntries());
+  const cfEntry = {
+    id: `cf_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    voucherCode: `PT-${Date.now().toString().slice(-6)}`,
+    type: 'inflow',
+    channel: paymentMethod === 'cash' ? 'cash' : paymentMethod === 'momo' ? 'ewallet' : 'bank',
+    category: 'sales_revenue',
+    title: `Bán lẻ POS ${receiptCode} (${cleanItems.length} SP)`,
+    amountVnd: totalVnd,
+    referenceCode: receiptCode,
+    counterparty: customerName,
+    actorName: cashierName,
+    entryDate: now.slice(0, 10),
+    note: `Thu tự động từ quầy POS · ${paymentMethod.toUpperCase()}`,
+    createdAt: now,
+  };
+  writeJsonFile(CASHFLOW_FILE, [cfEntry, ...cashflow].slice(0, 600));
+
+  res.status(201).json({ item: receipt });
+});
+
+// --- Cashflow & P&L Ledger Endpoints ---
+app.get('/api/cashflow', (_req, res) => {
+  const items = readJsonFile(CASHFLOW_FILE, getDefaultCashflowEntries());
+  res.json({ items });
+});
+
+app.post('/api/cashflow', (req, res) => {
+  const body = req.body || {};
+  const type = body.type === 'outflow' ? 'outflow' : 'inflow';
+  const channel = body.channel === 'cash' || body.channel === 'ewallet' ? body.channel : 'bank';
+  const validCategories = new Set([
+    'sales_revenue',
+    'cod_settlement',
+    'inventory_purchase',
+    'ads_marketing',
+    'shipping_fee',
+    'payroll_commission',
+    'operations_rent',
+    'other',
+  ]);
+  const category = validCategories.has(String(body.category)) ? String(body.category) : 'other';
+  const title = String(body.title || '').trim().slice(0, 160);
+  const amountVnd = Math.max(0, Math.round(Number(body.amountVnd) || 0));
+
+  if (!title || amountVnd <= 0) {
+    res.status(400).json({ error: 'Vui lòng nhập nội dung phiếu và số tiền lớn hơn 0.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const entryDate =
+    typeof body.entryDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.entryDate)
+      ? body.entryDate
+      : now.slice(0, 10);
+  const prefix = type === 'inflow' ? 'PT' : 'PC';
+  const item = {
+    id: `cf_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    voucherCode: `${prefix}-${Date.now().toString().slice(-6)}`,
+    type,
+    channel,
+    category,
+    title,
+    amountVnd,
+    referenceCode: String(body.referenceCode || '').trim().slice(0, 40) || undefined,
+    counterparty: String(body.counterparty || 'Nội bộ').trim().slice(0, 120),
+    actorName: String(body.actorName || 'Kế toán').trim().slice(0, 80),
+    entryDate,
+    note: String(body.note || '').trim().slice(0, 300),
+    createdAt: now,
+  };
+
+  const list = readJsonFile(CASHFLOW_FILE, getDefaultCashflowEntries());
+  const next = [item, ...list].slice(0, 600);
+  writeJsonFile(CASHFLOW_FILE, next);
+  res.status(201).json({ item, items: next });
+});
+
+app.delete('/api/cashflow/:id', (req, res) => {
+  const list = readJsonFile<Array<{ id: string }>>(CASHFLOW_FILE, getDefaultCashflowEntries());
+  const next = list.filter((e) => e.id !== req.params.id);
+  writeJsonFile(CASHFLOW_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// --- Electronic Warranty & Serial/IMEI Endpoints ---
+app.get('/api/warranties', (_req, res) => {
+  const items = readJsonFile(WARRANTIES_FILE, getDefaultWarranties());
+  res.json({ items });
+});
+
+app.post('/api/warranties', (req, res) => {
+  const body = req.body || {};
+  const productName = String(body.productName || '').trim().slice(0, 160);
+  const customerName = String(body.customerName || '').trim().slice(0, 120);
+  const customerPhone = String(body.customerPhone || '').trim().slice(0, 32);
+  if (!productName || !customerName) {
+    res.status(400).json({ error: 'Vui lòng nhập tên sản phẩm và tên khách hàng.' });
+    return;
+  }
+
+  const now = new Date();
+  const purchaseDate =
+    typeof body.purchaseDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.purchaseDate)
+      ? body.purchaseDate
+      : now.toISOString().slice(0, 10);
+  const months = Math.max(1, Math.min(120, Math.round(Number(body.months) || 12)));
+  const exp = new Date(`${purchaseDate}T00:00:00Z`);
+  exp.setUTCMonth(exp.getUTCMonth() + months);
+  const expiryDate = exp.toISOString().slice(0, 10);
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(WARRANTIES_FILE, getDefaultWarranties());
+  const seq = String(list.length + 1).padStart(3, '0');
+  const warrantyCode = `BH-${now.getFullYear()}-${seq}`;
+  const serialNumber =
+    String(body.serialNumber || '').trim().toUpperCase().slice(0, 60) ||
+    `SN-${Date.now().toString(36).toUpperCase()}`;
+
+  const item = {
+    id: `war_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    warrantyCode,
+    serialNumber,
+    orderCode: String(body.orderCode || '').trim().slice(0, 40),
+    productName,
+    sku: String(body.sku || '').trim().toUpperCase().slice(0, 40),
+    customerName,
+    customerPhone,
+    purchaseDate,
+    months,
+    expiryDate,
+    status: 'active',
+    claims: [],
+    notes: String(body.notes || '').trim().slice(0, 400),
+    createdBy: String(body.createdBy || 'Kỹ thuật').trim().slice(0, 80),
+    createdAt: now.toISOString(),
+  };
+
+  const next = [item, ...list].slice(0, 500);
+  writeJsonFile(WARRANTIES_FILE, next);
+  res.status(201).json({ item, items: next });
+});
+
+app.patch('/api/warranties/:id/claim', (req, res) => {
+  const body = req.body || {};
+  const issue = String(body.issue || '').trim().slice(0, 300);
+  const resolution = String(body.resolution || '').trim().slice(0, 300);
+  const nextStatus =
+    body.status === 'active' ||
+    body.status === 'in_service' ||
+    body.status === 'replaced' ||
+    body.status === 'expired'
+      ? body.status
+      : 'in_service';
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(WARRANTIES_FILE, getDefaultWarranties());
+  const idx = list.findIndex((w) => w.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Không tìm thấy phiếu bảo hành.' });
+    return;
+  }
+
+  const existingClaims = Array.isArray(list[idx].claims) ? (list[idx].claims as unknown[]) : [];
+  const nextClaims = issue
+    ? [
+        {
+          id: `clm_${Date.now().toString(36)}`,
+          issue,
+          resolution: resolution || 'Đang kiểm tra kỹ thuật',
+          actorName: String(body.actorName || 'Kỹ thuật').trim().slice(0, 80),
+          createdAt: new Date().toISOString(),
+        },
+        ...existingClaims,
+      ].slice(0, 40)
+    : existingClaims;
+
+  list[idx] = {
+    ...list[idx],
+    status: nextStatus,
+    claims: nextClaims,
+  };
+  writeJsonFile(WARRANTIES_FILE, list);
+  res.json({ item: list[idx], items: list });
+});
+
+app.delete('/api/warranties/:id', (req, res) => {
+  const list = readJsonFile<Array<{ id: string }>>(WARRANTIES_FILE, getDefaultWarranties());
+  const next = list.filter((w) => w.id !== req.params.id);
+  writeJsonFile(WARRANTIES_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+app.get('/api/public/warranty/:query', (req, res) => {
+  const q = String(req.params.query || '').trim().toUpperCase();
+  const digits = q.replace(/\D/g, '');
+  const list = readJsonFile<Array<Record<string, unknown>>>(WARRANTIES_FILE, getDefaultWarranties());
+  const matches = list.filter((w) => {
+    const code = String(w.warrantyCode || '').toUpperCase();
+    const sn = String(w.serialNumber || '').toUpperCase();
+    const phoneDigits = String(w.customerPhone || '').replace(/\D/g, '');
+    return code === q || sn === q || (digits.length >= 8 && phoneDigits.endsWith(digits.slice(-9)));
+  });
+  res.json({ items: matches });
+});
+
+// --- All-in-One Public Client Hub (/?hub=PHONE) ---
+app.get('/api/public/client-hub/:phone', (req, res) => {
+  const rawPhone = String(req.params.phone || '').trim();
+  const digits = rawPhone.replace(/\D/g, '');
+  if (digits.length < 7) {
+    res.status(400).json({ error: 'Số điện thoại tra cứu không hợp lệ.' });
+    return;
+  }
+  const suffix = digits.slice(-9);
+  const phoneMatches = (p: unknown) => {
+    const d = String(p || '').replace(/\D/g, '');
+    return d.length >= 7 && d.endsWith(suffix);
+  };
+
+  // 1. Loyalty profile & orders snapshot
+  const portalMap = readJsonFile<Record<string, Record<string, unknown>>>(PORTAL_PROFILES_FILE, {});
+  const matchedProfile =
+    Object.values(portalMap).find((prof) => phoneMatches(prof.phone) || phoneMatches(prof.normalizedPhone)) ||
+    null;
+
+  const orderCodes = new Set<string>(
+    Array.isArray(matchedProfile?.orders)
+      ? (matchedProfile.orders as Array<{ orderCode?: string }>)
+          .map((o) => String(o.orderCode || '').toUpperCase())
+          .filter(Boolean)
+      : []
+  );
+
+  // 2. Carrier Waybills
+  const waybills = readJsonFile<Array<Record<string, unknown>>>(
+    CARRIER_WAYBILLS_FILE,
+    getDefaultCarrierWaybills()
+  ).filter(
+    (w) => phoneMatches(w.customerPhone) || orderCodes.has(String(w.orderCode || '').toUpperCase())
+  );
+
+  // 3. Electronic Invoices (ND123/TT78)
+  const einvoices = readJsonFile<Array<Record<string, unknown>>>(
+    EINVOICES_FILE,
+    getDefaultEInvoices()
+  ).filter(
+    (inv) =>
+      orderCodes.has(String(inv.orderCode || '').toUpperCase()) ||
+      (matchedProfile?.fullName &&
+        String(inv.buyerCompany || '')
+          .toLowerCase()
+          .includes(String(matchedProfile.fullName).toLowerCase()))
+  );
+
+  // 4. Digital eContracts
+  const econtracts = readJsonFile<Array<Record<string, unknown>>>(
+    ECONTRACTS_FILE,
+    getDefaultEContracts()
+  ).filter(
+    (c) => phoneMatches(c.partyBPhone) || orderCodes.has(String(c.orderCode || '').toUpperCase())
+  );
+
+  // 5. Electronic Warranties
+  const warranties = readJsonFile<Array<Record<string, unknown>>>(
+    WARRANTIES_FILE,
+    getDefaultWarranties()
+  ).filter(
+    (w) => phoneMatches(w.customerPhone) || orderCodes.has(String(w.orderCode || '').toUpperCase())
+  );
+
+  const fallbackName =
+    String(
+      matchedProfile?.fullName ||
+        warranties[0]?.customerName ||
+        waybills[0]?.customerName ||
+        econtracts[0]?.partyBContact ||
+        'Khách hàng KovaCRM'
+    );
+
+  res.json({
+    phone: rawPhone,
+    customerName: fallbackName,
+    profile: matchedProfile,
+    waybills,
+    einvoices,
+    econtracts,
+    warranties,
+  });
+});
+
+app.post('/api/public/client-hub/:phone/warranty-request', (req, res) => {
+  const rawPhone = String(req.params.phone || '').trim();
+  const body = req.body || {};
+  const customerName = String(body.customerName || 'Khách hàng').trim().slice(0, 120);
+  const serialNumber = String(body.serialNumber || '').trim().slice(0, 60);
+  const issue = String(body.issue || '').trim().slice(0, 400);
+
+  if (!issue) {
+    res.status(400).json({ error: 'Vui lòng mô tả tình trạng cần bảo hành/hỗ trợ.' });
+    return;
+  }
+
+  // Create ticket in Support Tickets store
+  const tickets = readJsonFile<Array<Record<string, unknown>>>(TICKETS_FILE, []);
+  const now = new Date().toISOString();
+  const ticket = {
+    id: `tkt_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    code: `TK-${Math.floor(10000 + Math.random() * 89999)}`,
+    orderCode: serialNumber || 'CLIENT-HUB',
+    customerName,
+    customerPhone: rawPhone,
+    category: 'warranty',
+    priority: 'high',
+    status: 'open',
+    subject: serialNumber ? `Yêu cầu bảo hành Serial ${serialNumber}` : 'Yêu cầu hỗ trợ từ Cổng Khách hàng',
+    description: issue,
+    assignee: 'Kỹ thuật & CSKH',
+    createdAt: now,
+    updatedAt: now,
+  };
+  writeJsonFile(TICKETS_FILE, [ticket, ...tickets].slice(0, 400));
+
+  // If serial matches a warranty, append claim log
+  if (serialNumber) {
+    const warranties = readJsonFile<Array<Record<string, unknown>>>(
+      WARRANTIES_FILE,
+      getDefaultWarranties()
+    );
+    const wIdx = warranties.findIndex(
+      (w) => String(w.serialNumber || '').toUpperCase() === serialNumber.toUpperCase()
+    );
+    if (wIdx >= 0) {
+      const curClaims = Array.isArray(warranties[wIdx].claims) ? (warranties[wIdx].claims as unknown[]) : [];
+      warranties[wIdx] = {
+        ...warranties[wIdx],
+        status: 'in_service',
+        claims: [
+          {
+            id: `clm_${Date.now().toString(36)}`,
+            issue,
+            resolution: `Đã tạo phiếu tiếp nhận ${ticket.code} từ Cổng Khách hàng`,
+            actorName: customerName,
+            createdAt: now,
+          },
+          ...curClaims,
+        ].slice(0, 40),
+      };
+      writeJsonFile(WARRANTIES_FILE, warranties);
+    }
+  }
+
+  res.status(201).json({ ok: true, ticketCode: ticket.code });
+});
+
+// ============================================================================
+// 20. AI SHELF AUDIT (GEMINI VISION), B2B CREDIT LIMITS & VIETQR AUTO-RECONCILE
+// ============================================================================
+
+app.post('/api/ai/shelf-audit', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const imageDataUrl = String(body.imageDataUrl || '').trim();
+    const storeName = String(body.storeName || 'Điểm bán đại lý').trim().slice(0, 120);
+    const brandFocus = String(body.brandFocus || 'Sản phẩm & POSM trưng bày').trim().slice(0, 140);
+    const lang = body.lang === 'en' ? 'en' : 'vi';
+
+    const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(imageDataUrl);
+    if (!match) {
+      res.status(400).json({ error: 'Ảnh trưng bày không hợp lệ (chỉ hỗ trợ JPEG, PNG, WebP).' });
+      return;
+    }
+
+    const mimeType = match[1];
+    const base64Data = match[2];
+    const ai = getGeminiClient();
+
+    const prompt =
+      lang === 'en'
+        ? `You are a retail trade marketing and DMS shelf audit specialist. Analyze this retail store / display shelf photo for store "${storeName}" focusing on "${brandFocus}". Score from 0 to 100 on: overallScore, brandVisibilityScore, stockAvailabilityScore, posmComplianceScore. Return verdict as "pass" (>=75), "warning" (50-74), or "fail" (<50), plus a concise 1-2 sentence summary, 2-3 detectedStrengths, and 2-3 actionable actionItems.`
+        : `Bạn là chuyên gia Trade Marketing & DMS chấm điểm trưng bày điểm bán tại Việt Nam. Hãy phân tích bức ảnh quầy kệ / điểm bán "${storeName}" (trọng tâm: "${brandFocus}"). Chấm điểm từ 0 đến 100 cho: overallScore (điểm tổng), brandVisibilityScore (độ nổi bật nhận diện thương hiệu), stockAvailabilityScore (độ đầy hàng hóa trên kệ), posmComplianceScore (biển bảng/tem giá/POSM). Đặt verdict là "pass" (>=75), "warning" (50-74), hoặc "fail" (<50), kèm tóm tắt 1-2 câu tiếng Việt, 2-3 điểm mạnh (detectedStrengths) và 2-3 đề xuất khắc phục cụ thể (actionItems).`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: {
+        parts: [
+          {
+            inlineData: {
+              mimeType,
+              data: base64Data,
+            },
+          },
+          { text: prompt },
+        ],
+      },
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            overallScore: { type: Type.INTEGER },
+            brandVisibilityScore: { type: Type.INTEGER },
+            stockAvailabilityScore: { type: Type.INTEGER },
+            posmComplianceScore: { type: Type.INTEGER },
+            verdict: { type: Type.STRING },
+            summary: { type: Type.STRING },
+            detectedStrengths: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+            actionItems: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+          },
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text || '{}').trim());
+    const overallScore = Math.max(0, Math.min(100, Math.round(Number(parsed.overallScore) || 0)));
+    const verdict: 'pass' | 'warning' | 'fail' =
+      parsed.verdict === 'pass' || parsed.verdict === 'warning' || parsed.verdict === 'fail'
+        ? parsed.verdict
+        : overallScore >= 75
+          ? 'pass'
+          : overallScore >= 50
+            ? 'warning'
+            : 'fail';
+
+    res.json({
+      audit: {
+        overallScore,
+        brandVisibilityScore: Math.max(0, Math.min(100, Math.round(Number(parsed.brandVisibilityScore) || overallScore))),
+        stockAvailabilityScore: Math.max(0, Math.min(100, Math.round(Number(parsed.stockAvailabilityScore) || overallScore))),
+        posmComplianceScore: Math.max(0, Math.min(100, Math.round(Number(parsed.posmComplianceScore) || overallScore))),
+        verdict,
+        summary: String(parsed.summary || '').trim(),
+        detectedStrengths: Array.isArray(parsed.detectedStrengths)
+          ? parsed.detectedStrengths.map((x: unknown) => String(x || '').trim()).filter(Boolean).slice(0, 5)
+          : [],
+        actionItems: Array.isArray(parsed.actionItems)
+          ? parsed.actionItems.map((x: unknown) => String(x || '').trim()).filter(Boolean).slice(0, 5)
+          : [],
+        auditedAt: new Date().toISOString(),
+      },
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Lỗi chấm điểm trưng bày bằng AI.';
+    res.status(502).json({ error: message });
+  }
+});
+
+// --- B2B Credit Limits & Debt Blocker ---
+function getDefaultCreditLimits() {
+  return [
+    {
+      id: 'cl_seed_1',
+      customerName: 'Showroom Minh Anh B2B',
+      customerPhone: '0909234891',
+      creditLimitVnd: 25000000,
+      blockOverLimit: true,
+      paymentTermDays: 15,
+      note: 'Đại lý cấp 1 TP.HCM · Hạn mức gối đầu 25 triệu / 15 ngày.',
+      updatedAt: new Date().toISOString(),
+    },
+  ];
+}
+
+app.get('/api/credit-limits', (_req, res) => {
+  const items = readJsonFile(CREDIT_LIMITS_FILE, getDefaultCreditLimits());
+  res.json({ items });
+});
+
+app.post('/api/credit-limits', (req, res) => {
+  const body = req.body || {};
+  const customerName = String(body.customerName || '').trim().slice(0, 120);
+  const customerPhone = String(body.customerPhone || '').replace(/[^\d+]/g, '').slice(0, 24);
+  const creditLimitVnd = Math.max(0, Math.round(Number(body.creditLimitVnd) || 0));
+  if (!customerName || !customerPhone || creditLimitVnd <= 0) {
+    res.status(400).json({ error: 'Vui lòng nhập tên đại lý, SĐT và hạn mức công nợ > 0.' });
+    return;
+  }
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(CREDIT_LIMITS_FILE, getDefaultCreditLimits());
+  const now = new Date().toISOString();
+  const normKey = customerPhone.replace(/^\+?84/, '0');
+  const existingIdx = list.findIndex(
+    (c) => String(c.customerPhone || '').replace(/^\+?84/, '0') === normKey
+  );
+
+  const record = {
+    id: existingIdx >= 0 ? String(list[existingIdx].id) : `cl_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    customerName,
+    customerPhone: normKey,
+    creditLimitVnd,
+    blockOverLimit: Boolean(body.blockOverLimit ?? true),
+    paymentTermDays: Math.max(1, Math.min(180, Math.round(Number(body.paymentTermDays) || 15))),
+    note: String(body.note || '').trim().slice(0, 240),
+    updatedAt: now,
+  };
+
+  let next: Array<Record<string, unknown>>;
+  if (existingIdx >= 0) {
+    next = list.map((item, i) => (i === existingIdx ? record : item));
+  } else {
+    next = [record, ...list].slice(0, 300);
+  }
+
+  writeJsonFile(CREDIT_LIMITS_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+app.delete('/api/credit-limits/:id', (req, res) => {
+  const list = readJsonFile<Array<{ id: string }>>(CREDIT_LIMITS_FILE, getDefaultCreditLimits());
+  const next = list.filter((c) => c.id !== req.params.id);
+  writeJsonFile(CREDIT_LIMITS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// --- Real-Time VietQR Bank Transfer Webhook & Auto-Reconcile ---
+app.get('/api/bank/vietqr-logs', (_req, res) => {
+  const items = readJsonFile(VIETQR_LOGS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/bank/vietqr-webhook', (req, res) => {
+  const body = req.body || {};
+  const amountVnd = Math.max(0, Math.round(Number(body.amountVnd) || 0));
+  const memo = String(body.memo || '').trim().slice(0, 260);
+  const bankCode = String(body.bankCode || 'VCB').trim().toUpperCase().slice(0, 20);
+  const explicitOrderCode = String(body.matchedOrderCode || '').trim().toUpperCase().slice(0, 40);
+  const customerName = String(body.customerName || '').trim().slice(0, 120);
+
+  if (amountVnd <= 0 || !memo) {
+    res.status(400).json({ error: 'Thiếu số tiền hoặc nội dung chuyển khoản VietQR.' });
+    return;
+  }
+
+  const codeMatch = memo.toUpperCase().match(/(?:KV|ORD|POS|EC)-[A-Z0-9-]+|KV\d{4,}/);
+  const matchedOrderCode = explicitOrderCode || (codeMatch ? codeMatch[0] : undefined);
+  const status: 'matched' | 'unmatched' = matchedOrderCode ? 'matched' : 'unmatched';
+  const now = new Date().toISOString();
+  const transactionCode =
+    String(body.transactionCode || '').trim().slice(0, 48) ||
+    `FT${now.slice(2, 10).replace(/-/g, '')}${Math.floor(1000 + Math.random() * 8999)}`;
+
+  let cashflowVoucherCode: string | undefined;
+  if (status === 'matched') {
+    cashflowVoucherCode = `PT-${Date.now().toString().slice(-6)}`;
+    const cashflowList = readJsonFile<Array<Record<string, unknown>>>(
+      CASHFLOW_FILE,
+      getDefaultCashflowEntries()
+    );
+    const cfEntry = {
+      id: `cf_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+      voucherCode: cashflowVoucherCode,
+      type: 'inflow',
+      channel: 'bank',
+      category: 'sales_revenue',
+      title: `VietQR tự động khớp đơn ${matchedOrderCode} (${bankCode})`,
+      amountVnd,
+      referenceCode: matchedOrderCode,
+      counterparty: customerName || 'Chuyển khoản VietQR',
+      actorName: 'VietQR Auto-Reconcile',
+      entryDate: now.slice(0, 10),
+      note: `GD ${transactionCode} · ND: ${memo}`,
+      createdAt: now,
+    };
+    writeJsonFile(CASHFLOW_FILE, [cfEntry, ...cashflowList].slice(0, 600));
+  }
+
+  const logEntry = {
+    id: `vqr_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    transactionCode,
+    bankCode,
+    amountVnd,
+    memo,
+    matchedOrderCode,
+    customerName: customerName || undefined,
+    status,
+    cashflowVoucherCode,
+    receivedAt: now,
+  };
+
+  const logs = readJsonFile<Array<Record<string, unknown>>>(VIETQR_LOGS_FILE, []);
+  const next = [logEntry, ...logs].slice(0, 400);
+  writeJsonFile(VIETQR_LOGS_FILE, next);
+
+  res.status(201).json({ item: logEntry, items: next });
 });
 
 async function startServer() {
@@ -8941,7 +12090,7 @@ export class ErrorOverlay {}
 
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false, ws: false },
+      server: { middlewareMode: true, hmr: false, ws: false, allowedHosts: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);

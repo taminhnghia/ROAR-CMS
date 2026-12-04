@@ -1,9 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { signInWithPopup } from 'firebase/auth';
-import { Globe, Lock, Moon, ShieldCheck, Sun } from 'lucide-react';
+import {
+  Eye,
+  EyeOff,
+  Globe,
+  KeyRound,
+  Lock,
+  Moon,
+  ShieldCheck,
+  Sun,
+  UserCheck,
+  UserPlus,
+} from 'lucide-react';
 import { auth, googleProvider } from '../firebase';
 import { getT } from '../i18n';
-import type { Language, ThemeMode } from '../types';
+import type { Language, MemberSessionUser, ThemeMode } from '../types';
 import { verifyTotpCode } from '../utils/totpUtils';
 
 interface AuthGateProps {
@@ -15,8 +26,12 @@ interface AuthGateProps {
   twoFactorSecret?: string;
   userEmail?: string;
   onTwoFactorSuccess?: () => void;
+  onMemberLoginSuccess?: (token: string, member: MemberSessionUser) => void;
   onSignOut?: () => void;
 }
+
+type AuthTab = 'member' | 'google';
+type MemberSubMode = 'login' | 'register';
 
 export const AuthGate: React.FC<AuthGateProps> = ({
   mode,
@@ -27,21 +42,174 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   twoFactorSecret = '',
   userEmail = '',
   onTwoFactorSuccess,
+  onMemberLoginSuccess,
   onSignOut,
 }) => {
   const t = getT(lang);
+  const [authTab, setAuthTab] = useState<AuthTab>('member');
+  const [subMode, setSubMode] = useState<MemberSubMode>('login');
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [statusLoaded, setStatusLoaded] = useState(false);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [googleDomainBlocked, setGoogleDomainBlocked] = useState(false);
   const [totpCode, setTotpCode] = useState('');
+
+  // Member login / setup / registration fields
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [fullName, setFullName] = useState('');
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+
+  useEffect(() => {
+    if (mode !== 'login') return;
+    let active = true;
+    fetch('/api/auth/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { needsSetup?: boolean } | null) => {
+        if (!active) return;
+        if (data && typeof data.needsSetup === 'boolean') {
+          setNeedsSetup(data.needsSetup);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setStatusLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [mode]);
 
   const handleGoogleSignIn = async () => {
     setError('');
+    setGoogleDomainBlocked(false);
     setLoading(true);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sign-in failed.';
-      setError(msg);
+      const code = (err as { code?: string })?.code || '';
+      const rawMsg = err instanceof Error ? err.message : 'Sign-in failed.';
+      if (
+        code === 'auth/unauthorized-domain' ||
+        rawMsg.includes('unauthorized-domain') ||
+        code === 'auth/popup-blocked'
+      ) {
+        setGoogleDomainBlocked(true);
+        setError(
+          lang === 'vi'
+            ? 'Tên miền hiện tại chưa được cấp phép Google Popup. Hãy dùng tab "Thành viên KovaCRM" để đăng nhập ngay trên mọi tên miền & thiết bị!'
+            : 'This domain is not authorized for Google Popup sign-in. Switch to the Member Account tab to sign in immediately.'
+        );
+      } else {
+        setError(rawMsg);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleMemberBootstrap = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/bootstrap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: fullName.trim(),
+          username: username.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          password,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Không thể khởi tạo tài khoản Quản trị viên.');
+        return;
+      }
+      if (data.token && data.member) {
+        onMemberLoginSuccess?.(data.token, data.member as MemberSessionUser);
+      }
+    } catch {
+      setError(
+        lang === 'vi'
+          ? 'Không thể kết nối máy chủ xác thực.'
+          : 'Unable to connect to authentication server.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleMemberLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: identifier.trim(),
+          password,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Tên đăng nhập hoặc mật khẩu không đúng.');
+        return;
+      }
+      if (data.token && data.member) {
+        onMemberLoginSuccess?.(data.token, data.member as MemberSessionUser);
+      }
+    } catch {
+      setError(
+        lang === 'vi'
+          ? 'Không thể kết nối máy chủ xác thực.'
+          : 'Unable to connect to authentication server.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleMemberRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: fullName.trim(),
+          username: username.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          password,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Không thể đăng ký tài khoản.');
+        return;
+      }
+      if (data.token && data.member) {
+        onMemberLoginSuccess?.(data.token, data.member as MemberSessionUser);
+      }
+    } catch {
+      setError(
+        lang === 'vi'
+          ? 'Không thể kết nối máy chủ xác thực.'
+          : 'Unable to connect to authentication server.'
+      );
     } finally {
       setLoading(false);
     }
@@ -66,14 +234,14 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         <div className="flex items-center gap-3 shrink-0">
           <button
             onClick={onToggleLang}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors whitespace-nowrap cursor-pointer"
           >
             <Globe className="w-3.5 h-3.5" />
             {lang === 'vi' ? 'Tiếng Việt' : 'English'}
           </button>
           <button
             onClick={onToggleTheme}
-            className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors"
+            className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors cursor-pointer"
             aria-label="Toggle theme"
           >
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -81,9 +249,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         </div>
       </header>
 
-      <main className="flex-1 flex items-center justify-center px-6 py-12">
+      <main className="flex-1 flex items-center justify-center px-4 sm:px-6 py-8 sm:py-12">
         <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-7 space-y-6">
+          <div className="lg:col-span-6 space-y-6">
             <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-white text-balance leading-tight">
               {lang === 'vi'
                 ? 'Tìm kiếm khách hàng Zalo, Facebook, Instagram & chăm sóc chốt đơn tự động.'
@@ -95,82 +263,475 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4 pt-2 border-t border-slate-200 dark:border-slate-800 text-sm">
               <div>
                 <p className="font-medium text-slate-900 dark:text-white">
-                  {lang === 'vi' ? 'Nhập SĐT & Quét đa kênh' : 'Phone List & Social Lookup'}
+                  {lang === 'vi' ? 'Hệ thống Thành viên & Phân đội Sales' : 'Member Accounts & Sales Squads'}
                 </p>
                 <p className="text-slate-500 dark:text-slate-400 mt-0.5 text-xs">
                   {lang === 'vi'
-                    ? 'Chuẩn hóa nhà mạng, phân nhóm khách VIP / Upsell / B2B và mở nhanh Zalo, FB, IG.'
-                    : 'Normalize carriers, segment VIP/Upsell leads, and open Zalo, FB, IG profiles directly.'}
+                    ? 'Đăng nhập bằng tài khoản nội bộ hoặc Google trên mọi tên miền, phân quyền Quản lý / Nhân viên chặt chẽ.'
+                    : 'Sign in via internal member account or Google on any domain with strict manager/staff access control.'}
                 </p>
               </div>
               <div>
                 <p className="font-medium text-slate-900 dark:text-white">
-                  {lang === 'vi' ? 'Kịch bản AI & Thanh toán QR' : 'AI Playbooks & VietQR Payments'}
+                  {lang === 'vi' ? 'AI Voice Chốt Đơn & Quét Camera' : 'AI Voice-to-CRM & Vision Scanner'}
                 </p>
                 <p className="text-slate-500 dark:text-slate-400 mt-0.5 text-xs">
                   {lang === 'vi'
-                    ? 'Tự tạo chuỗi follow-up chốt deal, mã VietQR / MoMo / Visa và xuất PDF kế toán.'
-                    : 'Generate follow-up scripts, VietQR/MoMo/Visa payment codes, and accounting PDFs.'}
+                    ? 'Đọc giọng nói tạo đơn tức thì, quét danh thiếp / hóa đơn giấy / kệ hàng và chấm điểm Sales.'
+                    : 'Create leads & orders by voice, scan business cards/invoices/shelves, and coach reps with AI.'}
                 </p>
               </div>
               <div>
                 <p className="font-medium text-slate-900 dark:text-white">
-                  {lang === 'vi' ? 'Đồng bộ thời gian thực & Ngoại tuyến' : 'Real-Time Sync & Offline PWA'}
+                  {lang === 'vi' ? 'Kịch bản AI & Thanh toán VietQR' : 'AI Playbooks & VietQR Payments'}
                 </p>
                 <p className="text-slate-500 dark:text-slate-400 mt-0.5 text-xs">
                   {lang === 'vi'
-                    ? 'Chạy mượt trên Desktop, Tablet, Mobile Web và tự đồng bộ khi có internet.'
-                    : 'Works seamlessly on desktop, tablet, and mobile with automatic cloud sync.'}
+                    ? 'Tự tạo chuỗi follow-up chốt deal, mã VietQR / MoMo / Visa, danh thiếp NFC và cổng sỉ B2B.'
+                    : 'Generate follow-up scripts, VietQR/MoMo/Visa codes, digital NFC e-Cards, and B2B portals.'}
                 </p>
               </div>
               <div>
                 <p className="font-medium text-slate-900 dark:text-white">
-                  {lang === 'vi' ? 'Phân quyền Quản lý / Nhân viên & 2FA' : 'Role-Based Views & TOTP 2FA'}
+                  {lang === 'vi' ? 'Đa thiết bị & Ngoại tuyến PWA' : 'Cross-Device & Offline PWA'}
                 </p>
                 <p className="text-slate-500 dark:text-slate-400 mt-0.5 text-xs">
                   {lang === 'vi'
-                    ? 'Giao diện rút gọn cho nhân viên, đầy đủ cho quản lý và xác thực hai yếu tố.'
-                    : 'Compact workspace for staff, full console for managers, protected by 2FA.'}
+                    ? 'Tối ưu thao tác một tay trên Mobile, đồng bộ mượt mà cho Sales thị trường & TV War-Room.'
+                    : 'Thumb-zone mobile experience, field sales GPS check-in, and live office TV War-Room.'}
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="lg:col-span-5">
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-7 space-y-6">
+          <div className="lg:col-span-6">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-7 space-y-5 shadow-xs">
               {mode === 'login' ? (
                 <>
-                  <div className="space-y-2">
-                    <div className="w-10 h-10 rounded-lg bg-slate-900 dark:bg-blue-600 text-white flex items-center justify-center">
-                      <ShieldCheck className="w-5 h-5" />
-                    </div>
-                    <h2 className="font-display text-xl font-semibold text-slate-900 dark:text-white">
-                      {t.auth.signInTitle}
-                    </h2>
-                    <p className="text-sm text-slate-500 dark:text-slate-400">
-                      {t.auth.securityNote}
-                    </p>
+                  {/* Auth Mode Switcher */}
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthTab('member');
+                        setError('');
+                      }}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                        authTab === 'member'
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Thành viên KovaCRM' : 'Member Account'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthTab('google');
+                        setError('');
+                      }}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                        authTab === 'google'
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Tài khoản Google' : 'Google Account'}</span>
+                    </button>
                   </div>
 
                   {error && (
-                    <div className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/50 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
-                      {error}
+                    <div className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/50 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300 space-y-2">
+                      <p>{error}</p>
+                      {googleDomainBlocked && authTab === 'google' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAuthTab('member');
+                            setError('');
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 dark:bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                        >
+                          <KeyRound className="w-3 h-3" />
+                          <span>
+                            {lang === 'vi'
+                              ? 'Chuyển sang Đăng nhập Thành viên'
+                              : 'Switch to Member Login'}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   )}
 
-                  <button
-                    onClick={handleGoogleSignIn}
-                    disabled={loading}
-                    className="w-full inline-flex items-center justify-center gap-3 rounded-lg bg-slate-900 dark:bg-blue-600 px-4 py-3 text-sm font-medium text-white hover:bg-slate-800 dark:hover:bg-blue-500 disabled:opacity-60 transition-colors cursor-pointer"
-                  >
-                    <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
-                      <path
-                        fill="currentColor"
-                        d="M21.35 11.1h-9.18v2.92h5.27c-.23 1.48-1.69 4.34-5.27 4.34-3.17 0-5.76-2.63-5.76-5.86s2.59-5.86 5.76-5.86c1.81 0 3.02.77 3.71 1.43l2.53-2.44C16.79 4.1 14.69 3.1 12.17 3.1 7.06 3.1 2.92 7.24 2.92 12.5s4.14 9.4 9.25 9.4c5.34 0 8.88-3.75 8.88-9.03 0-.61-.07-1.08-.15-1.77z"
-                      />
-                    </svg>
-                    <span>{loading ? t.common.loading : t.auth.signInGoogle}</span>
-                  </button>
+                  {authTab === 'member' ? (
+                    !statusLoaded ? (
+                      <div className="py-10 text-center text-xs text-slate-500">
+                        {t.common.loading}
+                      </div>
+                    ) : needsSetup ? (
+                      /* First-run Admin Account Claim / Bootstrap Form */
+                      <form onSubmit={handleMemberBootstrap} className="space-y-4">
+                        <div className="space-y-1.5">
+                          <div className="inline-flex items-center gap-2 text-xs font-semibold text-blue-700 dark:text-blue-400">
+                            <ShieldCheck className="w-4 h-4" />
+                            <span>
+                              {lang === 'vi'
+                                ? 'Khởi tạo Quản trị viên lần đầu'
+                                : 'First-Run Admin Setup'}
+                            </span>
+                          </div>
+                          <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
+                            {lang === 'vi'
+                              ? 'Tạo tài khoản Quản lý hệ thống'
+                              : 'Create Primary Manager Account'}
+                          </h2>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {lang === 'vi'
+                              ? 'Thiết lập tài khoản Quản trị viên đầu tiên (chỉ thực hiện 1 lần). Sau khi tạo, Quản lý có thể cấp tài khoản cho nhân viên Sales trong Cài đặt.'
+                              : 'Create the first manager account once. Afterwards, managers can create and manage staff accounts in Settings.'}
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className="block space-y-1">
+                            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                              {lang === 'vi' ? 'Họ và tên *' : 'Full Name *'}
+                            </span>
+                            <input
+                              type="text"
+                              required
+                              value={fullName}
+                              onChange={(e) => setFullName(e.target.value)}
+                              placeholder="Nguyễn Văn A"
+                              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            />
+                          </label>
+                          <label className="block space-y-1">
+                            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                              {lang === 'vi' ? 'Tên đăng nhập *' : 'Username *'}
+                            </span>
+                            <input
+                              type="text"
+                              required
+                              value={username}
+                              onChange={(e) => setUsername(e.target.value)}
+                              placeholder="admin"
+                              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className="block space-y-1">
+                            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                              Email
+                            </span>
+                            <input
+                              type="email"
+                              value={email}
+                              onChange={(e) => setEmail(e.target.value)}
+                              placeholder="admin@company.vn"
+                              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            />
+                          </label>
+                          <label className="block space-y-1">
+                            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                              {lang === 'vi' ? 'Số điện thoại' : 'Phone'}
+                            </span>
+                            <input
+                              type="tel"
+                              value={phone}
+                              onChange={(e) => setPhone(e.target.value)}
+                              placeholder="0909 123 456"
+                              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            />
+                          </label>
+                        </div>
+
+                        <label className="block space-y-1">
+                          <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                            {lang === 'vi' ? 'Mật khẩu Quản trị (tối thiểu 8 ký tự) *' : 'Admin Password (min 8 chars) *'}
+                          </span>
+                          <div className="relative">
+                            <input
+                              type={showPassword ? 'text' : 'password'}
+                              required
+                              minLength={8}
+                              value={password}
+                              onChange={(e) => setPassword(e.target.value)}
+                              placeholder="••••••••"
+                              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 pr-10 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowPassword((v) => !v)}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                              aria-label="Toggle password"
+                            >
+                              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
+                          </div>
+                        </label>
+
+                        <button
+                          type="submit"
+                          disabled={loading}
+                          className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer"
+                        >
+                          <ShieldCheck className="w-4 h-4" />
+                          <span>
+                            {loading
+                              ? t.common.loading
+                              : lang === 'vi'
+                                ? 'Khởi tạo Quản trị viên & Vào CRM'
+                                : 'Create Admin & Enter CRM'}
+                          </span>
+                        </button>
+                      </form>
+                    ) : subMode === 'login' ? (
+                      /* Standard Member Sign-In Form */
+                      <form onSubmit={handleMemberLogin} className="space-y-4">
+                        <div className="space-y-1">
+                          <h2 className="font-display text-xl font-semibold text-slate-900 dark:text-white">
+                            {lang === 'vi' ? 'Đăng nhập Thành viên' : 'Member Sign In'}
+                          </h2>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {lang === 'vi'
+                              ? 'Nhập tên đăng nhập, Email hoặc Số điện thoại nội bộ để truy cập KovaCRM.'
+                              : 'Sign in with your internal username, email, or phone number.'}
+                          </p>
+                        </div>
+
+                        <label className="block space-y-1">
+                          <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                            {lang === 'vi' ? 'Tên đăng nhập / Email / SĐT' : 'Username / Email / Phone'}
+                          </span>
+                          <input
+                            type="text"
+                            required
+                            autoComplete="username"
+                            value={identifier}
+                            onChange={(e) => setIdentifier(e.target.value)}
+                            placeholder="admin hoặc sale01@company.vn"
+                            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          />
+                        </label>
+
+                        <label className="block space-y-1">
+                          <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                            {lang === 'vi' ? 'Mật khẩu' : 'Password'}
+                          </span>
+                          <div className="relative">
+                            <input
+                              type={showPassword ? 'text' : 'password'}
+                              required
+                              autoComplete="current-password"
+                              value={password}
+                              onChange={(e) => setPassword(e.target.value)}
+                              placeholder="••••••••"
+                              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 pr-10 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowPassword((v) => !v)}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                              aria-label="Toggle password"
+                            >
+                              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
+                          </div>
+                        </label>
+
+                        <button
+                          type="submit"
+                          disabled={loading}
+                          className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 dark:bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 dark:hover:bg-blue-500 disabled:opacity-60 transition-colors cursor-pointer"
+                        >
+                          <UserCheck className="w-4 h-4" />
+                          <span>
+                            {loading
+                              ? t.common.loading
+                              : lang === 'vi'
+                                ? 'Đăng nhập hệ thống'
+                                : 'Sign In'}
+                          </span>
+                        </button>
+
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+                          <span className="text-slate-500 dark:text-slate-400">
+                            {lang === 'vi' ? 'Nhân viên mới chưa có tài khoản?' : 'New team member?'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSubMode('register');
+                              setError('');
+                            }}
+                            className="font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                          >
+                            {lang === 'vi' ? 'Đăng ký thành viên' : 'Register account'}
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      /* Member Self-Registration Form (always role: 'staff') */
+                      <form onSubmit={handleMemberRegister} className="space-y-3.5">
+                        <div className="space-y-1">
+                          <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
+                            {lang === 'vi' ? 'Đăng ký tài khoản Thành viên' : 'Create Member Account'}
+                          </h2>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {lang === 'vi'
+                              ? 'Tài khoản đăng ký mới sẽ mặc định là Nhân viên Sales. Quản lý có thể nâng quyền hoặc phân đội trong Cài đặt.'
+                              : 'Self-registered accounts start with Staff permissions. Managers can adjust roles & squads in Settings.'}
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className="block space-y-1">
+                            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                              {lang === 'vi' ? 'Họ và tên *' : 'Full Name *'}
+                            </span>
+                            <input
+                              type="text"
+                              required
+                              value={fullName}
+                              onChange={(e) => setFullName(e.target.value)}
+                              placeholder="Trần Minh Anh"
+                              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            />
+                          </label>
+                          <label className="block space-y-1">
+                            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                              {lang === 'vi' ? 'Tên đăng nhập *' : 'Username *'}
+                            </span>
+                            <input
+                              type="text"
+                              required
+                              value={username}
+                              onChange={(e) => setUsername(e.target.value)}
+                              placeholder="minhanh.sale"
+                              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className="block space-y-1">
+                            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                              Email
+                            </span>
+                            <input
+                              type="email"
+                              value={email}
+                              onChange={(e) => setEmail(e.target.value)}
+                              placeholder="sale@company.vn"
+                              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            />
+                          </label>
+                          <label className="block space-y-1">
+                            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                              {lang === 'vi' ? 'Số điện thoại' : 'Phone'}
+                            </span>
+                            <input
+                              type="tel"
+                              value={phone}
+                              onChange={(e) => setPhone(e.target.value)}
+                              placeholder="0909 234 891"
+                              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            />
+                          </label>
+                        </div>
+
+                        <label className="block space-y-1">
+                          <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                            {lang === 'vi' ? 'Mật khẩu (tối thiểu 6 ký tự) *' : 'Password (min 6 chars) *'}
+                          </span>
+                          <div className="relative">
+                            <input
+                              type={showPassword ? 'text' : 'password'}
+                              required
+                              minLength={6}
+                              value={password}
+                              onChange={(e) => setPassword(e.target.value)}
+                              placeholder="••••••••"
+                              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 pr-10 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowPassword((v) => !v)}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                              aria-label="Toggle password"
+                            >
+                              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
+                          </div>
+                        </label>
+
+                        <button
+                          type="submit"
+                          disabled={loading}
+                          className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer"
+                        >
+                          <UserPlus className="w-4 h-4" />
+                          <span>
+                            {loading
+                              ? t.common.loading
+                              : lang === 'vi'
+                                ? 'Tạo tài khoản & Đăng nhập'
+                                : 'Register & Sign In'}
+                          </span>
+                        </button>
+
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+                          <span className="text-slate-500 dark:text-slate-400">
+                            {lang === 'vi' ? 'Đã có tài khoản thành viên?' : 'Already have an account?'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSubMode('login');
+                              setError('');
+                            }}
+                            className="font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                          >
+                            {lang === 'vi' ? 'Quay lại đăng nhập' : 'Back to Sign In'}
+                          </button>
+                        </div>
+                      </form>
+                    )
+                  ) : (
+                    /* Google OAuth Tab */
+                    <div className="space-y-5 py-2">
+                      <div className="space-y-2">
+                        <div className="w-10 h-10 rounded-lg bg-slate-900 dark:bg-blue-600 text-white flex items-center justify-center">
+                          <ShieldCheck className="w-5 h-5" />
+                        </div>
+                        <h2 className="font-display text-xl font-semibold text-slate-900 dark:text-white">
+                          {t.auth.signInTitle}
+                        </h2>
+                        <p className="text-sm text-slate-500 dark:text-slate-400">
+                          {t.auth.securityNote}
+                        </p>
+                      </div>
+
+                      <button
+                        onClick={handleGoogleSignIn}
+                        disabled={loading}
+                        className="w-full inline-flex items-center justify-center gap-3 rounded-lg bg-slate-900 dark:bg-blue-600 px-4 py-3 text-sm font-medium text-white hover:bg-slate-800 dark:hover:bg-blue-500 disabled:opacity-60 transition-colors cursor-pointer"
+                      >
+                        <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                          <path
+                            fill="currentColor"
+                            d="M21.35 11.1h-9.18v2.92h5.27c-.23 1.48-1.69 4.34-5.27 4.34-3.17 0-5.76-2.63-5.76-5.86s2.59-5.86 5.76-5.86c1.81 0 3.02.77 3.71 1.43l2.53-2.44C16.79 4.1 14.69 3.1 12.17 3.1 7.06 3.1 2.92 7.24 2.92 12.5s4.14 9.4 9.25 9.4c5.34 0 8.88-3.75 8.88-9.03 0-.61-.07-1.08-.15-1.77z"
+                          />
+                        </svg>
+                        <span>{loading ? t.common.loading : t.auth.signInGoogle}</span>
+                      </button>
+                    </div>
+                  )}
                 </>
               ) : (
                 <form onSubmit={handleVerify2FA} className="space-y-5">
@@ -214,7 +775,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                     <button
                       type="button"
                       onClick={onSignOut}
-                      className="w-full text-center text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                      className="w-full text-center text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
                     >
                       {t.auth.signOut}
                     </button>
