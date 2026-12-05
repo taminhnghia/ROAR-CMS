@@ -11,6 +11,7 @@ import {
   FileCheck2,
   FileDown,
   FileSignature,
+  FileSpreadsheet,
   FileText,
   Mail,
   PackageCheck,
@@ -26,6 +27,7 @@ import {
   ShoppingBag,
   Star,
   Store,
+  Ticket,
   Trash2,
   Truck,
   Wallet,
@@ -81,6 +83,10 @@ import { EcommerceShippingPanel } from './EcommerceShippingPanel';
 import { EInvoiceEContractPanel } from './EInvoiceEContractPanel';
 import { CashflowPnlPanel } from './CashflowPnlPanel';
 import { WarrantyManagerPanel } from './WarrantyManagerPanel';
+import { ReturnsRefundsPanel } from './ReturnsRefundsPanel';
+import { ReorderRemindersPanel } from './ReorderRemindersPanel';
+import { VouchersWalletsPanel } from './VouchersWalletsPanel';
+import { DebtStatementPanel } from './DebtStatementPanel';
 import { exportSingleOrderInvoicePdf } from '../utils/quotePdfGenerator';
 import { recordAuditLog } from '../utils/operationsHelpers';
 
@@ -157,17 +163,21 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   type OrderSubTab =
     | 'ledger'
     | 'quotes'
+    | 'reorders'
     | 'dealrooms'
     | 'b2b'
+    | 'vouchers'
     | 'ecommerce'
     | 'routes'
     | 'cashflow'
     | 'aging'
+    | 'statement'
     | 'einvoice'
     | 'vat'
     | 'contracts'
     | 'approvals'
     | 'warranty'
+    | 'returns'
     | 'tickets'
     | 'csat';
 
@@ -575,9 +585,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             label: lang === 'vi' ? 'Giao dịch & B2B' : 'Sales & B2B',
             tabs: [
               { id: 'ledger', label: lang === 'vi' ? `Sổ Đơn (${orders.length})` : `Ledger (${orders.length})`, icon: ShoppingBag },
-              { id: 'quotes', label: lang === 'vi' ? 'Báo giá Ký Online' : 'Proposals', icon: FileSignature },
-              { id: 'dealrooms', label: lang === 'vi' ? 'Phòng Deal B2B' : 'Deal Rooms', icon: Briefcase },
-              { id: 'b2b', label: lang === 'vi' ? 'Cổng Sỉ B2B 24/7' : 'B2B Portal', icon: Store, accent: 'text-blue-600 dark:text-blue-400' },
+              { id: 'quotes', label: lang === 'vi' ? 'Báo giá Ký trực tuyến' : 'Proposals', icon: FileSignature },
+              { id: 'reorders', label: lang === 'vi' ? 'Nhắc tái mua định kỳ' : 'Reorder Cycles', icon: Repeat, accent: 'text-blue-600 dark:text-blue-400' },
+              { id: 'dealrooms', label: lang === 'vi' ? 'Phòng Giao dịch B2B' : 'Deal Rooms', icon: Briefcase },
+              { id: 'b2b', label: lang === 'vi' ? 'Cổng Sỉ 24/7' : 'B2B Portal', icon: Store, accent: 'text-blue-600 dark:text-blue-400' },
+              { id: 'vouchers', label: lang === 'vi' ? 'Mã ưu đãi & Ví trả trước' : 'Vouchers & Wallets', icon: Ticket, accent: 'text-indigo-600 dark:text-indigo-400' },
             ],
           },
           {
@@ -585,17 +597,18 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             label: lang === 'vi' ? 'Sàn TMĐT & Giao vận' : 'Marketplaces & Shipping',
             tabs: [
               { id: 'ecommerce', label: lang === 'vi' ? 'Sàn TMĐT & GHN/GHTK' : 'Shopee/TikTok & Shipping', icon: PackageCheck, accent: 'text-orange-600 dark:text-orange-400' },
-              { id: 'routes', label: lang === 'vi' ? 'Tuyến Giao Hàng (Maps)' : 'Delivery Routes', icon: Truck },
+              { id: 'routes', label: lang === 'vi' ? 'Tuyến Giao Hàng' : 'Delivery Routes', icon: Truck },
             ],
           },
           {
             key: 'finance',
             label: lang === 'vi' ? 'Tài chính & Pháp lý' : 'Finance & Legal',
             tabs: [
-              { id: 'cashflow', label: lang === 'vi' ? 'Sổ quỹ & Lãi/Lỗ P&L' : 'Cashflow & P&L', icon: Wallet, accent: 'text-emerald-600 dark:text-emerald-400' },
+              { id: 'cashflow', label: lang === 'vi' ? 'Sổ quỹ & Lãi/Lỗ' : 'Cashflow & P&L', icon: Wallet, accent: 'text-emerald-600 dark:text-emerald-400' },
               { id: 'aging', label: lang === 'vi' ? `Công nợ (${unpaidCount})` : `AR Aging (${unpaidCount})`, icon: Clock },
+              { id: 'statement', label: lang === 'vi' ? 'Đối chiếu Công nợ' : 'Debt Statement', icon: FileSpreadsheet, accent: 'text-indigo-600 dark:text-indigo-400' },
               { id: 'einvoice', label: lang === 'vi' ? 'HĐĐT ND123 & Ký số' : 'e-Invoice & eContract', icon: FileCheck2, accent: 'text-emerald-600 dark:text-emerald-400' },
-              { id: 'vat', label: lang === 'vi' ? 'VAT & Sao kê NH' : 'VAT & Bank Match', icon: FileText },
+              { id: 'vat', label: lang === 'vi' ? 'Thuế GTGT & Sao kê NH' : 'VAT & Bank Match', icon: FileText },
               { id: 'contracts', label: lang === 'vi' ? 'HĐ Định kỳ' : 'Recurring', icon: Repeat },
               { id: 'approvals', label: lang === 'vi' ? `Phê duyệt (${pendingApprovalsCount})` : `Approvals (${pendingApprovalsCount})`, icon: ClipboardCheck },
             ],
@@ -604,9 +617,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             key: 'aftersales',
             label: lang === 'vi' ? 'Hậu mãi & Bảo hành' : 'After-Sales & Warranty',
             tabs: [
+              { id: 'returns', label: lang === 'vi' ? 'Đổi trả & Hoàn tiền' : 'Returns & Refunds', icon: Wallet, accent: 'text-rose-600 dark:text-rose-400' },
               { id: 'warranty', label: lang === 'vi' ? 'Bảo hành Điện tử QR' : 'e-Warranty & QR', icon: ShieldCheck, accent: 'text-emerald-600 dark:text-emerald-400' },
-              { id: 'tickets', label: lang === 'vi' ? 'Ticket & Khiếu nại' : 'RMA Tickets', icon: Wrench },
-              { id: 'csat', label: lang === 'vi' ? 'Khảo sát CSAT / NPS' : 'CSAT / NPS', icon: Star },
+              { id: 'tickets', label: lang === 'vi' ? 'Phiếu hỗ trợ & Khiếu nại' : 'RMA Tickets', icon: Wrench },
+              { id: 'csat', label: lang === 'vi' ? 'Khảo sát Hài lòng' : 'CSAT / NPS', icon: Star },
             ],
           },
         ];
@@ -885,6 +899,28 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           products={products}
           onOpenClientHubPreview={onOpenClientHubPreview}
         />
+      )}
+
+      {orderTab === 'returns' && (
+        <ReturnsRefundsPanel
+          actorName={actorName}
+          lang={lang}
+          orders={orders}
+          products={products}
+          onRefreshProducts={onRefreshProducts}
+        />
+      )}
+
+      {orderTab === 'reorders' && (
+        <ReorderRemindersPanel lang={lang} products={products} />
+      )}
+
+      {orderTab === 'vouchers' && (
+        <VouchersWalletsPanel lang={lang} actorName={actorName} />
+      )}
+
+      {orderTab === 'statement' && (
+        <DebtStatementPanel lang={lang} orders={orders} />
       )}
 
       {/* Orders Table */}

@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Banknote,
   Barcode,
   CheckCircle2,
   CreditCard,
+  Gift,
   Loader2,
   Minus,
   PauseCircle,
@@ -13,15 +15,28 @@ import {
   Receipt,
   Search,
   ShoppingCart,
+  Tag,
+  Ticket,
   Trash2,
+  Wallet,
   X,
 } from 'lucide-react';
 import { formatCurrency } from '../i18n';
-import type { Language, PosCartItem, PosReceiptRecord, ProductItem, UserRole } from '../types';
+import type {
+  Language,
+  PosCartItem,
+  PosReceiptRecord,
+  PosShiftSessionRecord,
+  PrepaidWalletRecord,
+  ProductItem,
+  PromotionRuleRecord,
+  UserRole,
+} from '../types';
 import { createOrder } from '../services/crmService';
 import { generatePaymentQrDataUrl, loadMerchantBankConfig } from '../utils/exportUtils';
 import { useStaffPermissions } from '../utils/staffPermissions';
 import { enqueueOfflineAction } from '../utils/offlineSyncQueue';
+import { PosShiftCloseModal } from './PosShiftCloseModal';
 
 interface PosRetailViewProps {
   uid: string;
@@ -79,7 +94,42 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Live Price Tier & Automatic Promotions state
+  type PosPriceTier = 'retail' | 'vip' | 'agent_2' | 'agent_1';
+  const [priceTier, setPriceTier] = useState<PosPriceTier>('retail');
+  const [tierConfig, setTierConfig] = useState<{
+    tierDiscounts: Record<PosPriceTier, number>;
+    skuOverrides: Record<string, Partial<Record<PosPriceTier, number>>>;
+  }>({
+    tierDiscounts: { retail: 0, vip: 8, agent_2: 15, agent_1: 25 },
+    skuOverrides: {},
+  });
+  const [promotions, setPromotions] = useState<PromotionRuleRecord[]>([]);
+
+  // Cash Register Shift, Gift Voucher & Customer Prepaid Wallet state
+  const [shiftModalOpen, setShiftModalOpen] = useState(false);
+  const [activeShift, setActiveShift] = useState<PosShiftSessionRecord | null>(null);
+  const [voucherInput, setVoucherInput] = useState('');
+  const [appliedVoucher, setAppliedVoucher] = useState<{
+    code: string;
+    name: string;
+    discountVnd: number;
+  } | null>(null);
+  const [voucherBusy, setVoucherBusy] = useState(false);
+  const [voucherError, setVoucherError] = useState('');
+  const [wallets, setWallets] = useState<PrepaidWalletRecord[]>([]);
+  const [usePrepaidWallet, setUsePrepaidWallet] = useState(false);
+
   const barcodeRef = useRef<HTMLInputElement | null>(null);
+
+  const loadWallets = () => {
+    fetch('/api/prepaid-wallets')
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d?.items)) setWallets(d.items as PrepaidWalletRecord[]);
+      })
+      .catch(() => {});
+  };
 
   useEffect(() => {
     fetch('/api/pos/receipts')
@@ -88,7 +138,42 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
         if (Array.isArray(d?.items)) setReceipts(d.items as PosReceiptRecord[]);
       })
       .catch(() => {});
+
+    fetch('/api/pos/shifts')
+      .then((r) => r.json())
+      .then((d) => {
+        setActiveShift((d?.activeShift as PosShiftSessionRecord | null) || null);
+      })
+      .catch(() => {});
+
+    loadWallets();
+
+    fetch('/api/pricelists')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.config?.tierDiscounts) {
+          setTierConfig({
+            tierDiscounts: d.config.tierDiscounts,
+            skuOverrides: d.config.skuOverrides || {},
+          });
+        }
+      })
+      .catch(() => {});
+
+    fetch('/api/promotions')
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d?.items)) setPromotions(d.items as PromotionRuleRecord[]);
+      })
+      .catch(() => {});
   }, []);
+
+  const getTierUnitPrice = (prod: ProductItem, tier: PosPriceTier): number => {
+    const override = tierConfig.skuOverrides?.[prod.id]?.[tier] ?? tierConfig.skuOverrides?.[prod.sku]?.[tier];
+    if (override && override > 0) return override;
+    const pct = tierConfig.tierDiscounts?.[tier] ?? 0;
+    return Math.round((prod.salePrice * (1 - pct / 100)) / 1000) * 1000;
+  };
 
   useEffect(() => {
     try {
@@ -113,12 +198,108 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
     () => cart.reduce((sum, item) => sum + item.unitPrice * item.qty, 0),
     [cart]
   );
-  const discountVnd = Math.round((subtotalVnd * Math.max(0, Math.min(80, discountPct))) / 100);
-  const totalVnd = Math.max(0, subtotalVnd - discountVnd);
-  const changeVnd = paymentMethod === 'cash' ? Math.max(0, receivedVnd - totalVnd) : 0;
+
+  // Automatic Promotion Evaluation (picks best active promo savings across cart)
+  const autoPromoResult = useMemo(() => {
+    const activePromos = promotions.filter((p) => p.active);
+    const totalUnits = cart.reduce((s, it) => s + it.qty, 0);
+    const applied: Array<{ code: string; name: string; savingsVnd: number }> = [];
+
+    for (const rule of activePromos) {
+      let savings = 0;
+      if (rule.type === 'order_threshold_pct' && subtotalVnd >= (rule.minOrderVnd || 0)) {
+        savings = Math.round((subtotalVnd * (rule.discountPct || 0)) / 100);
+      } else if (rule.type === 'buy_x_get_y') {
+        const buyX = Math.max(1, rule.buyQty || 5);
+        const freeY = Math.max(1, rule.freeQty || 1);
+        for (const item of cart) {
+          if (rule.targetSku && item.sku.toUpperCase() !== rule.targetSku.toUpperCase()) continue;
+          const sets = Math.floor(item.qty / buyX);
+          if (sets > 0) {
+            savings += sets * freeY * item.unitPrice;
+          }
+        }
+      } else if (rule.type === 'bundle_fixed_vnd') {
+        if (totalUnits >= (rule.buyQty || 3)) {
+          savings = rule.fixedDiscountVnd || 0;
+        }
+      }
+      if (savings > 0) {
+        applied.push({ code: rule.code, name: rule.name, savingsVnd: savings });
+      }
+    }
+
+    applied.sort((a, b) => b.savingsVnd - a.savingsVnd);
+    const best = applied[0] || null;
+    return {
+      best,
+      savingsVnd: best ? Math.min(subtotalVnd, best.savingsVnd) : 0,
+    };
+  }, [promotions, cart, subtotalVnd]);
+
+  const matchedWallet = useMemo(() => {
+    const cleanPhone = customerPhone.replace(/[^\d+]/g, '').replace(/^\+?84/, '0');
+    if (cleanPhone.length < 8) return null;
+    return wallets.find((w) => w.customerPhone === cleanPhone) || null;
+  }, [customerPhone, wallets]);
 
   useEffect(() => {
-    if (paymentMethod === 'vietqr' && totalVnd > 0) {
+    if (!matchedWallet || matchedWallet.balanceVnd <= 0) {
+      setUsePrepaidWallet(false);
+    }
+  }, [matchedWallet]);
+
+  const manualDiscountVnd = Math.round((subtotalVnd * Math.max(0, Math.min(80, discountPct))) / 100);
+  const afterBaseDiscounts = Math.max(0, subtotalVnd - manualDiscountVnd - autoPromoResult.savingsVnd);
+  const voucherDiscountVnd = appliedVoucher ? Math.min(afterBaseDiscounts, appliedVoucher.discountVnd) : 0;
+  const discountVnd = Math.min(subtotalVnd, manualDiscountVnd + autoPromoResult.savingsVnd + voucherDiscountVnd);
+  const totalVnd = Math.max(0, subtotalVnd - discountVnd);
+  const walletDeductionVnd =
+    usePrepaidWallet && matchedWallet ? Math.min(matchedWallet.balanceVnd, totalVnd) : 0;
+  const payableAfterWalletVnd = Math.max(0, totalVnd - walletDeductionVnd);
+  const changeVnd = paymentMethod === 'cash' ? Math.max(0, receivedVnd - payableAfterWalletVnd) : 0;
+
+  const handleApplyVoucher = async () => {
+    const code = voucherInput.trim().toUpperCase();
+    setVoucherError('');
+    if (!code) return;
+    if (subtotalVnd <= 0) {
+      setVoucherError(
+        lang === 'vi' ? 'Vui lòng thêm sản phẩm vào giỏ trước khi áp mã.' : 'Add products to cart first.'
+      );
+      return;
+    }
+    setVoucherBusy(true);
+    try {
+      const res = await fetch('/api/vouchers/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code,
+          orderAmountVnd: afterBaseDiscounts,
+          commit: false,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAppliedVoucher(null);
+        setVoucherError(data.error || (lang === 'vi' ? 'Mã ưu đãi không hợp lệ.' : 'Invalid voucher.'));
+        return;
+      }
+      setAppliedVoucher({
+        code: data.voucher?.code || code,
+        name: data.voucher?.name || code,
+        discountVnd: Math.max(0, Number(data.discountVnd) || 0),
+      });
+    } catch {
+      setVoucherError(lang === 'vi' ? 'Không thể kiểm tra mã ưu đãi lúc này.' : 'Voucher validation failed.');
+    } finally {
+      setVoucherBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (paymentMethod === 'vietqr' && payableAfterWalletVnd > 0) {
       const bank = loadMerchantBankConfig();
       generatePaymentQrDataUrl(
         {
@@ -128,7 +309,7 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
           customerName: customerName || 'KHACH LE',
           customerPhone: customerPhone || '0000000000',
           itemsSummary: cart.map((c) => `${c.name} x${c.qty}`).join(', '),
-          amount: totalVnd,
+          amount: payableAfterWalletVnd,
           currency: 'VND',
           paymentMethod: 'vietqr',
           paymentStatus: 'unpaid',
@@ -142,14 +323,15 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
     } else {
       setQrUrl('');
     }
-  }, [paymentMethod, totalVnd, customerName, customerPhone, cart, uid]);
+  }, [paymentMethod, payableAfterWalletVnd, customerName, customerPhone, cart, uid]);
 
   const addProductToCart = (prod: ProductItem) => {
     setErrorMsg(null);
+    const unitPrice = getTierUnitPrice(prod, priceTier);
     setCart((prev) => {
       const idx = prev.findIndex((c) => c.productId === prod.id);
       if (idx >= 0) {
-        return prev.map((c, i) => (i === idx ? { ...c, qty: c.qty + 1 } : c));
+        return prev.map((c, i) => (i === idx ? { ...c, qty: c.qty + 1, unitPrice } : c));
       }
       return [
         ...prev,
@@ -158,11 +340,21 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
           sku: prod.sku,
           name: prod.name,
           qty: 1,
-          unitPrice: prod.salePrice,
+          unitPrice,
           costPrice: prod.costPrice,
         },
       ];
     });
+  };
+
+  const handleChangePriceTier = (nextTier: PosPriceTier) => {
+    setPriceTier(nextTier);
+    setCart((prev) =>
+      prev.map((item) => {
+        const prod = products.find((p) => p.id === item.productId);
+        return prod ? { ...item, unitPrice: getTierUnitPrice(prod, nextTier) } : item;
+      })
+    );
   };
 
   const handleBarcodeSubmit = (e: React.FormEvent) => {
@@ -229,17 +421,37 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
     setCheckingOut(true);
     setErrorMsg(null);
     const effectiveDiscountPct = Math.min(maxAllowedDiscount, Math.max(0, discountPct));
-    const finalDiscountVnd = Math.round((subtotalVnd * effectiveDiscountPct) / 100);
+    const manualFinalDiscountVnd = Math.round((subtotalVnd * effectiveDiscountPct) / 100);
+    const baseRemaining = Math.max(0, subtotalVnd - manualFinalDiscountVnd - autoPromoResult.savingsVnd);
+    const finalVoucherDiscountVnd = appliedVoucher ? Math.min(baseRemaining, appliedVoucher.discountVnd) : 0;
+    const finalDiscountVnd = Math.min(
+      subtotalVnd,
+      manualFinalDiscountVnd + autoPromoResult.savingsVnd + finalVoucherDiscountVnd
+    );
     const finalTotalVnd = Math.max(0, subtotalVnd - finalDiscountVnd);
+    const finalWalletDeductVnd =
+      usePrepaidWallet && matchedWallet ? Math.min(matchedWallet.balanceVnd, finalTotalVnd) : 0;
+    const finalPayableVnd = Math.max(0, finalTotalVnd - finalWalletDeductVnd);
+
+    const noteParts = [
+      autoPromoResult.best ? `[Khuyến mãi ${autoPromoResult.best.code}]` : '',
+      appliedVoucher ? `[Mã ưu đãi ${appliedVoucher.code} -${formatCurrency(finalVoucherDiscountVnd, 'VND')}]` : '',
+      finalWalletDeductVnd > 0
+        ? `[Trừ Ví trả trước ${formatCurrency(finalWalletDeductVnd, 'VND')}]`
+        : '',
+      note.trim(),
+    ].filter(Boolean);
+
     const payload = {
       items: cart,
-      customerName: customerName.trim() || 'Khách lẻ tại quầy',
+      customerName: customerName.trim() || matchedWallet?.customerName || 'Khách lẻ tại quầy',
       customerPhone: customerPhone.trim(),
       cashierName: actorName,
       discountVnd: finalDiscountVnd,
       paymentMethod,
-      receivedVnd: paymentMethod === 'cash' ? Math.max(finalTotalVnd, receivedVnd) : finalTotalVnd,
-      note: note.trim(),
+      receivedVnd:
+        paymentMethod === 'cash' ? Math.max(finalPayableVnd, receivedVnd) : finalPayableVnd,
+      note: noteParts.join(' '),
     };
 
     const saveOfflineReceipt = () => {
@@ -249,7 +461,7 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
         kind: 'pos_checkout',
         endpoint: '/api/pos/checkout',
         payload,
-        label: `POS ${offlineCode} · ${formatCurrency(finalTotalVnd, 'VND')}`,
+        label: `Bán hàng ${offlineCode} · ${formatCurrency(finalTotalVnd, 'VND')}`,
       });
       const localReceipt: PosReceiptRecord = {
         id: `pos_off_${Date.now().toString(36)}`,
@@ -264,7 +476,7 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
         totalCostVnd: cart.reduce((s, i) => s + i.costPrice * i.qty, 0),
         paymentMethod,
         receivedVnd: payload.receivedVnd,
-        changeVnd: paymentMethod === 'cash' ? Math.max(0, payload.receivedVnd - finalTotalVnd) : 0,
+        changeVnd: paymentMethod === 'cash' ? Math.max(0, payload.receivedVnd - finalPayableVnd) : 0,
         note: payload.note ? `${payload.note} (Lưu ngoại tuyến)` : 'Lưu ngoại tuyến — sẽ tự đồng bộ khi có mạng',
         createdAt: now,
       };
@@ -274,11 +486,15 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
       setCustomerName('');
       setCustomerPhone('');
       setDiscountPct(0);
+      setVoucherInput('');
+      setAppliedVoucher(null);
+      setVoucherError('');
+      setUsePrepaidWallet(false);
       setReceivedVnd(0);
       setNote('');
       setNotice(
         lang === 'vi'
-          ? `Đang ngoại tuyến: Đã lưu bill ${offlineCode} vào hàng đợi PWA & sẵn sàng in nhiệt K80. Sẽ tự đồng bộ trừ kho khi có mạng!`
+          ? `Đang ngoại tuyến: Đã lưu hóa đơn ${offlineCode} vào hàng đợi và sẵn sàng in nhiệt K80. Hệ thống sẽ tự đồng bộ trừ kho khi có mạng!`
           : `Offline mode: Queued ${offlineCode} for automatic sync once online. K80 receipt ready to print!`
       );
     };
@@ -295,15 +511,43 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
         body: JSON.stringify(payload),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Thanh toán POS thất bại.');
+      if (!res.ok) throw new Error(data.error || 'Thanh toán tại quầy thất bại.');
       const receipt = data.item as PosReceiptRecord;
+
+      // Commit gift voucher usage if applied
+      if (appliedVoucher) {
+        fetch('/api/vouchers/redeem', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: appliedVoucher.code,
+            orderAmountVnd: baseRemaining,
+            commit: true,
+          }),
+        }).catch(() => {});
+      }
+
+      // Deduct prepaid wallet balance if enabled
+      if (finalWalletDeductVnd > 0 && matchedWallet) {
+        await fetch('/api/prepaid-wallets/deduct', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            customerPhone: matchedWallet.customerPhone,
+            amountVnd: finalWalletDeductVnd,
+            referenceCode: receipt.receiptCode,
+            actorName,
+          }),
+        }).catch(() => {});
+        loadWallets();
+      }
 
       // Sync order into CRM ledger
       const itemsSummary = cart.map((i) => `${i.name} × ${i.qty}`).join(', ');
       await createOrder(uid, {
         customerName: receipt.customerName,
         customerPhone: receipt.customerPhone || '0000000000',
-        itemsSummary: `[POS ${receipt.receiptCode}] ${itemsSummary}`,
+        itemsSummary: `[Quầy ${receipt.receiptCode}] ${itemsSummary}`,
         amount: receipt.totalVnd,
         currency: 'VND',
         paymentMethod: paymentMethod === 'momo' ? 'momo' : paymentMethod === 'card' ? 'visa_mc' : 'vietqr',
@@ -318,18 +562,22 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
       setCustomerName('');
       setCustomerPhone('');
       setDiscountPct(0);
+      setVoucherInput('');
+      setAppliedVoucher(null);
+      setVoucherError('');
+      setUsePrepaidWallet(false);
       setReceivedVnd(0);
       setNote('');
       setNotice(
         lang === 'vi'
-          ? `Thanh toán thành công ${receipt.receiptCode} · Đã tự trừ kho & ghi sổ quỹ Thu!`
+          ? `Thanh toán thành công ${receipt.receiptCode} · Đã tự trừ kho & ghi sổ quỹ Thu${finalWalletDeductVnd > 0 ? ` (trừ ví ${formatCurrency(finalWalletDeductVnd, 'VND')})` : ''}!`
           : `Completed ${receipt.receiptCode} · Stock deducted & Cashflow recorded!`
       );
     } catch (err) {
       if (err instanceof TypeError) {
         saveOfflineReceipt();
       } else {
-        setErrorMsg(err instanceof Error ? err.message : 'Lỗi thanh toán POS.');
+        setErrorMsg(err instanceof Error ? err.message : 'Lỗi thanh toán tại quầy.');
       }
     } finally {
       setCheckingOut(false);
@@ -343,19 +591,41 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
             <ShoppingCart className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
-            <span>{lang === 'vi' ? 'POS Bán lẻ tại quầy & Quét mã vạch' : 'Retail POS & Barcode Checkout'}</span>
+            <span>{lang === 'vi' ? 'Bán hàng tại Quầy & Quét mã vạch' : 'Retail POS & Barcode Checkout'}</span>
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {lang === 'vi'
-              ? 'Quét SKU siêu tốc, giữ nhiều giỏ hàng chờ, tự hiện VietQR, trừ tồn kho tức thì, ghi Sổ quỹ Thu và in bill nhiệt K80.'
-              : 'Fast SKU barcode checkout, held carts, live VietQR, instant inventory deduction, Cashflow sync, and K80 thermal receipt print.'}
+              ? 'Quét mã hàng siêu tốc, giữ giỏ chờ, áp mã ưu đãi & ví trả trước, tự hiện VietQR, chốt ca két tiền và in hóa đơn nhiệt K80.'
+              : 'Fast SKU barcode checkout, held carts, vouchers & prepaid wallets, live VietQR, cash drawer shift close, and K80 thermal receipt print.'}
           </p>
         </div>
 
-        {/* Held Carts Bar */}
-        {heldCarts.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {heldCarts.map((h) => (
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Cash Register Shift Button */}
+          <button
+            type="button"
+            onClick={() => setShiftModalOpen(true)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+              activeShift
+                ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100'
+                : 'border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300 hover:bg-indigo-100'
+            }`}
+          >
+            <Banknote className="w-3.5 h-3.5" />
+            <span>
+              {activeShift
+                ? lang === 'vi'
+                  ? `Chốt ca ${activeShift.shiftCode}`
+                  : `Close ${activeShift.shiftCode}`
+                : lang === 'vi'
+                  ? 'Mở ca Thu ngân'
+                  : 'Open Cash Shift'}
+            </span>
+          </button>
+
+          {/* Held Carts Bar */}
+          {heldCarts.length > 0 &&
+            heldCarts.map((h) => (
               <button
                 key={h.id}
                 type="button"
@@ -368,8 +638,7 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
                 </span>
               </button>
             ))}
-          </div>
-        )}
+        </div>
       </div>
 
       {notice && (
@@ -553,6 +822,51 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
               />
             </div>
 
+            {/* Live Price Tier Selector */}
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1 shrink-0">
+                <Tag className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                {lang === 'vi' ? 'Bảng giá:' : 'Price Tier:'}
+              </span>
+              <div className="grid grid-cols-4 gap-1 flex-1">
+                {(
+                  [
+                    { id: 'retail', vi: 'Khách lẻ', en: 'Retail' },
+                    { id: 'vip', vi: 'Thân thiết', en: 'VIP' },
+                    { id: 'agent_2', vi: 'Đại lý C2', en: 'Agent 2' },
+                    { id: 'agent_1', vi: 'Đại lý C1', en: 'Agent 1' },
+                  ] as const
+                ).map((tItem) => (
+                  <button
+                    key={tItem.id}
+                    type="button"
+                    onClick={() => handleChangePriceTier(tItem.id)}
+                    className={`rounded-md py-1 text-[10px] font-bold transition-colors cursor-pointer ${
+                      priceTier === tItem.id
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {lang === 'vi' ? tItem.vi : tItem.en}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {autoPromoResult.best && (
+              <div className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/40 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-emerald-800 dark:text-emerald-200 flex items-center gap-1.5 min-w-0">
+                  <Gift className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {lang === 'vi' ? 'Tự áp dụng KM:' : 'Auto Promo:'} {autoPromoResult.best.name}
+                  </span>
+                </span>
+                <span className="font-mono-num font-bold text-emerald-700 dark:text-emerald-300 shrink-0">
+                  -{formatCurrency(autoPromoResult.savingsVnd, 'VND')}
+                </span>
+              </div>
+            )}
+
             {/* Cart Lines */}
             <div className="divide-y divide-slate-100 dark:divide-slate-800 border-y border-slate-100 dark:border-slate-800 max-h-60 overflow-y-auto">
               {cart.length === 0 ? (
@@ -619,6 +933,90 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
               />
             </div>
 
+            {/* Gift Voucher / Coupon Input */}
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <div className="relative flex-1">
+                  <Ticket className="w-3.5 h-3.5 text-indigo-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={voucherInput}
+                    onChange={(e) => {
+                      setVoucherInput(e.target.value.toUpperCase());
+                      if (voucherError) setVoucherError('');
+                    }}
+                    placeholder={lang === 'vi' ? 'Nhập mã ưu đãi / phiếu quà tặng...' : 'Enter voucher code...'}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-2.5 py-1.5 text-xs font-mono-num uppercase text-slate-900 dark:text-white"
+                  />
+                </div>
+                {appliedVoucher ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppliedVoucher(null);
+                      setVoucherInput('');
+                    }}
+                    className="rounded-lg border border-rose-200 dark:border-rose-800 px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 cursor-pointer shrink-0"
+                  >
+                    {lang === 'vi' ? 'Gỡ mã' : 'Remove'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={voucherBusy || !voucherInput.trim()}
+                    onClick={handleApplyVoucher}
+                    className="rounded-lg bg-slate-900 dark:bg-indigo-600 hover:opacity-90 disabled:opacity-40 px-3 py-1.5 text-[11px] font-semibold text-white cursor-pointer shrink-0"
+                  >
+                    {voucherBusy ? '...' : lang === 'vi' ? 'Áp mã' : 'Apply'}
+                  </button>
+                )}
+              </div>
+              {appliedVoucher && (
+                <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 flex items-center justify-between bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 rounded-lg px-2.5 py-1">
+                  <span>
+                    {lang === 'vi' ? `Đã áp mã ${appliedVoucher.code}` : `Applied ${appliedVoucher.code}`}
+                  </span>
+                  <span className="font-mono-num font-bold">
+                    -{formatCurrency(voucherDiscountVnd, 'VND')}
+                  </span>
+                </div>
+              )}
+              {voucherError && (
+                <div className="text-[11px] text-rose-600 dark:text-rose-400">{voucherError}</div>
+              )}
+            </div>
+
+            {/* Matched Prepaid Customer Wallet */}
+            {matchedWallet && matchedWallet.balanceVnd > 0 && (
+              <label className="flex items-center justify-between gap-2 rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/30 px-3 py-2 text-xs cursor-pointer">
+                <div className="flex items-center gap-2 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={usePrepaidWallet}
+                    onChange={(e) => setUsePrepaidWallet(e.target.checked)}
+                    className="rounded border-indigo-400"
+                  />
+                  <Wallet className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="font-semibold text-indigo-900 dark:text-indigo-200 truncate">
+                      {lang === 'vi'
+                        ? `Trừ Ví trả trước (${matchedWallet.customerName})`
+                        : `Use Prepaid Wallet (${matchedWallet.customerName})`}
+                    </div>
+                    <div className="text-[10px] text-indigo-700 dark:text-indigo-300 font-mono-num">
+                      {lang === 'vi' ? 'Số dư khả dụng:' : 'Available:'}{' '}
+                      {formatCurrency(matchedWallet.balanceVnd, 'VND')}
+                    </div>
+                  </div>
+                </div>
+                {walletDeductionVnd > 0 && (
+                  <span className="font-mono-num font-bold text-indigo-700 dark:text-indigo-300 shrink-0">
+                    -{formatCurrency(walletDeductionVnd, 'VND')}
+                  </span>
+                )}
+              </label>
+            )}
+
             <div className="grid grid-cols-4 gap-1.5">
               {(
                 [
@@ -643,7 +1041,7 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
               ))}
             </div>
 
-            {paymentMethod === 'cash' && totalVnd > 0 && (
+            {paymentMethod === 'cash' && payableAfterWalletVnd > 0 && (
               <div className="grid grid-cols-2 gap-2.5 items-center">
                 <label className="text-xs text-slate-600 dark:text-slate-400">
                   {lang === 'vi' ? 'Tiền khách đưa' : 'Cash Received'}
@@ -654,7 +1052,7 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
                   step={10000}
                   value={receivedVnd || ''}
                   onChange={(e) => setReceivedVnd(Math.max(0, Number(e.target.value) || 0))}
-                  placeholder={String(totalVnd)}
+                  placeholder={String(payableAfterWalletVnd)}
                   className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-right text-xs font-mono-num text-slate-900 dark:text-white"
                 />
               </div>
@@ -669,7 +1067,8 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
                     VietQR Tự động
                   </div>
                   <div className="text-slate-600 dark:text-slate-400">
-                    Khách quét mã thanh toán đúng <strong>{formatCurrency(totalVnd, 'VND')}</strong>
+                    Khách quét mã thanh toán đúng{' '}
+                    <strong>{formatCurrency(payableAfterWalletVnd, 'VND')}</strong>
                   </div>
                 </div>
               </div>
@@ -682,14 +1081,20 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
               </div>
               {discountVnd > 0 && (
                 <div className="flex justify-between text-rose-600 dark:text-rose-400">
-                  <span>{lang === 'vi' ? 'Giảm giá:' : 'Discount:'}</span>
+                  <span>{lang === 'vi' ? 'Giảm giá & ưu đãi:' : 'Discount:'}</span>
                   <span className="font-mono-num">-{formatCurrency(discountVnd, 'VND')}</span>
                 </div>
               )}
+              {walletDeductionVnd > 0 && (
+                <div className="flex justify-between text-indigo-600 dark:text-indigo-400">
+                  <span>{lang === 'vi' ? 'Trừ Ví trả trước:' : 'Prepaid Wallet:'}</span>
+                  <span className="font-mono-num">-{formatCurrency(walletDeductionVnd, 'VND')}</span>
+                </div>
+              )}
               <div className="flex justify-between text-base font-bold text-slate-900 dark:text-white pt-1 border-t border-slate-200 dark:border-slate-800">
-                <span>{lang === 'vi' ? 'Cần thu:' : 'Total:'}</span>
+                <span>{lang === 'vi' ? 'Cần thu thêm:' : 'Total Due:'}</span>
                 <span className="font-mono-num text-emerald-700 dark:text-emerald-400">
-                  {formatCurrency(totalVnd, 'VND')}
+                  {formatCurrency(payableAfterWalletVnd, 'VND')}
                 </span>
               </div>
               {paymentMethod === 'cash' && changeVnd > 0 && (
@@ -713,8 +1118,8 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
               )}
               <span>
                 {lang === 'vi'
-                  ? `Thanh toán & In Bill K80 (${formatCurrency(totalVnd, 'VND')})`
-                  : `Charge & Print K80 (${formatCurrency(totalVnd, 'VND')})`}
+                  ? `Thu tiền & In hóa đơn K80 (${formatCurrency(payableAfterWalletVnd, 'VND')})`
+                  : `Charge & Print K80 (${formatCurrency(payableAfterWalletVnd, 'VND')})`}
               </span>
             </button>
           </div>
@@ -808,6 +1213,13 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
           </div>
         </div>
       )}
+      <PosShiftCloseModal
+        open={shiftModalOpen}
+        onClose={() => setShiftModalOpen(false)}
+        lang={lang}
+        cashierName={actorName}
+        onShiftUpdated={(shift) => setActiveShift(shift)}
+      />
     </div>
   );
 };

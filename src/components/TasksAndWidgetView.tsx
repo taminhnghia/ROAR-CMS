@@ -24,6 +24,7 @@ import {
   syncTasksToGoogleCalendar,
 } from '../utils/workspaceClient';
 import { ConfirmActionModal } from './ConfirmActionModal';
+import { MeetingToTasksPanel } from './MeetingToTasksPanel';
 
 const CATEGORIES: TaskCategory[] = ['followup', 'meeting', 'call', 'upsell', 'order'];
 const PRIORITIES: TaskPriority[] = ['high', 'medium', 'low'];
@@ -235,6 +236,9 @@ export const TasksView: React.FC<TasksViewProps> = ({ uid, lang, tasks }) => {
           {calErr}
         </div>
       )}
+
+      {/* AI Meeting Transcript to Actionable Tasks */}
+      <MeetingToTasksPanel uid={uid} lang={lang} />
 
       {/* Category Filter Tabs */}
       <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto max-w-full">

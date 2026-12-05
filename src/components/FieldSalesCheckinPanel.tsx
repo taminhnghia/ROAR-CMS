@@ -192,7 +192,7 @@ export const FieldSalesCheckinPanel: React.FC<FieldSalesCheckinPanelProps> = ({
         body: JSON.stringify({
           imageDataUrl: photoDataUrl,
           storeName: customerName.trim() || 'Điểm bán đại lý',
-          brandFocus: notes.trim() || 'Trưng bày kệ hàng & POSM chuẩn thương hiệu',
+          brandFocus: notes.trim() || 'Trưng bày kệ hàng & vật phẩm quảng cáo chuẩn thương hiệu',
           lang,
         }),
       });
@@ -211,7 +211,7 @@ export const FieldSalesCheckinPanel: React.FC<FieldSalesCheckinPanelProps> = ({
         );
       }
     } catch {
-      flash('err', isVi ? 'Lỗi kết nối dịch vụ AI Shelf Audit.' : 'Network error during AI Shelf Audit.');
+      flash('err', isVi ? 'Lỗi kết nối dịch vụ AI chấm điểm kệ trưng bày.' : 'Network error during AI Shelf Audit.');
     } finally {
       setAuditingShelf(false);
     }
@@ -451,7 +451,7 @@ export const FieldSalesCheckinPanel: React.FC<FieldSalesCheckinPanelProps> = ({
           <div className="flex items-center justify-between">
             <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
               <MapPin className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              {isVi ? 'Check-in Điểm bán (DMS)' : 'GPS Store Check-in'}
+              {isVi ? 'Chấm công Điểm bán Thị trường' : 'GPS Store Check-in'}
             </h4>
             <button
               type="button"
@@ -622,7 +622,7 @@ export const FieldSalesCheckinPanel: React.FC<FieldSalesCheckinPanelProps> = ({
                           ? 'AI đang chấm điểm...'
                           : 'Auditing...'
                         : isVi
-                          ? 'AI Chấm điểm Kệ (POSM)'
+                          ? 'AI Chấm điểm Trưng bày'
                           : 'AI Shelf Audit'}
                     </button>
                     <img
@@ -639,7 +639,7 @@ export const FieldSalesCheckinPanel: React.FC<FieldSalesCheckinPanelProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-violet-900 dark:text-violet-200 flex items-center gap-1">
                       <Sparkles className="w-3.5 h-3.5" />
-                      {isVi ? 'Kết quả AI Shelf Audit' : 'AI Shelf Audit Score'}
+                      {isVi ? 'Kết quả Chấm điểm Trưng bày AI' : 'AI Shelf Audit Score'}
                     </span>
                     <span
                       className={`px-2 py-0.5 rounded font-mono-num font-bold ${
@@ -650,7 +650,14 @@ export const FieldSalesCheckinPanel: React.FC<FieldSalesCheckinPanelProps> = ({
                             : 'bg-rose-100 text-rose-700 dark:bg-rose-900/50 dark:text-rose-300'
                       }`}
                     >
-                      {shelfAudit.overallScore}/100 · {shelfAudit.verdict.toUpperCase()}
+                      {shelfAudit.overallScore}/100 ·{' '}
+                      {isVi
+                        ? shelfAudit.verdict === 'pass'
+                          ? 'ĐẠT'
+                          : shelfAudit.verdict === 'warning'
+                            ? 'CẦN LƯU Ý'
+                            : 'CHƯA ĐẠT'
+                        : shelfAudit.verdict.toUpperCase()}
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-1.5 text-center font-mono-num">
@@ -663,7 +670,7 @@ export const FieldSalesCheckinPanel: React.FC<FieldSalesCheckinPanelProps> = ({
                       <div className="font-bold text-slate-900 dark:text-white">{shelfAudit.stockAvailabilityScore}</div>
                     </div>
                     <div className="rounded bg-white/80 dark:bg-slate-900/70 p-1.5">
-                      <div className="text-[10px] text-slate-500">POSM</div>
+                      <div className="text-[10px] text-slate-500">{isVi ? 'Vật phẩm TB' : 'POSM'}</div>
                       <div className="font-bold text-slate-900 dark:text-white">{shelfAudit.posmComplianceScore}</div>
                     </div>
                   </div>

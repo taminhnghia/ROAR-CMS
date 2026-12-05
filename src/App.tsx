@@ -679,8 +679,8 @@ function KovaCRMWorkspace() {
         id: 'commerce',
         title: lang === 'vi' ? 'II. Bán lẻ, Đơn & Tài chính' : 'II. POS, Orders & Finance',
         items: [
-          { id: 'pos', label: lang === 'vi' ? 'POS Bán lẻ & Mã vạch' : 'Retail POS', icon: ShoppingCart, roles: ['all', 'sales', 'warehouse'] },
-          { id: 'orders', label: lang === 'vi' ? 'Đơn hàng, COD & HĐĐT' : 'Orders, COD & Finance', icon: ShoppingBag, roles: ['all', 'sales', 'warehouse', 'accounting'] },
+          { id: 'pos', label: lang === 'vi' ? 'Bán hàng tại Quầy & Mã vạch' : 'Retail POS', icon: ShoppingCart, roles: ['all', 'sales', 'warehouse'] },
+          { id: 'orders', label: lang === 'vi' ? 'Đơn hàng, Giao thu & HĐĐT' : 'Orders, COD & Finance', icon: ShoppingBag, roles: ['all', 'sales', 'warehouse', 'accounting'] },
         ],
       },
       {
@@ -688,7 +688,7 @@ function KovaCRMWorkspace() {
         title: lang === 'vi' ? 'III. Tăng trưởng & Tổng đài' : 'III. Growth & VoIP',
         items: [
           { id: 'campaigns', label: t.nav.campaigns, icon: MessageSquareText, roles: ['all', 'sales'] },
-          { id: 'automation', label: lang === 'vi' ? 'Zalo/VoIP & Tự động hóa' : 'Zalo/VoIP & Automation', icon: Zap, roles: ['all', 'sales'] },
+          { id: 'automation', label: lang === 'vi' ? 'Zalo, Tổng đài & Tự động hóa' : 'Zalo/VoIP & Automation', icon: Zap, roles: ['all', 'sales'] },
         ],
       },
       {
@@ -696,7 +696,7 @@ function KovaCRMWorkspace() {
         title: lang === 'vi' ? 'IV. Kho vận & Điều hành' : 'IV. Warehouse & DMS',
         items: [
           { id: 'inventory', label: lang === 'vi' ? 'Kho & Đa chi nhánh' : 'Inventory & Branches', icon: Boxes, roles: ['all', 'warehouse', 'accounting'] },
-          { id: 'operations', label: lang === 'vi' ? 'Team Sales & Vận hành' : 'Teams & Operations', icon: Briefcase, roles: ['all', 'sales', 'warehouse', 'accounting'] },
+          { id: 'operations', label: lang === 'vi' ? 'Đội ngũ Bán hàng & Vận hành' : 'Teams & Operations', icon: Briefcase, roles: ['all', 'sales', 'warehouse', 'accounting'] },
         ],
       },
       {
@@ -1039,7 +1039,17 @@ function KovaCRMWorkspace() {
             KovaCRM
           </span>
           <span className="rounded-md bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 uppercase">
-            {workspaceMode === 'all' ? 'ERP' : workspaceMode}
+            {lang === 'vi'
+              ? workspaceMode === 'all'
+                ? 'Tổng thể'
+                : workspaceMode === 'sales'
+                  ? 'Bán hàng'
+                  : workspaceMode === 'warehouse'
+                    ? 'Kho vận'
+                    : 'Kế toán'
+              : workspaceMode === 'all'
+                ? 'ERP'
+                : workspaceMode}
           </span>
         </div>
 
@@ -1049,7 +1059,7 @@ function KovaCRMWorkspace() {
             {(
               [
                 { id: 'all', vi: 'Tất cả', en: 'All' },
-                { id: 'sales', vi: 'Sales', en: 'Sales' },
+                { id: 'sales', vi: 'Bán hàng', en: 'Sales' },
                 { id: 'warehouse', vi: 'Kho', en: 'Stock' },
                 { id: 'accounting', vi: 'Kế toán', en: 'Fin' },
               ] as const
@@ -1756,6 +1766,7 @@ function KovaCRMWorkspace() {
         activeTab={activeTab}
         activeTabLabel={activeNavLabel}
         workspaceMode={workspaceMode}
+        products={products}
         onNavigateTab={(tab) => setActiveTab(tab as NavTab)}
         onApplySavedView={(view) => {
           setWorkspaceMode(view.workspaceMode);

@@ -936,12 +936,12 @@ export const VatBankReconcilePanel: React.FC<VatBankReconcilePanelProps> = ({
                 <div className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                   <Zap className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                   {isVi
-                    ? 'Đối soát Biến động Số dư VietQR Tự động (Webhook → Gạch nợ + Sổ quỹ)'
+                    ? 'Đối soát Biến động Số dư VietQR Tự động (Gạch nợ & Lập phiếu thu)'
                     : 'Real-Time VietQR Auto-Reconcile Webhook'}
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   {isVi
-                    ? 'Endpoint Webhook: POST /api/bank/vietqr-webhook · Khi ngân hàng báo có đúng mã đơn, hệ thống tự gạch nợ & tạo Phiếu thu Sổ quỹ.'
+                    ? 'Cổng nhận thông báo tự động: POST /api/bank/vietqr-webhook · Khi ngân hàng báo có đúng mã đơn, hệ thống tự gạch nợ & lập Phiếu thu Sổ quỹ.'
                     : 'POST /api/bank/vietqr-webhook auto-matches order codes, marks orders paid, and posts Cashflow inflow vouchers.'}
                 </p>
               </div>
@@ -966,7 +966,7 @@ export const VatBankReconcilePanel: React.FC<VatBankReconcilePanelProps> = ({
                 className="sm:col-span-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-slate-900 dark:text-white"
               >
                 <option value="">
-                  {isVi ? '-- Chọn nhanh đơn chưa thu để test --' : '-- Pick unpaid order to test --'}
+                  {isVi ? '-- Chọn nhanh đơn chưa thu để kiểm thử --' : '-- Pick unpaid order to test --'}
                 </option>
                 {orders
                   .filter((o) => o.paymentStatus === 'unpaid' && o.orderStatus !== 'cancelled')

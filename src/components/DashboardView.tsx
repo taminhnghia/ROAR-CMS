@@ -13,16 +13,21 @@ import {
   ArrowRight,
   Check,
   CheckSquare,
+  Clock,
   Database,
   Loader2,
+  PackageX,
+  RefreshCw,
   Save,
   Send,
+  ShieldAlert,
   Sparkles,
   Square,
   Target,
   TrendingUp,
   Tv,
   Volume2,
+  Wallet,
 } from 'lucide-react';
 import { formatCurrency, getT } from '../i18n';
 import type {
@@ -40,6 +45,7 @@ import type {
 import { toggleTaskCompleted } from '../services/crmService';
 import { speakReminder } from '../utils/voiceAndPush';
 import { getSocialLookupUrls } from '../utils/phoneUtils';
+import { useOfflineSyncQueue } from '../utils/offlineSyncQueue';
 import { VoiceAssistantBar } from './VoiceAssistantBar';
 import { DailySalesSprintBar } from './DailySalesSprintBar';
 
@@ -88,6 +94,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [editingTarget, setEditingTarget] = useState(false);
   const [targetInput, setTargetInput] = useState<string>(String(targetConfig.teamTargetVnd));
   const [savingTarget, setSavingTarget] = useState(false);
+
+  const {
+    pendingCount: pendingOfflineCount,
+    syncing: syncingOffline,
+    syncNow: syncOfflineNow,
+  } = useOfflineSyncQueue();
 
   const activeLeadsForAi = useMemo(
     () => leads.filter((l) => l.outreachStatus !== 'closed'),
@@ -252,7 +264,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           drop: Math.max(0, 100 - stages[1].stepConversion),
           text:
             lang === 'vi'
-              ? `Khâu rớt khách lớn nhất: Tiếp cận → Kết bạn/Phản hồi (chỉ ${stages[1].stepConversion.toFixed(0)}% chuyển tiếp). Hãy dùng Power Queue để đẩy nhanh kết bạn Zalo.`
+              ? `Khâu rớt khách lớn nhất: Tiếp cận → Kết bạn/Phản hồi (chỉ ${stages[1].stepConversion.toFixed(0)}% chuyển tiếp). Hãy dùng Hàng đợi Gọi nhanh để đẩy nhanh kết bạn Zalo.`
               : `Biggest drop-off: Leads → Contacted (${stages[1].stepConversion.toFixed(0)}%). Use Power Queue to speed up outreach.`,
         },
         {
@@ -266,7 +278,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           drop: pitched > 0 ? Math.max(0, 100 - stages[3].stepConversion) : 0,
           text:
             lang === 'vi'
-              ? `Khâu rớt khách lớn nhất: Chào hàng → Chốt thanh toán (${stages[3].stepConversion.toFixed(0)}% chuyển tiếp). Hãy bật Drip Follow-up & AI Xử lý từ chối.`
+              ? `Khâu rớt khách lớn nhất: Chào hàng → Chốt thanh toán (${stages[3].stepConversion.toFixed(0)}% chuyển tiếp). Hãy bật Chuỗi Chăm sóc tự động & AI Xử lý từ chối.`
               : `Biggest drop-off: Pitched → Paid (${stages[3].stepConversion.toFixed(0)}%). Trigger Drip Follow-up & Objection Playbook.`,
         },
       ];
@@ -278,6 +290,49 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
     return { stages, bottleneckText };
   }, [leads, orders, lang]);
+
+  const executivePulse = useMemo(() => {
+    const nowMs = Date.now();
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+
+    const lowStockProducts = products.filter((p) => p.stock <= p.lowStockThreshold);
+
+    const unpaidOrders = orders.filter(
+      (o) => o.paymentStatus === 'unpaid' && o.orderStatus !== 'cancelled'
+    );
+    const overdueOrders = unpaidOrders.filter((o) => {
+      const createdMs = o.createdAt?.toMillis?.() ?? 0;
+      return createdMs > 0 && nowMs - createdMs >= sevenDaysMs;
+    });
+    const unpaidVnd = unpaidOrders
+      .filter((o) => o.currency === 'VND')
+      .reduce((sum, o) => sum + o.amount, 0);
+    const overdueVnd = overdueOrders
+      .filter((o) => o.currency === 'VND')
+      .reduce((sum, o) => sum + o.amount, 0);
+
+    const overdueTasks = tasks.filter((item) => {
+      if (item.completed || !item.dueAt) return false;
+      const dueMs = Date.parse(item.dueAt);
+      return Number.isFinite(dueMs) && dueMs < nowMs;
+    });
+
+    const alertCount =
+      (lowStockProducts.length > 0 ? 1 : 0) +
+      (overdueOrders.length > 0 || unpaidOrders.length > 0 ? 1 : 0) +
+      (overdueTasks.length > 0 ? 1 : 0) +
+      (pendingOfflineCount > 0 ? 1 : 0);
+
+    return {
+      lowStockCount: lowStockProducts.length,
+      unpaidOrdersCount: unpaidOrders.length,
+      unpaidVnd,
+      overdueOrdersCount: overdueOrders.length,
+      overdueVnd,
+      overdueTasksCount: overdueTasks.length,
+      alertCount,
+    };
+  }, [products, orders, tasks, pendingOfflineCount]);
 
   const handleSaveTeamTarget = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -328,7 +383,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-slate-800 border border-slate-700 px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90 whitespace-nowrap cursor-pointer"
                 >
                   <Tv className="w-3.5 h-3.5 text-amber-400" />
-                  <span>{lang === 'vi' ? 'TV War-Room' : 'Live TV War-Room'}</span>
+                  <span>{lang === 'vi' ? 'Màn hình Phòng Điều hành' : 'Live TV War-Room'}</span>
                 </button>
               )}
               <button
@@ -372,6 +427,187 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         lang={lang}
         todayClosedCount={orders.filter((o) => o.paymentStatus === 'paid').length}
       />
+
+      {/* Executive Risk & Daily Operations Pulse */}
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                {lang === 'vi'
+                  ? 'Cảnh báo Vận hành & Nhịp đập Kinh doanh Hôm nay'
+                  : 'Executive Risk & Daily Operations Pulse'}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {lang === 'vi'
+                  ? 'Tổng hợp tự động các điểm nghẽn tồn kho, công nợ, nhắc việc và đồng bộ ngoại tuyến.'
+                  : 'Live bottlenecks across stock, receivables, overdue tasks, and offline sync queue.'}
+              </p>
+            </div>
+          </div>
+          <span
+            className={`text-xs font-semibold font-mono-num ${
+              executivePulse.alertCount > 0
+                ? 'text-amber-700 dark:text-amber-400'
+                : 'text-emerald-700 dark:text-emerald-400'
+            }`}
+          >
+            {executivePulse.alertCount > 0
+              ? lang === 'vi'
+                ? `${executivePulse.alertCount} hạng mục cần chú ý`
+                : `${executivePulse.alertCount} items need attention`
+              : lang === 'vi'
+                ? 'Vận hành ổn định'
+                : 'All clear'}
+          </span>
+        </div>
+
+        <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          {/* 1. Low stock */}
+          <button
+            type="button"
+            onClick={() => onNavigate('inventory')}
+            className="text-left rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 hover:border-amber-400 dark:hover:border-amber-600 p-3.5 transition-colors cursor-pointer group"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <PackageX className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                {lang === 'vi' ? 'Tồn kho dưới định mức' : 'Low Stock Items'}
+              </span>
+              <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-white transition-colors" />
+            </div>
+            <div className="mt-1.5 font-mono-num text-lg font-bold text-slate-900 dark:text-white">
+              {executivePulse.lowStockCount}{' '}
+              <span className="text-xs font-normal text-slate-500">
+                {lang === 'vi' ? 'mặt hàng' : 'SKUs'}
+              </span>
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              {executivePulse.lowStockCount > 0
+                ? lang === 'vi'
+                  ? 'Bấm để nhập thêm hàng ngay'
+                  : 'Click to restock inventory'
+                : lang === 'vi'
+                  ? 'Kho hàng đang đủ định mức'
+                  : 'Stock levels healthy'}
+            </div>
+          </button>
+
+          {/* 2. Overdue / Unpaid receivables */}
+          <button
+            type="button"
+            onClick={() => onNavigate('orders')}
+            className="text-left rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 hover:border-rose-400 dark:hover:border-rose-600 p-3.5 transition-colors cursor-pointer group"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <Wallet className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                {executivePulse.overdueOrdersCount > 0
+                  ? lang === 'vi'
+                    ? 'Công nợ quá hạn ≥ 7 ngày'
+                    : 'Receivables Overdue ≥ 7d'
+                  : lang === 'vi'
+                    ? 'Đơn chờ thanh toán'
+                    : 'Unpaid Receivables'}
+              </span>
+              <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-white transition-colors" />
+            </div>
+            <div className="mt-1.5 font-mono-num text-lg font-bold text-slate-900 dark:text-white">
+              {formatCurrency(
+                executivePulse.overdueOrdersCount > 0
+                  ? executivePulse.overdueVnd
+                  : executivePulse.unpaidVnd,
+                'VND'
+              )}
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              {executivePulse.overdueOrdersCount > 0
+                ? lang === 'vi'
+                  ? `${executivePulse.overdueOrdersCount} đơn quá hạn · ${executivePulse.unpaidOrdersCount} đơn chưa thu`
+                  : `${executivePulse.overdueOrdersCount} overdue · ${executivePulse.unpaidOrdersCount} unpaid`
+                : executivePulse.unpaidOrdersCount > 0
+                  ? lang === 'vi'
+                    ? `${executivePulse.unpaidOrdersCount} đơn đang chờ gạch nợ`
+                    : `${executivePulse.unpaidOrdersCount} orders awaiting payment`
+                  : lang === 'vi'
+                    ? 'Không còn công nợ tồn đọng'
+                    : 'No unpaid invoices'}
+            </div>
+          </button>
+
+          {/* 3. Overdue tasks */}
+          <button
+            type="button"
+            onClick={() => onNavigate('tasks')}
+            className="text-left rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 hover:border-blue-400 dark:hover:border-blue-600 p-3.5 transition-colors cursor-pointer group"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                {lang === 'vi' ? 'Việc quá hạn chưa xong' : 'Overdue Tasks'}
+              </span>
+              <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-white transition-colors" />
+            </div>
+            <div className="mt-1.5 font-mono-num text-lg font-bold text-slate-900 dark:text-white">
+              {executivePulse.overdueTasksCount}{' '}
+              <span className="text-xs font-normal text-slate-500">
+                / {metrics.pendingTasks} {lang === 'vi' ? 'đang mở' : 'open'}
+              </span>
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              {executivePulse.overdueTasksCount > 0
+                ? lang === 'vi'
+                  ? 'Bấm để xử lý ngay lịch nhắc quá hạn'
+                  : 'Click to clear overdue follow-ups'
+                : lang === 'vi'
+                  ? 'Lịch chăm sóc đang đúng tiến độ'
+                  : 'All follow-ups on schedule'}
+            </div>
+          </button>
+
+          {/* 4. Offline queue / Quick POS launch */}
+          <button
+            type="button"
+            onClick={() => {
+              if (pendingOfflineCount > 0) {
+                void syncOfflineNow();
+              } else {
+                onNavigate('pos');
+              }
+            }}
+            disabled={syncingOffline}
+            className="text-left rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 hover:border-emerald-400 dark:hover:border-emerald-600 p-3.5 transition-colors cursor-pointer group disabled:opacity-60"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 ${
+                    syncingOffline ? 'animate-spin' : ''
+                  }`}
+                />
+                {lang === 'vi' ? 'Đồng bộ ngoại tuyến' : 'Offline Sync Queue'}
+              </span>
+              <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-white transition-colors" />
+            </div>
+            <div className="mt-1.5 font-mono-num text-lg font-bold text-slate-900 dark:text-white">
+              {pendingOfflineCount}{' '}
+              <span className="text-xs font-normal text-slate-500">
+                {lang === 'vi' ? 'chờ đẩy lên máy chủ' : 'queued'}
+              </span>
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              {pendingOfflineCount > 0
+                ? lang === 'vi'
+                  ? 'Bấm để đồng bộ đơn & chấm công ngay'
+                  : 'Click to sync queued actions now'
+                : lang === 'vi'
+                  ? 'Đã đồng bộ đủ · Mở nhanh Quầy bán hàng'
+                  : 'All synced · Open Retail Counter'}
+            </div>
+          </button>
+        </div>
+      </section>
 
       {/* 4-Column KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

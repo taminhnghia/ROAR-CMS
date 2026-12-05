@@ -1,14 +1,17 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Boxes,
   Edit3,
+  Gift,
   Layers,
   PackagePlus,
   Plus,
   Save,
   ScanBarcode,
+  Sparkles,
   Trash2,
+  TrendingDown,
   Volume2,
   Warehouse,
   X,
@@ -21,6 +24,9 @@ import { PriceListsPanel } from './PriceListsPanel';
 import { SuppliersPoPanel } from './SuppliersPoPanel';
 import { StocktakeBatchPanel } from './StocktakeBatchPanel';
 import { MultiWarehousePanel } from './MultiWarehousePanel';
+import { PromotionsEnginePanel } from './PromotionsEnginePanel';
+import { AiInvoiceScannerPanel } from './AiInvoiceScannerPanel';
+import { StockoutForecastPanel } from './StockoutForecastPanel';
 import { useStaffPermissions } from '../utils/staffPermissions';
 
 interface InventoryViewProps {
@@ -37,7 +43,27 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   onRefreshProducts,
 }) => {
   const perms = useStaffPermissions(effectiveRole);
-  const [invTab, setInvTab] = useState<'stock' | 'pricelists' | 'suppliers' | 'stocktake' | 'warehouses'>('stock');
+  const [invTab, setInvTab] = useState<
+    'stock' | 'pricelists' | 'promotions' | 'suppliers' | 'forecast' | 'ai_scan' | 'stocktake' | 'warehouses'
+  >('stock');
+  const [expiringBatchesCount, setExpiringBatchesCount] = useState(0);
+
+  useEffect(() => {
+    fetch('/api/inventory/batches')
+      .then((r) => r.json())
+      .then((d) => {
+        if (!Array.isArray(d?.items)) return;
+        const nowMs = Date.now();
+        const sixtyDaysMs = 60 * 86400000;
+        const count = d.items.filter((b: { expiryDate?: string; quantity?: number }) => {
+          if (!b.expiryDate || (Number(b.quantity) || 0) <= 0) return false;
+          const expMs = Date.parse(b.expiryDate);
+          return Number.isFinite(expMs) && expMs - nowMs <= sixtyDaysMs;
+        }).length;
+        setExpiringBatchesCount(count);
+      })
+      .catch(() => {});
+  }, [invTab]);
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [sku, setSku] = useState('');
@@ -237,6 +263,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         </button>
         <button
           type="button"
+          onClick={() => setInvTab('promotions')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            invTab === 'promotions'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Gift className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+          <span>{lang === 'vi' ? 'Khuyến mãi & Gói kết hợp' : 'Promotions & Bundles'}</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setInvTab('suppliers')}
           className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
             invTab === 'suppliers'
@@ -245,7 +283,31 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           }`}
         >
           <PackagePlus className="w-3.5 h-3.5" />
-          <span>{lang === 'vi' ? 'Nhà Cung Cấp & Nhập kho (PO)' : 'Suppliers & PO'}</span>
+          <span>{lang === 'vi' ? 'Nhà Cung Cấp & Nhập kho' : 'Suppliers & PO'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setInvTab('forecast')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            invTab === 'forecast'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <TrendingDown className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+          <span>{lang === 'vi' ? 'Dự báo Nhập hàng' : 'Stockout Forecast'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setInvTab('ai_scan')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            invTab === 'ai_scan'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
+          <span>{lang === 'vi' ? 'AI Đọc phiếu nhập' : 'AI Invoice Scan'}</span>
         </button>
         <button
           type="button"
@@ -257,7 +319,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           }`}
         >
           <ScanBarcode className="w-3.5 h-3.5" />
-          <span>{lang === 'vi' ? 'Kiểm kê Mã vạch & Lô FEFO' : 'Stocktake & FEFO Lots'}</span>
+          <span>{lang === 'vi' ? 'Kiểm kho & Lô Hạn dùng' : 'Stocktake & Expiry Lots'}</span>
         </button>
         <button
           type="button"
@@ -277,10 +339,30 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         <PriceListsPanel lang={lang} effectiveRole={effectiveRole} products={products} />
       )}
 
+      {invTab === 'promotions' && (
+        <PromotionsEnginePanel lang={lang} products={products} />
+      )}
+
       {invTab === 'suppliers' && (
         <SuppliersPoPanel
           lang={lang}
           effectiveRole={effectiveRole}
+          products={products}
+          onRefreshProducts={onRefreshProducts}
+        />
+      )}
+
+      {invTab === 'forecast' && (
+        <StockoutForecastPanel
+          lang={lang}
+          onJumpToSuppliers={() => setInvTab('suppliers')}
+        />
+      )}
+
+      {invTab === 'ai_scan' && (
+        <AiInvoiceScannerPanel
+          lang={lang}
+          actorName={effectiveRole === 'manager' ? 'Quản lý kho' : 'Thủ kho'}
           products={products}
           onRefreshProducts={onRefreshProducts}
         />
@@ -301,6 +383,25 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
       {invTab === 'stock' && (
       <>
+      {expiringBatchesCount > 0 && (
+        <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-medium">
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              {lang === 'vi'
+                ? `Cảnh báo cận hạn: Có ${expiringBatchesCount} lô hàng sắp hết hạn trong vòng 60 ngày tới — nên ưu tiên xả kho sớm.`
+                : `Expiry warning: ${expiringBatchesCount} inventory batches expire within 60 days.`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setInvTab('stocktake')}
+            className="rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 font-bold cursor-pointer"
+          >
+            {lang === 'vi' ? 'Xem lô cận hạn' : 'Inspect Lots'}
+          </button>
+        </div>
+      )}
       {/* Inventory KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">

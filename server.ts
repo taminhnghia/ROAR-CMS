@@ -84,6 +84,12 @@ const CASHFLOW_FILE = path.join(UPLOADS_DIR, 'cashflow-entries.json');
 const WARRANTIES_FILE = path.join(UPLOADS_DIR, 'warranties.json');
 const CREDIT_LIMITS_FILE = path.join(UPLOADS_DIR, 'credit-limits.json');
 const VIETQR_LOGS_FILE = path.join(UPLOADS_DIR, 'vietqr-webhook-logs.json');
+const RETURNS_FILE = path.join(UPLOADS_DIR, 'sales-returns.json');
+const PROMOTIONS_FILE = path.join(UPLOADS_DIR, 'promotions.json');
+const REORDER_REMINDERS_FILE = path.join(UPLOADS_DIR, 'reorder-reminders.json');
+const POS_SHIFTS_FILE = path.join(UPLOADS_DIR, 'pos-shifts.json');
+const VOUCHERS_FILE = path.join(UPLOADS_DIR, 'gift-vouchers.json');
+const PREPAID_WALLETS_FILE = path.join(UPLOADS_DIR, 'prepaid-wallets.json');
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
@@ -8916,6 +8922,12 @@ app.get('/api/admin/backup', (_req, res) => {
       warranties: readJsonFile(WARRANTIES_FILE, []),
       creditLimits: readJsonFile(CREDIT_LIMITS_FILE, []),
       vietqrLogs: readJsonFile(VIETQR_LOGS_FILE, []),
+      salesReturns: readJsonFile(RETURNS_FILE, []),
+      promotions: readJsonFile(PROMOTIONS_FILE, []),
+      reorderReminders: readJsonFile(REORDER_REMINDERS_FILE, []),
+      posShifts: readJsonFile(POS_SHIFTS_FILE, []),
+      giftVouchers: readJsonFile(VOUCHERS_FILE, []),
+      prepaidWallets: readJsonFile(PREPAID_WALLETS_FILE, []),
     },
   };
   res.json(snapshot);
@@ -8983,6 +8995,12 @@ app.post('/api/admin/restore', (req, res) => {
     ['warranties', WARRANTIES_FILE, 500],
     ['creditLimits', CREDIT_LIMITS_FILE, 300],
     ['vietqrLogs', VIETQR_LOGS_FILE, 400],
+    ['salesReturns', RETURNS_FILE, 400],
+    ['promotions', PROMOTIONS_FILE, 120],
+    ['reorderReminders', REORDER_REMINDERS_FILE, 300],
+    ['posShifts', POS_SHIFTS_FILE, 300],
+    ['giftVouchers', VOUCHERS_FILE, 200],
+    ['prepaidWallets', PREPAID_WALLETS_FILE, 300],
   ];
 
   for (const [key, filePath, maxLen] of arrayStoreMap) {
@@ -12050,7 +12068,1239 @@ app.post('/api/bank/vietqr-webhook', (req, res) => {
   res.status(201).json({ item: logEntry, items: next });
 });
 
-async function startServer() {
+// ============================================================================
+// CLOSED-LOOP SALES RETURNS & REFUNDS (RESTOCK / DEFECTIVE + CASHFLOW + CLAWBACK)
+// ============================================================================
+
+app.get('/api/returns', (_req, res) => {
+  const items = readJsonFile<Array<Record<string, unknown>>>(RETURNS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/returns', (req, res) => {
+  const body = req.body || {};
+  const sourceType = body.sourceType === 'order' ? 'order' : 'pos';
+  const sourceCode = String(body.sourceCode || '').trim().slice(0, 60);
+  const customerName = String(body.customerName || 'Khách lẻ').trim().slice(0, 120);
+  const customerPhone = String(body.customerPhone || '').trim().slice(0, 32);
+  const salesRepName = String(body.salesRepName || body.actorName || 'Nhân viên').trim().slice(0, 80);
+  const actorName = String(body.actorName || 'Thu ngân').trim().slice(0, 80);
+  const reason = String(body.reason || 'Khách đổi/trả hàng').trim().slice(0, 240);
+  const refundChannelRaw = String(body.refundChannel || 'cash');
+  const refundChannel = ['cash', 'bank_transfer', 'momo', 'card', 'other'].includes(refundChannelRaw)
+    ? refundChannelRaw
+    : 'cash';
+  const commissionClawbackPct = Math.max(0, Math.min(30, Number(body.commissionClawbackPct) || 5));
+
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  const items = rawItems
+    .map((it: Record<string, unknown>) => ({
+      productId: it.productId ? String(it.productId) : undefined,
+      sku: String(it.sku || 'SP').trim().slice(0, 40),
+      name: String(it.name || 'Sản phẩm trả lại').trim().slice(0, 140),
+      qty: Math.max(1, Math.min(10000, Math.floor(Number(it.qty) || 1))),
+      unitPriceVnd: Math.max(0, Math.round(Number(it.unitPriceVnd) || 0)),
+      disposition: it.disposition === 'defective' ? 'defective' : 'restock',
+    }))
+    .filter((it: { qty: number }) => it.qty > 0);
+
+  if (!sourceCode || items.length === 0) {
+    res.status(400).json({ error: 'Vui lòng chọn mã hóa đơn/đơn hàng và ít nhất 1 sản phẩm hoàn trả.' });
+    return;
+  }
+
+  const computedTotal = items.reduce(
+    (sum: number, it: { qty: number; unitPriceVnd: number }) => sum + it.qty * it.unitPriceVnd,
+    0
+  );
+  const refundAmountVnd = Math.max(0, Math.round(Number(body.refundAmountVnd) || computedTotal));
+  const commissionClawbackVnd = Math.round((refundAmountVnd * commissionClawbackPct) / 100);
+
+  // 1. Auto-restock sellable items back into INVENTORY_FILE
+  let restockedUnits = 0;
+  let defectiveUnits = 0;
+  const inventory = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+  let inventoryTouched = false;
+  const updatedInventory = inventory.map((prod) => {
+    let added = 0;
+    for (const line of items) {
+      const matched =
+        (line.productId && line.productId === prod.id) ||
+        (line.sku && line.sku.toLowerCase() === prod.sku.toLowerCase());
+      if (matched && line.disposition === 'restock') {
+        added += line.qty;
+      }
+    }
+    if (added > 0) {
+      inventoryTouched = true;
+      return { ...prod, stock: prod.stock + added, updatedAt: new Date().toISOString() };
+    }
+    return prod;
+  });
+  for (const line of items) {
+    if (line.disposition === 'restock') restockedUnits += line.qty;
+    else defectiveUnits += line.qty;
+  }
+  if (inventoryTouched) {
+    writeJsonFile(INVENTORY_FILE, updatedInventory);
+  }
+
+  // 2. Auto-post Cashflow outflow refund voucher
+  const now = new Date().toISOString();
+  const returnCode = `TH-${Date.now().toString().slice(-6)}`;
+  let cashflowVoucherCode: string | undefined;
+  if (refundAmountVnd > 0) {
+    const cashflowList = readJsonFile<Array<Record<string, unknown>>>(
+      CASHFLOW_FILE,
+      getDefaultCashflowEntries()
+    );
+    cashflowVoucherCode = `PC-TH-${Date.now().toString().slice(-5)}`;
+    const cfOutflow = {
+      id: `cf_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+      voucherCode: cashflowVoucherCode,
+      type: 'outflow',
+      channel: refundChannel,
+      category: 'refund',
+      title: `Hoàn tiền trả hàng ${returnCode} (${sourceCode})`,
+      amountVnd: refundAmountVnd,
+      referenceCode: returnCode,
+      counterparty: customerName,
+      actorName,
+      entryDate: now.slice(0, 10),
+      note: `Lý do: ${reason} · Nhập lại kho: ${restockedUnits} · Kho lỗi: ${defectiveUnits} · Trừ hoa hồng ${salesRepName}: ${commissionClawbackVnd.toLocaleString('vi-VN')}₫`,
+      createdAt: now,
+    };
+    writeJsonFile(CASHFLOW_FILE, [cfOutflow, ...cashflowList].slice(0, 600));
+  }
+
+  const record = {
+    id: `ret_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    returnCode,
+    sourceType,
+    sourceCode,
+    customerName,
+    customerPhone,
+    salesRepName,
+    items,
+    refundAmountVnd,
+    refundChannel,
+    commissionClawbackPct,
+    commissionClawbackVnd,
+    reason,
+    restockedUnits,
+    defectiveUnits,
+    cashflowVoucherCode,
+    actorName,
+    createdAt: now,
+  };
+
+  const existing = readJsonFile<Array<Record<string, unknown>>>(RETURNS_FILE, []);
+  const next = [record, ...existing].slice(0, 400);
+  writeJsonFile(RETURNS_FILE, next);
+
+  res.status(201).json({ item: record, items: next });
+});
+
+// ============================================================================
+// AUTOMATIC PROMOTIONS & BUNDLE ENGINE (CONNECTED TO POS COUNTER)
+// ============================================================================
+
+function getDefaultPromotions() {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'promo_seed_1',
+      code: 'DON5TR-5',
+      name: 'Đơn từ 5.000.000₫ giảm ngay 5%',
+      type: 'order_threshold_pct',
+      active: true,
+      minOrderVnd: 5000000,
+      discountPct: 5,
+      description: 'Tự động áp dụng giảm 5% tại quầy cho đơn hàng đạt giá trị từ 5 triệu đồng.',
+      createdAt: now,
+    },
+    {
+      id: 'promo_seed_2',
+      code: 'MUA5TANG1',
+      name: 'Mua 5 tặng 1 cùng loại',
+      type: 'buy_x_get_y',
+      active: true,
+      buyQty: 5,
+      freeQty: 1,
+      description: 'Khách mua từ 5 sản phẩm cùng mã được tặng thêm 1 sản phẩm (quy đổi trừ tiền trực tiếp).',
+      createdAt: now,
+    },
+    {
+      id: 'promo_seed_3',
+      code: 'COMBO-300K',
+      name: 'Gói kết hợp từ 3 món giảm 300.000₫',
+      type: 'bundle_fixed_vnd',
+      active: true,
+      buyQty: 3,
+      fixedDiscountVnd: 300000,
+      description: 'Mua từ 3 sản phẩm trở lên trong giỏ hàng giảm thẳng 300.000₫.',
+      createdAt: now,
+    },
+  ];
+}
+
+app.get('/api/promotions', (_req, res) => {
+  const items = readJsonFile(PROMOTIONS_FILE, getDefaultPromotions());
+  res.json({ items });
+});
+
+app.post('/api/promotions', (req, res) => {
+  const body = req.body || {};
+  const name = String(body.name || '').trim().slice(0, 140);
+  if (!name) {
+    res.status(400).json({ error: 'Vui lòng nhập tên chương trình khuyến mãi.' });
+    return;
+  }
+  const type = ['order_threshold_pct', 'buy_x_get_y', 'bundle_fixed_vnd'].includes(String(body.type))
+    ? String(body.type)
+    : 'order_threshold_pct';
+  const code =
+    String(body.code || '')
+      .trim()
+      .toUpperCase()
+      .slice(0, 32) || `KM-${Date.now().toString(36).toUpperCase().slice(-5)}`;
+
+  const record = {
+    id: `promo_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    code,
+    name,
+    type,
+    active: body.active !== false,
+    minOrderVnd: Math.max(0, Math.round(Number(body.minOrderVnd) || 0)),
+    discountPct: Math.max(0, Math.min(80, Number(body.discountPct) || 0)),
+    fixedDiscountVnd: Math.max(0, Math.round(Number(body.fixedDiscountVnd) || 0)),
+    buyQty: Math.max(1, Math.floor(Number(body.buyQty) || 1)),
+    freeQty: Math.max(0, Math.floor(Number(body.freeQty) || 0)),
+    targetSku: String(body.targetSku || '').trim().toUpperCase().slice(0, 40) || undefined,
+    description: String(body.description || '').trim().slice(0, 240),
+    createdAt: new Date().toISOString(),
+  };
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(PROMOTIONS_FILE, getDefaultPromotions());
+  const next = [record, ...list].slice(0, 120);
+  writeJsonFile(PROMOTIONS_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+app.patch('/api/promotions/:id', (req, res) => {
+  const { id } = req.params;
+  const list = readJsonFile<Array<Record<string, unknown>>>(PROMOTIONS_FILE, getDefaultPromotions());
+  const next = list.map((p) =>
+    String(p.id) === id ? { ...p, active: Boolean(req.body?.active) } : p
+  );
+  writeJsonFile(PROMOTIONS_FILE, next);
+  res.json({ items: next });
+});
+
+app.delete('/api/promotions/:id', (req, res) => {
+  const { id } = req.params;
+  const list = readJsonFile<Array<{ id: string }>>(PROMOTIONS_FILE, getDefaultPromotions());
+  const next = list.filter((p) => p.id !== id);
+  writeJsonFile(PROMOTIONS_FILE, next);
+  res.json({ items: next });
+});
+
+// ============================================================================
+// CONSUMABLE REORDER REMINDERS (PERIODIC REPLENISHMENT CYCLES)
+// ============================================================================
+
+function getDefaultReorderReminders() {
+  const today = new Date();
+  const fmt = (offsetDays: number) => {
+    const d = new Date(today.getTime() + offsetDays * 86400000);
+    return d.toISOString().slice(0, 10);
+  };
+  return [
+    {
+      id: 'reord_seed_1',
+      customerName: 'Showroom Minh Anh',
+      customerPhone: '0909234891',
+      productName: 'Bộ Dưỡng Da Cao Cấp Kova (Thùng 10 hộp)',
+      sku: 'KV-SERUM-01',
+      cycleDays: 30,
+      lastOrderDate: fmt(-33),
+      nextDueDate: fmt(-3),
+      estimatedValueVnd: 8500000,
+      notes: 'Khách đặt đều mỗi tháng vào tuần đầu, hay chốt kèm tặng mẫu thử.',
+      reorderedCount: 4,
+      updatedAt: today.toISOString(),
+    },
+    {
+      id: 'reord_seed_2',
+      customerName: 'Spa Thảo Nhi Quận 3',
+      customerPhone: '0918445210',
+      productName: 'Tinh Chất Phục Hồi Chuyên Sâu 500ml',
+      sku: 'KV-REPAIR-500',
+      cycleDays: 45,
+      lastOrderDate: fmt(-41),
+      nextDueDate: fmt(4),
+      estimatedValueVnd: 6200000,
+      notes: 'Gọi nhắc trước 3 ngày để kịp giao trước cuối tuần.',
+      reorderedCount: 2,
+      updatedAt: today.toISOString(),
+    },
+  ];
+}
+
+app.get('/api/reorder-reminders', (_req, res) => {
+  const items = readJsonFile(REORDER_REMINDERS_FILE, getDefaultReorderReminders());
+  res.json({ items });
+});
+
+app.post('/api/reorder-reminders', (req, res) => {
+  const body = req.body || {};
+  const customerName = String(body.customerName || '').trim().slice(0, 120);
+  const customerPhone = String(body.customerPhone || '').trim().slice(0, 32);
+  const productName = String(body.productName || '').trim().slice(0, 140);
+  if (!customerName || !customerPhone || !productName) {
+    res.status(400).json({ error: 'Vui lòng nhập tên khách, số điện thoại và sản phẩm tái mua.' });
+    return;
+  }
+  const cycleDays = Math.max(7, Math.min(365, Math.floor(Number(body.cycleDays) || 30)));
+  const lastOrderDate =
+    typeof body.lastOrderDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.lastOrderDate)
+      ? body.lastOrderDate
+      : new Date().toISOString().slice(0, 10);
+  const nextDueMs = Date.parse(lastOrderDate) + cycleDays * 86400000;
+  const nextDueDate =
+    typeof body.nextDueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.nextDueDate)
+      ? body.nextDueDate
+      : new Date(nextDueMs).toISOString().slice(0, 10);
+
+  const record = {
+    id: `reord_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    customerName,
+    customerPhone,
+    productName,
+    sku: String(body.sku || '').trim().toUpperCase().slice(0, 40) || undefined,
+    cycleDays,
+    lastOrderDate,
+    nextDueDate,
+    estimatedValueVnd: Math.max(0, Math.round(Number(body.estimatedValueVnd) || 0)),
+    notes: String(body.notes || '').trim().slice(0, 240),
+    reorderedCount: Math.max(0, Math.floor(Number(body.reorderedCount) || 0)),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(
+    REORDER_REMINDERS_FILE,
+    getDefaultReorderReminders()
+  );
+  const next = [record, ...list].slice(0, 300);
+  writeJsonFile(REORDER_REMINDERS_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+app.patch('/api/reorder-reminders/:id/reordered', (req, res) => {
+  const { id } = req.params;
+  const list = readJsonFile<Array<Record<string, unknown>>>(
+    REORDER_REMINDERS_FILE,
+    getDefaultReorderReminders()
+  );
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const next = list.map((item) => {
+    if (String(item.id) !== id) return item;
+    const cycle = Math.max(7, Math.floor(Number(item.cycleDays) || 30));
+    const nextDue = new Date(Date.now() + cycle * 86400000).toISOString().slice(0, 10);
+    return {
+      ...item,
+      lastOrderDate: todayStr,
+      nextDueDate: nextDue,
+      reorderedCount: (Number(item.reorderedCount) || 0) + 1,
+      updatedAt: new Date().toISOString(),
+    };
+  });
+  writeJsonFile(REORDER_REMINDERS_FILE, next);
+  res.json({ items: next });
+});
+
+app.delete('/api/reorder-reminders/:id', (req, res) => {
+  const { id } = req.params;
+  const list = readJsonFile<Array<{ id: string }>>(
+    REORDER_REMINDERS_FILE,
+    getDefaultReorderReminders()
+  );
+  const next = list.filter((x) => x.id !== id);
+  writeJsonFile(REORDER_REMINDERS_FILE, next);
+  res.json({ items: next });
+});
+
+// ============================================================================
+// AI SUPPLIER PURCHASE INVOICE SCANNER (GEMINI VISION OCR -> AUTO STOCK-IN)
+// ============================================================================
+
+app.post('/api/ai/scan-purchase-invoice', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const imageDataUrl = String(body.imageDataUrl || '');
+    const match = imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    if (!match) {
+      res.status(400).json({ error: 'Vui lòng tải lên ảnh phiếu nhập hàng hoặc hóa đơn nhà cung cấp.' });
+      return;
+    }
+
+    const mimeType = match[1];
+    const base64Data = match[2];
+    const existingProducts = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+    const catalogHint = existingProducts
+      .slice(0, 40)
+      .map((p) => `${p.sku}: ${p.name} (${p.unit}, giá vốn ${p.costPrice})`)
+      .join('\n');
+
+    const ai = getGeminiClient();
+    const prompt = `Bạn là trợ lý kế toán kho hàng chuyên nghiệp tại Việt Nam. Hãy đọc ảnh hóa đơn/phiếu giao hàng từ nhà cung cấp và bóc tách chính xác:
+- supplierName: tên nhà cung cấp / đơn vị bán
+- invoiceNumber: số hóa đơn / số phiếu (nếu không rõ ghi "PN-AI")
+- invoiceDate: ngày chứng từ định dạng YYYY-MM-DD (nếu không rõ dùng ngày hôm nay ${new Date().toISOString().slice(0, 10)})
+- totalAmountVnd: tổng thành tiền bằng VNĐ (số nguyên)
+- notes: tóm tắt ngắn gọn 1 câu
+- items: danh sách từng mặt hàng gồm sku (khớp mã có sẵn trong danh mục bên dưới nếu tương đồng, nếu chưa có hãy tạo mã viết hoa ngắn gọn), name (tên hàng tiếng Việt), unit (đơn vị tính), quantity (số lượng nguyên dương), unitCostVnd (đơn giá nhập VNĐ).
+
+Danh mục sản phẩm hiện có trong kho để ưu tiên khớp mã:
+${catalogHint}`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: {
+        parts: [
+          { inlineData: { mimeType, data: base64Data } },
+          { text: prompt },
+        ],
+      },
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            supplierName: { type: Type.STRING },
+            invoiceNumber: { type: Type.STRING },
+            invoiceDate: { type: Type.STRING },
+            totalAmountVnd: { type: Type.INTEGER },
+            notes: { type: Type.STRING },
+            items: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  sku: { type: Type.STRING },
+                  name: { type: Type.STRING },
+                  unit: { type: Type.STRING },
+                  quantity: { type: Type.INTEGER },
+                  unitCostVnd: { type: Type.INTEGER },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text || '{}').trim());
+    const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+    const items = rawItems
+      .map((it: Record<string, unknown>) => {
+        const sku = String(it.sku || '').trim().toUpperCase().slice(0, 36);
+        const name = String(it.name || '').trim().slice(0, 140);
+        const matched = existingProducts.find(
+          (p) =>
+            (sku && p.sku.toUpperCase() === sku) ||
+            (name && p.name.toLowerCase() === name.toLowerCase())
+        );
+        return {
+          sku: matched?.sku || sku || `SP-${Date.now().toString(36).toUpperCase().slice(-4)}`,
+          name: name || matched?.name || 'Hàng nhập mới',
+          unit: String(it.unit || matched?.unit || 'Cái').trim().slice(0, 24),
+          quantity: Math.max(1, Math.floor(Number(it.quantity) || 1)),
+          unitCostVnd: Math.max(0, Math.round(Number(it.unitCostVnd) || matched?.costPrice || 0)),
+          matchedProductId: matched?.id,
+        };
+      })
+      .filter((it: { name: string }) => Boolean(it.name));
+
+    const computedTotal = items.reduce(
+      (sum: number, it: { quantity: number; unitCostVnd: number }) => sum + it.quantity * it.unitCostVnd,
+      0
+    );
+
+    res.json({
+      scan: {
+        supplierName: String(parsed.supplierName || 'Nhà cung cấp').trim().slice(0, 120),
+        invoiceNumber: String(parsed.invoiceNumber || `PN-${Date.now().toString().slice(-5)}`).trim().slice(0, 48),
+        invoiceDate:
+          typeof parsed.invoiceDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.invoiceDate)
+            ? parsed.invoiceDate
+            : new Date().toISOString().slice(0, 10),
+        totalAmountVnd: Math.max(computedTotal, Math.round(Number(parsed.totalAmountVnd) || 0)),
+        notes: String(parsed.notes || '').trim().slice(0, 240),
+        items,
+      },
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Lỗi bóc tách hóa đơn nhập hàng bằng AI.';
+    res.status(502).json({ error: message });
+  }
+});
+
+app.post('/api/inventory/import-from-scan', (req, res) => {
+  const body = req.body || {};
+  const supplierName = String(body.supplierName || 'Nhà cung cấp').trim().slice(0, 120);
+  const invoiceNumber = String(body.invoiceNumber || `PN-${Date.now().toString().slice(-5)}`).trim().slice(0, 48);
+  const actorName = String(body.actorName || 'Thủ kho').trim().slice(0, 80);
+  const postToCashflow = body.postToCashflow !== false;
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+
+  if (rawItems.length === 0) {
+    res.status(400).json({ error: 'Danh sách mặt hàng nhập kho đang trống.' });
+    return;
+  }
+
+  const inventory = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+  const now = new Date().toISOString();
+  let updatedCount = 0;
+  let createdCount = 0;
+  let totalCostVnd = 0;
+
+  const nextInventory = [...inventory];
+  for (const raw of rawItems) {
+    const sku = String(raw.sku || '').trim().toUpperCase().slice(0, 36);
+    const name = String(raw.name || '').trim().slice(0, 140);
+    const unit = String(raw.unit || 'Cái').trim().slice(0, 24);
+    const qty = Math.max(1, Math.floor(Number(raw.quantity) || 1));
+    const unitCostVnd = Math.max(0, Math.round(Number(raw.unitCostVnd) || 0));
+    if (!name) continue;
+
+    totalCostVnd += qty * unitCostVnd;
+
+    const idx = nextInventory.findIndex(
+      (p) =>
+        (raw.matchedProductId && p.id === String(raw.matchedProductId)) ||
+        (sku && p.sku.toUpperCase() === sku)
+    );
+    if (idx >= 0) {
+      const existing = nextInventory[idx];
+      nextInventory[idx] = {
+        ...existing,
+        stock: existing.stock + qty,
+        costPrice: unitCostVnd > 0 ? unitCostVnd : existing.costPrice,
+        updatedAt: now,
+      };
+      updatedCount += 1;
+    } else {
+      const salePrice = unitCostVnd > 0 ? Math.round((unitCostVnd * 1.35) / 1000) * 1000 : 100000;
+      nextInventory.unshift({
+        id: `prd_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+        sku: sku || `SP-${Date.now().toString(36).toUpperCase().slice(-5)}`,
+        name,
+        category: 'Hàng nhập mới',
+        unit,
+        costPrice: unitCostVnd,
+        salePrice,
+        stock: qty,
+        lowStockThreshold: 5,
+        updatedAt: now,
+      });
+      createdCount += 1;
+    }
+  }
+
+  writeJsonFile(INVENTORY_FILE, nextInventory.slice(0, 200));
+
+  let cashflowVoucherCode: string | undefined;
+  if (postToCashflow && totalCostVnd > 0) {
+    const cashflowList = readJsonFile<Array<Record<string, unknown>>>(
+      CASHFLOW_FILE,
+      getDefaultCashflowEntries()
+    );
+    cashflowVoucherCode = `PC-NK-${Date.now().toString().slice(-5)}`;
+    const cfOutflow = {
+      id: `cf_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+      voucherCode: cashflowVoucherCode,
+      type: 'outflow',
+      channel: 'bank_transfer',
+      category: 'supplier_po',
+      title: `Nhập kho từ phiếu ${invoiceNumber} (${supplierName})`,
+      amountVnd: totalCostVnd,
+      referenceCode: invoiceNumber,
+      counterparty: supplierName,
+      actorName,
+      entryDate: now.slice(0, 10),
+      note: `Nhập kho tự động từ AI Đọc phiếu · Cộng tồn ${updatedCount} mã cũ, thêm ${createdCount} mã mới.`,
+      createdAt: now,
+    };
+    writeJsonFile(CASHFLOW_FILE, [cfOutflow, ...cashflowList].slice(0, 600));
+  }
+
+  res.status(201).json({
+    updatedCount,
+    createdCount,
+    totalCostVnd,
+    cashflowVoucherCode,
+    items: nextInventory,
+  });
+});
+
+// ============================================================================
+// POS CASH REGISTER SHIFT OPEN / CLOSE & DENOMINATION RECONCILIATION
+// ============================================================================
+
+function computeShiftCashWindow(openedAt: string, closedAt?: string) {
+  const startMs = Date.parse(openedAt) || 0;
+  const endMs = closedAt ? Date.parse(closedAt) || Date.now() : Date.now();
+  const receipts = readJsonFile<Array<Record<string, unknown>>>(POS_RECEIPTS_FILE, []);
+  const returns = readJsonFile<Array<Record<string, unknown>>>(RETURNS_FILE, []);
+
+  let cashSalesVnd = 0;
+  for (const r of receipts) {
+    if (String(r.paymentMethod) !== 'cash') continue;
+    const t = Date.parse(String(r.createdAt || '')) || 0;
+    if (t >= startMs && t <= endMs) {
+      cashSalesVnd += Math.max(0, Number(r.totalVnd) || 0);
+    }
+  }
+
+  let cashRefundsVnd = 0;
+  for (const ret of returns) {
+    if (String(ret.refundChannel) !== 'cash') continue;
+    const t = Date.parse(String(ret.createdAt || '')) || 0;
+    if (t >= startMs && t <= endMs) {
+      cashRefundsVnd += Math.max(0, Number(ret.refundAmountVnd) || 0);
+    }
+  }
+
+  return { cashSalesVnd, cashRefundsVnd };
+}
+
+app.get('/api/pos/shifts', (_req, res) => {
+  const list = readJsonFile<Array<Record<string, unknown>>>(POS_SHIFTS_FILE, []);
+  const enriched = list.map((sh) => {
+    if (sh.status === 'open') {
+      const { cashSalesVnd, cashRefundsVnd } = computeShiftCashWindow(String(sh.openedAt || ''));
+      const opening = Number(sh.openingFloatVnd) || 0;
+      return {
+        ...sh,
+        cashSalesVnd,
+        cashRefundsVnd,
+        expectedCashVnd: Math.max(0, opening + cashSalesVnd - cashRefundsVnd),
+      };
+    }
+    return sh;
+  });
+  const activeShift = enriched.find((s) => s.status === 'open') || null;
+  res.json({ activeShift, items: enriched });
+});
+
+app.post('/api/pos/shifts/open', (req, res) => {
+  const body = req.body || {};
+  const cashierName = String(body.cashierName || 'Thu ngân').trim().slice(0, 80);
+  const openingFloatVnd = Math.max(0, Math.round(Number(body.openingFloatVnd) || 0));
+  const list = readJsonFile<Array<Record<string, unknown>>>(POS_SHIFTS_FILE, []);
+
+  const alreadyOpen = list.find((s) => s.status === 'open');
+  if (alreadyOpen) {
+    res.status(400).json({ error: `Đang có ca mở (${alreadyOpen.shiftCode}). Vui lòng chốt ca hiện tại trước.` });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const shift = {
+    id: `shf_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    shiftCode: `CA-${now.slice(5, 10).replace('-', '')}-${Date.now().toString().slice(-3)}`,
+    cashierName,
+    status: 'open',
+    openingFloatVnd,
+    cashSalesVnd: 0,
+    cashRefundsVnd: 0,
+    expectedCashVnd: openingFloatVnd,
+    note: String(body.note || '').trim().slice(0, 200),
+    openedAt: now,
+  };
+
+  const next = [shift, ...list].slice(0, 300);
+  writeJsonFile(POS_SHIFTS_FILE, next);
+  res.status(201).json({ activeShift: shift, items: next });
+});
+
+app.post('/api/pos/shifts/:id/close', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const list = readJsonFile<Array<Record<string, unknown>>>(POS_SHIFTS_FILE, []);
+  const target = list.find((s) => String(s.id) === id);
+  if (!target) {
+    res.status(404).json({ error: 'Không tìm thấy ca thu ngân.' });
+    return;
+  }
+  if (target.status === 'closed') {
+    res.status(400).json({ error: 'Ca này đã được chốt trước đó.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const { cashSalesVnd, cashRefundsVnd } = computeShiftCashWindow(String(target.openedAt || ''), now);
+  const opening = Number(target.openingFloatVnd) || 0;
+  const expectedCashVnd = Math.max(0, opening + cashSalesVnd - cashRefundsVnd);
+
+  const denominations: Record<string, number> = {};
+  let countedFromDenoms = 0;
+  if (body.denominations && typeof body.denominations === 'object') {
+    for (const [k, v] of Object.entries(body.denominations as Record<string, unknown>)) {
+      const denom = Number(k);
+      const count = Math.max(0, Math.floor(Number(v) || 0));
+      if (Number.isFinite(denom) && denom > 0) {
+        denominations[String(denom)] = count;
+        countedFromDenoms += denom * count;
+      }
+    }
+  }
+  const countedCashVnd =
+    countedFromDenoms > 0
+      ? countedFromDenoms
+      : Math.max(0, Math.round(Number(body.countedCashVnd) || 0));
+  const varianceVnd = countedCashVnd - expectedCashVnd;
+
+  const closedShift = {
+    ...target,
+    status: 'closed',
+    cashSalesVnd,
+    cashRefundsVnd,
+    expectedCashVnd,
+    countedCashVnd,
+    varianceVnd,
+    denominations,
+    note: String(body.note || target.note || '').trim().slice(0, 240),
+    closedAt: now,
+  };
+
+  const next = list.map((s) => (String(s.id) === id ? closedShift : s));
+  writeJsonFile(POS_SHIFTS_FILE, next);
+  res.json({ item: closedShift, activeShift: null, items: next });
+});
+
+// ============================================================================
+// GIFT VOUCHERS / COUPONS & PREPAID CUSTOMER WALLETS
+// ============================================================================
+
+function getDefaultVouchers() {
+  const future = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'vch_seed_1',
+      code: 'CHAOXUAN10',
+      name: 'Ưu đãi Chào khách mới giảm 10%',
+      discountType: 'percent',
+      value: 10,
+      minOrderVnd: 500000,
+      maxUses: 100,
+      usedCount: 7,
+      expiresAt: future,
+      active: true,
+      createdAt: now,
+    },
+    {
+      id: 'vch_seed_2',
+      code: 'TANG200K',
+      name: 'Phiếu quà tặng trị giá 200.000₫',
+      discountType: 'fixed',
+      value: 200000,
+      minOrderVnd: 1500000,
+      maxUses: 50,
+      usedCount: 3,
+      expiresAt: future,
+      active: true,
+      createdAt: now,
+    },
+  ];
+}
+
+app.get('/api/vouchers', (_req, res) => {
+  const items = readJsonFile(VOUCHERS_FILE, getDefaultVouchers());
+  res.json({ items });
+});
+
+app.post('/api/vouchers', (req, res) => {
+  const body = req.body || {};
+  const code = String(body.code || '').trim().toUpperCase().replace(/[^A-Z0-9-_]/g, '').slice(0, 32);
+  const name = String(body.name || '').trim().slice(0, 120);
+  if (!code || !name) {
+    res.status(400).json({ error: 'Vui lòng nhập mã ưu đãi và tên phiếu.' });
+    return;
+  }
+  const list = readJsonFile<Array<Record<string, unknown>>>(VOUCHERS_FILE, getDefaultVouchers());
+  if (list.some((v) => String(v.code).toUpperCase() === code)) {
+    res.status(400).json({ error: `Mã ưu đãi "${code}" đã tồn tại.` });
+    return;
+  }
+  const discountType = body.discountType === 'fixed' ? 'fixed' : 'percent';
+  const value =
+    discountType === 'percent'
+      ? Math.max(1, Math.min(80, Number(body.value) || 10))
+      : Math.max(1000, Math.round(Number(body.value) || 50000));
+  const record = {
+    id: `vch_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    code,
+    name,
+    discountType,
+    value,
+    minOrderVnd: Math.max(0, Math.round(Number(body.minOrderVnd) || 0)),
+    maxUses: Math.max(1, Math.floor(Number(body.maxUses) || 50)),
+    usedCount: 0,
+    expiresAt:
+      typeof body.expiresAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.expiresAt)
+        ? body.expiresAt
+        : new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+    active: true,
+    createdAt: new Date().toISOString(),
+  };
+  const next = [record, ...list].slice(0, 200);
+  writeJsonFile(VOUCHERS_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+app.patch('/api/vouchers/:id', (req, res) => {
+  const { id } = req.params;
+  const list = readJsonFile<Array<Record<string, unknown>>>(VOUCHERS_FILE, getDefaultVouchers());
+  const next = list.map((v) =>
+    String(v.id) === id ? { ...v, active: Boolean(req.body?.active) } : v
+  );
+  writeJsonFile(VOUCHERS_FILE, next);
+  res.json({ items: next });
+});
+
+app.delete('/api/vouchers/:id', (req, res) => {
+  const { id } = req.params;
+  const list = readJsonFile<Array<{ id: string }>>(VOUCHERS_FILE, getDefaultVouchers());
+  const next = list.filter((v) => v.id !== id);
+  writeJsonFile(VOUCHERS_FILE, next);
+  res.json({ items: next });
+});
+
+app.post('/api/vouchers/redeem', (req, res) => {
+  const body = req.body || {};
+  const code = String(body.code || '').trim().toUpperCase();
+  const orderAmountVnd = Math.max(0, Math.round(Number(body.orderAmountVnd) || 0));
+  const commit = Boolean(body.commit);
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(VOUCHERS_FILE, getDefaultVouchers());
+  const found = list.find((v) => String(v.code).toUpperCase() === code);
+  if (!found) {
+    res.status(404).json({ error: `Không tìm thấy mã ưu đãi "${code}".` });
+    return;
+  }
+  if (!found.active) {
+    res.status(400).json({ error: 'Mã ưu đãi đang tạm ngưng sử dụng.' });
+    return;
+  }
+  const todayStr = new Date().toISOString().slice(0, 10);
+  if (found.expiresAt && String(found.expiresAt) < todayStr) {
+    res.status(400).json({ error: `Mã ưu đãi đã hết hạn (${found.expiresAt}).` });
+    return;
+  }
+  if (Number(found.usedCount || 0) >= Number(found.maxUses || 1)) {
+    res.status(400).json({ error: 'Mã ưu đãi đã hết lượt sử dụng.' });
+    return;
+  }
+  const minOrder = Number(found.minOrderVnd || 0);
+  if (orderAmountVnd < minOrder) {
+    res.status(400).json({
+      error: `Đơn tối thiểu ${minOrder.toLocaleString('vi-VN')}₫ mới áp dụng được mã này.`,
+    });
+    return;
+  }
+
+  const discountVnd =
+    found.discountType === 'fixed'
+      ? Math.min(orderAmountVnd, Number(found.value) || 0)
+      : Math.round((orderAmountVnd * (Number(found.value) || 0)) / 100);
+
+  if (commit) {
+    const next = list.map((v) =>
+      String(v.id) === String(found.id)
+        ? { ...v, usedCount: Number(v.usedCount || 0) + 1 }
+        : v
+    );
+    writeJsonFile(VOUCHERS_FILE, next);
+  }
+
+  res.json({ ok: true, voucher: found, discountVnd });
+});
+
+function getDefaultPrepaidWallets() {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'wal_seed_1',
+      customerName: 'Chị Nguyễn Thảo Nhi (Thẻ Thành Viên Vàng)',
+      customerPhone: '0918445210',
+      balanceVnd: 5500000,
+      totalTopupVnd: 5500000,
+      totalSpentVnd: 0,
+      transactions: [
+        {
+          id: 'wtx_seed_1',
+          kind: 'topup',
+          amountVnd: 5000000,
+          bonusVnd: 500000,
+          referenceCode: 'PT-VI-001',
+          note: 'Nạp thẻ thành viên 5 triệu tặng thêm 10% (500.000₫)',
+          actorName: 'Quản lý',
+          createdAt: now,
+        },
+      ],
+      updatedAt: now,
+    },
+  ];
+}
+
+app.get('/api/prepaid-wallets', (_req, res) => {
+  const items = readJsonFile(PREPAID_WALLETS_FILE, getDefaultPrepaidWallets());
+  res.json({ items });
+});
+
+app.post('/api/prepaid-wallets/topup', (req, res) => {
+  const body = req.body || {};
+  const customerName = String(body.customerName || '').trim().slice(0, 120);
+  const rawPhone = String(body.customerPhone || '').replace(/[^\d+]/g, '').slice(0, 24);
+  const customerPhone = rawPhone.replace(/^\+?84/, '0');
+  const depositVnd = Math.max(0, Math.round(Number(body.depositVnd) || 0));
+  const bonusPct = Math.max(0, Math.min(50, Number(body.bonusPct) || 0));
+  const actorName = String(body.actorName || 'Thu ngân').trim().slice(0, 80);
+  const channelRaw = String(body.channel || 'bank_transfer');
+  const channel = ['cash', 'bank_transfer', 'momo', 'card', 'other'].includes(channelRaw)
+    ? channelRaw
+    : 'bank_transfer';
+
+  if (!customerName || !customerPhone || depositVnd < 10000) {
+    res.status(400).json({ error: 'Vui lòng nhập tên khách, SĐT và số tiền nạp tối thiểu 10.000₫.' });
+    return;
+  }
+
+  const bonusVnd = Math.round((depositVnd * bonusPct) / 100);
+  const totalCredit = depositVnd + bonusVnd;
+  const now = new Date().toISOString();
+
+  // Auto-post Cashflow inflow receipt for real money received
+  const cashflowList = readJsonFile<Array<Record<string, unknown>>>(
+    CASHFLOW_FILE,
+    getDefaultCashflowEntries()
+  );
+  const voucherCode = `PT-VI-${Date.now().toString().slice(-5)}`;
+  const cfEntry = {
+    id: `cf_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    voucherCode,
+    type: 'inflow',
+    channel,
+    category: 'sales_revenue',
+    title: `Khách nạp Ví trả trước (${customerName})`,
+    amountVnd: depositVnd,
+    referenceCode: voucherCode,
+    counterparty: customerName,
+    actorName,
+    entryDate: now.slice(0, 10),
+    note: `Nạp ${depositVnd.toLocaleString('vi-VN')}₫ + tặng ${bonusVnd.toLocaleString('vi-VN')}₫ (${bonusPct}%) vào ví SĐT ${customerPhone}.`,
+    createdAt: now,
+  };
+  writeJsonFile(CASHFLOW_FILE, [cfEntry, ...cashflowList].slice(0, 600));
+
+  const tx = {
+    id: `wtx_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    kind: 'topup',
+    amountVnd: depositVnd,
+    bonusVnd,
+    referenceCode: voucherCode,
+    note: String(body.note || `Nạp ví ${depositVnd.toLocaleString('vi-VN')}₫${bonusVnd > 0 ? ` (+tặng ${bonusVnd.toLocaleString('vi-VN')}₫)` : ''}`).trim().slice(0, 200),
+    actorName,
+    createdAt: now,
+  };
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(
+    PREPAID_WALLETS_FILE,
+    getDefaultPrepaidWallets()
+  );
+  const idx = list.findIndex((w) => String(w.customerPhone) === customerPhone);
+  let next: Array<Record<string, unknown>>;
+  let wallet: Record<string, unknown>;
+
+  if (idx >= 0) {
+    const existing = list[idx];
+    const prevTxs = Array.isArray(existing.transactions) ? existing.transactions : [];
+    wallet = {
+      ...existing,
+      customerName: customerName || existing.customerName,
+      balanceVnd: (Number(existing.balanceVnd) || 0) + totalCredit,
+      totalTopupVnd: (Number(existing.totalTopupVnd) || 0) + totalCredit,
+      transactions: [tx, ...prevTxs].slice(0, 100),
+      updatedAt: now,
+    };
+    next = list.map((w, i) => (i === idx ? wallet : w));
+  } else {
+    wallet = {
+      id: `wal_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+      customerName,
+      customerPhone,
+      balanceVnd: totalCredit,
+      totalTopupVnd: totalCredit,
+      totalSpentVnd: 0,
+      transactions: [tx],
+      updatedAt: now,
+    };
+    next = [wallet, ...list].slice(0, 300);
+  }
+
+  writeJsonFile(PREPAID_WALLETS_FILE, next);
+  res.status(201).json({ wallet, cashflowVoucherCode: voucherCode, items: next });
+});
+
+app.post('/api/prepaid-wallets/deduct', (req, res) => {
+  const body = req.body || {};
+  const customerPhone = String(body.customerPhone || '').replace(/[^\d+]/g, '').replace(/^\+?84/, '0');
+  const amountVnd = Math.max(0, Math.round(Number(body.amountVnd) || 0));
+  const referenceCode = String(body.referenceCode || '').trim().slice(0, 60);
+  const actorName = String(body.actorName || 'Thu ngân').trim().slice(0, 80);
+
+  if (!customerPhone || amountVnd <= 0) {
+    res.status(400).json({ error: 'Thiếu số điện thoại khách hoặc số tiền thanh toán không hợp lệ.' });
+    return;
+  }
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(
+    PREPAID_WALLETS_FILE,
+    getDefaultPrepaidWallets()
+  );
+  const idx = list.findIndex((w) => String(w.customerPhone) === customerPhone);
+  if (idx < 0) {
+    res.status(404).json({ error: `Không tìm thấy Ví trả trước cho SĐT ${customerPhone}.` });
+    return;
+  }
+  const existing = list[idx];
+  const balance = Number(existing.balanceVnd) || 0;
+  if (balance < amountVnd) {
+    res.status(400).json({
+      error: `Số dư ví (${balance.toLocaleString('vi-VN')}₫) không đủ để trừ ${amountVnd.toLocaleString('vi-VN')}₫.`,
+    });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const tx = {
+    id: `wtx_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    kind: 'spend',
+    amountVnd,
+    referenceCode: referenceCode || undefined,
+    note: String(body.note || `Thanh toán đơn ${referenceCode || 'tại quầy'} bằng Ví trả trước`).slice(0, 200),
+    actorName,
+    createdAt: now,
+  };
+  const prevTxs = Array.isArray(existing.transactions) ? existing.transactions : [];
+  const updated = {
+    ...existing,
+    balanceVnd: balance - amountVnd,
+    totalSpentVnd: (Number(existing.totalSpentVnd) || 0) + amountVnd,
+    transactions: [tx, ...prevTxs].slice(0, 100),
+    updatedAt: now,
+  };
+  const next = list.map((w, i) => (i === idx ? updated : w));
+  writeJsonFile(PREPAID_WALLETS_FILE, next);
+  res.json({ ok: true, wallet: updated, items: next });
+});
+
+// ============================================================================
+// INVENTORY STOCKOUT FORECAST & 1-CLICK SMART REORDER PO
+// ============================================================================
+
+app.get('/api/inventory/forecast', (_req, res) => {
+  const products = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+  const receipts = readJsonFile<Array<Record<string, unknown>>>(POS_RECEIPTS_FILE, []);
+  const cutoffMs = Date.now() - 30 * 86400000;
+
+  const soldMap = new Map<string, number>();
+  for (const r of receipts) {
+    const t = Date.parse(String(r.createdAt || '')) || 0;
+    if (t < cutoffMs) continue;
+    const lines = Array.isArray(r.items) ? (r.items as Array<Record<string, unknown>>) : [];
+    for (const ln of lines) {
+      const pid = String(ln.productId || '');
+      const sku = String(ln.sku || '').toUpperCase();
+      const qty = Math.max(0, Number(ln.qty) || 0);
+      if (pid) soldMap.set(pid, (soldMap.get(pid) || 0) + qty);
+      if (sku) soldMap.set(`SKU:${sku}`, (soldMap.get(`SKU:${sku}`) || 0) + qty);
+    }
+  }
+
+  const forecast = products.map((p) => {
+    const rawSold = Math.max(
+      soldMap.get(p.id) || 0,
+      soldMap.get(`SKU:${p.sku.toUpperCase()}`) || 0
+    );
+    // Estimate baseline velocity from threshold when brand-new store has 0 POS receipts yet
+    const effectiveSold30d = rawSold > 0 ? rawSold : Math.max(3, p.lowStockThreshold * 2);
+    const dailyVelocity = Math.round((effectiveSold30d / 30) * 100) / 100;
+    const daysOfCover =
+      dailyVelocity > 0 ? Math.round((p.stock / dailyVelocity) * 10) / 10 : 999;
+    const target30dStock = Math.ceil(dailyVelocity * 30 + p.lowStockThreshold);
+    const recommendedOrderQty = Math.max(0, target30dStock - p.stock);
+    const urgency: 'critical' | 'warning' | 'healthy' | 'overstock' =
+      daysOfCover <= 7 || p.stock <= p.lowStockThreshold
+        ? 'critical'
+        : daysOfCover <= 18
+          ? 'warning'
+          : daysOfCover >= 90
+            ? 'overstock'
+            : 'healthy';
+
+    return {
+      productId: p.id,
+      sku: p.sku,
+      name: p.name,
+      category: p.category,
+      unit: p.unit,
+      currentStock: p.stock,
+      costPrice: p.costPrice,
+      salePrice: p.salePrice,
+      sold30d: rawSold,
+      dailyVelocity,
+      daysOfCover,
+      recommendedOrderQty,
+      estimatedPoCostVnd: recommendedOrderQty * p.costPrice,
+      urgency,
+    };
+  });
+
+  forecast.sort((a, b) => a.daysOfCover - b.daysOfCover);
+  res.json({ items: forecast });
+});
+
+app.post('/api/inventory/forecast/create-po', (req, res) => {
+  const body = req.body || {};
+  const supplierName = String(body.supplierName || 'Nhà cung cấp đề xuất tự động').trim().slice(0, 120);
+  const rawItems = Array.isArray(body.items) ? (body.items as Array<Record<string, unknown>>) : [];
+  const items: StoredPurchaseOrderLine[] = rawItems
+    .map((it) => ({
+      productId: it.productId ? String(it.productId) : undefined,
+      sku: String(it.sku || '').trim().slice(0, 36),
+      name: String(it.name || '').trim().slice(0, 140),
+      qty: Math.max(1, Math.floor(Number(it.qty) || 1)),
+      unitCost: Math.max(0, Math.round(Number(it.unitCost) || 0)),
+    }))
+    .filter((x) => x.name.length > 0);
+
+  if (items.length === 0) {
+    res.status(400).json({ error: 'Vui lòng chọn ít nhất 1 mặt hàng cần nhập thêm.' });
+    return;
+  }
+
+  const totalCostVnd = items.reduce((s, it) => s + it.qty * it.unitCost, 0);
+  const now = new Date().toISOString();
+  const po: StoredPurchaseOrder = {
+    id: `po_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    poCode: `PO-DB-${Math.floor(10000 + Math.random() * 90000)}`,
+    supplierId: '',
+    supplierName,
+    items,
+    totalCostVnd,
+    status: 'ordered',
+    paymentStatus: 'unpaid',
+    expectedDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+    notes: 'Tạo tự động từ Dự báo Đứt hàng 30 ngày.',
+    createdAt: now,
+  };
+
+  const list = readJsonFile<StoredPurchaseOrder[]>(PURCHASE_ORDERS_FILE, []);
+  const next = [po, ...list].slice(0, 300);
+  writeJsonFile(PURCHASE_ORDERS_FILE, next);
+  res.status(201).json({ po, items: next });
+});
+
+// ============================================================================
+// AI MEETING MINUTES TO ACTIONABLE CRM TASKS
+// ============================================================================
+
+app.post('/api/ai/meeting-to-tasks', async (req, res) => {
+  try {
+    const transcript = String(req.body?.transcript || '').trim();
+    if (transcript.length < 10) {
+      res.status(400).json({ error: 'Vui lòng dán nội dung ghi chú hoặc biên bản cuộc họp (ít nhất 10 ký tự).' });
+      return;
+    }
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const ai = getGeminiClient();
+    const prompt = `Bạn là trợ lý điều hành doanh nghiệp tại Việt Nam. Hôm nay là ngày ${todayStr}.
+Hãy đọc biên bản/ghi chú cuộc họp sau và tách ra danh sách các đầu việc cụ thể cần thực hiện (tối đa 10 việc).
+Mỗi đầu việc gồm:
+- title: tên đầu việc ngắn gọn, rõ ràng bằng tiếng Việt thuần túy
+- assignee: tên người phụ trách (nếu không nhắc ghi "Nhóm kinh doanh")
+- priority: "high" | "medium" | "low"
+- category: "followup" | "meeting" | "call" | "upsell" | "order"
+- dueDate: ngày hạn hoàn thành dạng YYYY-MM-DD (suy luận hợp lý từ mốc ngày hôm nay ${todayStr})
+- notes: chi tiết ngắn gọn cần lưu ý
+
+Nội dung cuộc họp:
+"""
+${transcript.slice(0, 6000)}
+"""`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            tasks: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  assignee: { type: Type.STRING },
+                  priority: { type: Type.STRING },
+                  category: { type: Type.STRING },
+                  dueDate: { type: Type.STRING },
+                  notes: { type: Type.STRING },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text || '{}').trim());
+    const rawTasks = Array.isArray(parsed.tasks) ? parsed.tasks : [];
+    const tasks = rawTasks
+      .map((tk: Record<string, unknown>) => ({
+        title: String(tk.title || '').trim().slice(0, 160),
+        assignee: String(tk.assignee || 'Nhóm kinh doanh').trim().slice(0, 80),
+        priority: ['high', 'medium', 'low'].includes(String(tk.priority))
+          ? String(tk.priority)
+          : 'medium',
+        category: ['followup', 'meeting', 'call', 'upsell', 'order'].includes(String(tk.category))
+          ? String(tk.category)
+          : 'followup',
+        dueDate:
+          typeof tk.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(tk.dueDate)
+            ? tk.dueDate
+            : new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
+        notes: String(tk.notes || '').trim().slice(0, 240),
+      }))
+      .filter((t: { title: string }) => t.title.length > 0);
+
+    res.json({ tasks });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Lỗi bóc tách đầu việc từ biên bản họp.';
+    res.status(502).json({ error: message });
+  }
+});
+
+function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     // Serve a clean no-op Vite HMR client shim when HMR is disabled so the browser
     // never throws "WebSocket closed without opened" behind Cloud Run reverse proxies.
@@ -12088,12 +13338,24 @@ export class ErrorOverlay {}
       `.trim());
     });
 
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false, ws: false, allowedHosts: true },
-      appType: 'spa',
+    // Boot Vite asynchronously so port 3000 & /api/health respond immediately on cold start.
+    const viteReadyPromise = import('vite')
+      .then(({ createServer: createViteServer }) =>
+        createViteServer({
+          server: { middlewareMode: true, hmr: false, ws: false, allowedHosts: true },
+          appType: 'spa',
+        })
+      )
+      .catch((err) => {
+        console.error('Failed to initialize Vite dev middleware:', err);
+        throw err;
+      });
+
+    app.use((req, res, next) => {
+      viteReadyPromise
+        .then((vite) => vite.middlewares(req, res, next))
+        .catch(next);
     });
-    app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
@@ -12102,8 +13364,12 @@ export class ErrorOverlay {}
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`KovaCRM server running on http://0.0.0.0:${PORT}`);
+  });
+
+  server.on('error', (err) => {
+    console.error('HTTP server failed to bind:', err);
   });
 }
 

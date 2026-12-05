@@ -1659,3 +1659,168 @@ export interface VietQrWebhookLogRecord {
   cashflowVoucherCode?: string;
   receivedAt: string;
 }
+
+export type ReturnDisposition = 'restock' | 'defective';
+
+export interface SalesReturnLineItem {
+  productId?: string;
+  sku: string;
+  name: string;
+  qty: number;
+  unitPriceVnd: number;
+  disposition: ReturnDisposition;
+}
+
+export interface SalesReturnRecord {
+  id: string;
+  returnCode: string;
+  sourceType: 'pos' | 'order';
+  sourceCode: string;
+  customerName: string;
+  customerPhone: string;
+  salesRepName: string;
+  items: SalesReturnLineItem[];
+  refundAmountVnd: number;
+  refundChannel: CashflowChannel;
+  commissionClawbackPct: number;
+  commissionClawbackVnd: number;
+  reason: string;
+  restockedUnits: number;
+  defectiveUnits: number;
+  cashflowVoucherCode?: string;
+  actorName: string;
+  createdAt: string;
+}
+
+export type PromotionRuleType = 'order_threshold_pct' | 'buy_x_get_y' | 'bundle_fixed_vnd';
+
+export interface PromotionRuleRecord {
+  id: string;
+  code: string;
+  name: string;
+  type: PromotionRuleType;
+  active: boolean;
+  minOrderVnd?: number;
+  discountPct?: number;
+  fixedDiscountVnd?: number;
+  buyQty?: number;
+  freeQty?: number;
+  targetSku?: string;
+  targetCategory?: string;
+  description: string;
+  createdAt: string;
+}
+
+export interface ReorderReminderRecord {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  productName: string;
+  sku?: string;
+  cycleDays: number;
+  lastOrderDate: string;
+  nextDueDate: string;
+  estimatedValueVnd: number;
+  notes: string;
+  reorderedCount: number;
+  updatedAt: string;
+}
+
+export interface AiScannedInvoiceLine {
+  sku: string;
+  name: string;
+  unit: string;
+  quantity: number;
+  unitCostVnd: number;
+  matchedProductId?: string;
+}
+
+export interface AiScannedPurchaseInvoice {
+  supplierName: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  totalAmountVnd: number;
+  notes: string;
+  items: AiScannedInvoiceLine[];
+}
+
+export interface PosShiftSessionRecord {
+  id: string;
+  shiftCode: string;
+  cashierName: string;
+  status: 'open' | 'closed';
+  openingFloatVnd: number;
+  cashSalesVnd: number;
+  cashRefundsVnd: number;
+  expectedCashVnd: number;
+  countedCashVnd?: number;
+  varianceVnd?: number;
+  denominations?: Record<string, number>;
+  note?: string;
+  openedAt: string;
+  closedAt?: string;
+}
+
+export interface GiftVoucherRecord {
+  id: string;
+  code: string;
+  name: string;
+  discountType: 'percent' | 'fixed';
+  value: number;
+  minOrderVnd: number;
+  maxUses: number;
+  usedCount: number;
+  expiresAt: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface PrepaidWalletTx {
+  id: string;
+  kind: 'topup' | 'spend';
+  amountVnd: number;
+  bonusVnd?: number;
+  referenceCode?: string;
+  note: string;
+  actorName: string;
+  createdAt: string;
+}
+
+export interface PrepaidWalletRecord {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  balanceVnd: number;
+  totalTopupVnd: number;
+  totalSpentVnd: number;
+  transactions: PrepaidWalletTx[];
+  updatedAt: string;
+}
+
+export interface InventoryForecastItem {
+  productId: string;
+  sku: string;
+  name: string;
+  category: string;
+  unit: string;
+  currentStock: number;
+  costPrice: number;
+  salePrice: number;
+  sold30d: number;
+  dailyVelocity: number;
+  daysOfCover: number;
+  recommendedOrderQty: number;
+  estimatedPoCostVnd: number;
+  urgency: 'critical' | 'warning' | 'healthy' | 'overstock';
+}
+
+export interface AiExtractedMeetingTask {
+  title: string;
+  assignee: string;
+  priority: TaskPriority;
+  category: TaskCategory;
+  dueDate: string;
+  notes: string;
+}
+
+

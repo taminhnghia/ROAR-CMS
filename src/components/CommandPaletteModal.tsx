@@ -166,7 +166,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         id: 'nav_campaigns',
         group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
         title: lang === 'vi' ? 'Chiến dịch & Kịch bản AI' : 'Campaigns & AI Scripts',
-        subtitle: 'AI Sales Scripts · Objection Copilot',
+        subtitle: lang === 'vi' ? 'Kịch bản bán hàng AI · Trợ lý xử lý từ chối' : 'AI Sales Scripts · Objection Copilot',
         icon: MessageSquareText,
         run: () => {
           onNavigate('campaigns');
@@ -176,8 +176,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       {
         id: 'nav_tasks',
         group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-        title: lang === 'vi' ? 'Lịch nhắc việc & Google Calendar' : 'Tasks & Google Calendar',
-        subtitle: `${tasks.filter((t) => !t.completed).length} pending`,
+        title: lang === 'vi' ? 'Lịch nhắc việc & Lịch Google' : 'Tasks & Google Calendar',
+        subtitle: `${tasks.filter((t) => !t.completed).length} ${lang === 'vi' ? 'việc đang chờ' : 'pending'}`,
         icon: CalendarClock,
         run: () => {
           onNavigate('tasks');
@@ -187,8 +187,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       {
         id: 'nav_automation',
         group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-        title: lang === 'vi' ? 'Tự động hóa, RFM Win-Back & Webhook' : 'Automation, RFM Win-Back & Webhooks',
-        subtitle: 'Drip · SLA · RFM · Loyalty',
+        title: lang === 'vi' ? 'Tự động hóa, Chăm lại khách cũ & Kết nối sự kiện' : 'Automation, RFM Win-Back & Webhooks',
+        subtitle: lang === 'vi' ? 'Chăm sóc định kỳ · Cam kết phản hồi · Hạng thành viên' : 'Drip · SLA · RFM · Loyalty',
         icon: Zap,
         run: () => {
           onNavigate('automation');
@@ -200,8 +200,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             {
               id: 'nav_reports',
               group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-              title: lang === 'vi' ? 'Báo cáo Lợi nhuận, KPI & Nhật ký kiểm soát' : 'Profit Reports, KPI & Audit Log',
-              subtitle: 'COGS · Commission · Audit Log',
+              title: lang === 'vi' ? 'Báo cáo Lợi nhuận, Hiệu suất & Nhật ký kiểm soát' : 'Profit Reports, KPI & Audit Log',
+              subtitle: lang === 'vi' ? 'Giá vốn · Hoa hồng · Nhật ký kiểm soát' : 'COGS · Commission · Audit Log',
               icon: BarChart3,
               run: () => {
                 onNavigate('reports');
@@ -213,8 +213,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       {
         id: 'nav_settings',
         group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-        title: lang === 'vi' ? 'Cài đặt hệ thống & 2FA' : 'Settings & 2FA',
-        subtitle: 'Language · Theme · Google Workspace',
+        title: lang === 'vi' ? 'Cài đặt hệ thống & Bảo mật 2 lớp' : 'Settings & 2FA',
+        subtitle: lang === 'vi' ? 'Ngôn ngữ · Giao diện · Đồng bộ Google' : 'Language · Theme · Google Workspace',
         icon: Settings,
         run: () => {
           onNavigate('settings');
