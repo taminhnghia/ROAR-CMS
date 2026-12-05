@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Award,
   Banknote,
   Barcode,
   CheckCircle2,
@@ -24,6 +25,7 @@ import {
 import { formatCurrency } from '../i18n';
 import type {
   Language,
+  LoyaltyMemberRecord,
   PosCartItem,
   PosReceiptRecord,
   PosShiftSessionRecord,
@@ -119,6 +121,8 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
   const [voucherError, setVoucherError] = useState('');
   const [wallets, setWallets] = useState<PrepaidWalletRecord[]>([]);
   const [usePrepaidWallet, setUsePrepaidWallet] = useState(false);
+  const [loyaltyMembers, setLoyaltyMembers] = useState<LoyaltyMemberRecord[]>([]);
+  const [useLoyaltyPoints, setUseLoyaltyPoints] = useState(false);
 
   const barcodeRef = useRef<HTMLInputElement | null>(null);
 
@@ -127,6 +131,15 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d?.items)) setWallets(d.items as PrepaidWalletRecord[]);
+      })
+      .catch(() => {});
+  };
+
+  const loadLoyaltyMembers = () => {
+    fetch('/api/loyalty/members')
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d?.items)) setLoyaltyMembers(d.items as LoyaltyMemberRecord[]);
       })
       .catch(() => {});
   };
@@ -147,6 +160,7 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
       .catch(() => {});
 
     loadWallets();
+    loadLoyaltyMembers();
 
     fetch('/api/pricelists')
       .then((r) => r.json())
@@ -243,16 +257,37 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
     return wallets.find((w) => w.customerPhone === cleanPhone) || null;
   }, [customerPhone, wallets]);
 
+  const matchedLoyalty = useMemo(() => {
+    const cleanPhone = customerPhone.replace(/[^\d+]/g, '').replace(/^\+?84/, '0');
+    if (cleanPhone.length < 8) return null;
+    return loyaltyMembers.find((m) => m.customerPhone === cleanPhone) || null;
+  }, [customerPhone, loyaltyMembers]);
+
   useEffect(() => {
     if (!matchedWallet || matchedWallet.balanceVnd <= 0) {
       setUsePrepaidWallet(false);
     }
   }, [matchedWallet]);
 
+  useEffect(() => {
+    if (!matchedLoyalty || matchedLoyalty.pointsBalance <= 0) {
+      setUseLoyaltyPoints(false);
+    }
+  }, [matchedLoyalty]);
+
   const manualDiscountVnd = Math.round((subtotalVnd * Math.max(0, Math.min(80, discountPct))) / 100);
   const afterBaseDiscounts = Math.max(0, subtotalVnd - manualDiscountVnd - autoPromoResult.savingsVnd);
   const voucherDiscountVnd = appliedVoucher ? Math.min(afterBaseDiscounts, appliedVoucher.discountVnd) : 0;
-  const discountVnd = Math.min(subtotalVnd, manualDiscountVnd + autoPromoResult.savingsVnd + voucherDiscountVnd);
+  const afterVoucherVnd = Math.max(0, afterBaseDiscounts - voucherDiscountVnd);
+  const loyaltyPointsToRedeem =
+    useLoyaltyPoints && matchedLoyalty
+      ? Math.min(matchedLoyalty.pointsBalance, Math.floor(afterVoucherVnd / 1000))
+      : 0;
+  const loyaltyDiscountVnd = loyaltyPointsToRedeem * 1000;
+  const discountVnd = Math.min(
+    subtotalVnd,
+    manualDiscountVnd + autoPromoResult.savingsVnd + voucherDiscountVnd + loyaltyDiscountVnd
+  );
   const totalVnd = Math.max(0, subtotalVnd - discountVnd);
   const walletDeductionVnd =
     usePrepaidWallet && matchedWallet ? Math.min(matchedWallet.balanceVnd, totalVnd) : 0;
@@ -424,9 +459,15 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
     const manualFinalDiscountVnd = Math.round((subtotalVnd * effectiveDiscountPct) / 100);
     const baseRemaining = Math.max(0, subtotalVnd - manualFinalDiscountVnd - autoPromoResult.savingsVnd);
     const finalVoucherDiscountVnd = appliedVoucher ? Math.min(baseRemaining, appliedVoucher.discountVnd) : 0;
+    const afterVoucherRem = Math.max(0, baseRemaining - finalVoucherDiscountVnd);
+    const finalLoyaltyPoints =
+      useLoyaltyPoints && matchedLoyalty
+        ? Math.min(matchedLoyalty.pointsBalance, Math.floor(afterVoucherRem / 1000))
+        : 0;
+    const finalLoyaltyDiscountVnd = finalLoyaltyPoints * 1000;
     const finalDiscountVnd = Math.min(
       subtotalVnd,
-      manualFinalDiscountVnd + autoPromoResult.savingsVnd + finalVoucherDiscountVnd
+      manualFinalDiscountVnd + autoPromoResult.savingsVnd + finalVoucherDiscountVnd + finalLoyaltyDiscountVnd
     );
     const finalTotalVnd = Math.max(0, subtotalVnd - finalDiscountVnd);
     const finalWalletDeductVnd =
@@ -436,6 +477,9 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
     const noteParts = [
       autoPromoResult.best ? `[Khuyến mãi ${autoPromoResult.best.code}]` : '',
       appliedVoucher ? `[Mã ưu đãi ${appliedVoucher.code} -${formatCurrency(finalVoucherDiscountVnd, 'VND')}]` : '',
+      finalLoyaltyPoints > 0
+        ? `[Đổi ${finalLoyaltyPoints} điểm thưởng -${formatCurrency(finalLoyaltyDiscountVnd, 'VND')}]`
+        : '',
       finalWalletDeductVnd > 0
         ? `[Trừ Ví trả trước ${formatCurrency(finalWalletDeductVnd, 'VND')}]`
         : '',
@@ -444,7 +488,11 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
 
     const payload = {
       items: cart,
-      customerName: customerName.trim() || matchedWallet?.customerName || 'Khách lẻ tại quầy',
+      customerName:
+        customerName.trim() ||
+        matchedWallet?.customerName ||
+        matchedLoyalty?.customerName ||
+        'Khách lẻ tại quầy',
       customerPhone: customerPhone.trim(),
       cashierName: actorName,
       discountVnd: finalDiscountVnd,
@@ -542,6 +590,37 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
         loadWallets();
       }
 
+      // Redeem loyalty points if enabled, then earn new points if customer phone provided
+      const cleanCustomerPhone = receipt.customerPhone.replace(/[^\d+]/g, '').replace(/^\+?84/, '0');
+      if (finalLoyaltyPoints > 0 && matchedLoyalty) {
+        await fetch('/api/loyalty/redeem', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            customerPhone: matchedLoyalty.customerPhone,
+            points: finalLoyaltyPoints,
+            referenceCode: receipt.receiptCode,
+            actorName,
+          }),
+        }).catch(() => {});
+      }
+      if (cleanCustomerPhone.length >= 8 && receipt.totalVnd >= 100_000) {
+        await fetch('/api/loyalty/earn', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            customerPhone: cleanCustomerPhone,
+            customerName: receipt.customerName,
+            spendVnd: receipt.totalVnd,
+            referenceCode: receipt.receiptCode,
+            actorName,
+          }),
+        }).catch(() => {});
+        loadLoyaltyMembers();
+      } else if (finalLoyaltyPoints > 0) {
+        loadLoyaltyMembers();
+      }
+
       // Sync order into CRM ledger
       const itemsSummary = cart.map((i) => `${i.name} × ${i.qty}`).join(', ');
       await createOrder(uid, {
@@ -566,11 +645,12 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
       setAppliedVoucher(null);
       setVoucherError('');
       setUsePrepaidWallet(false);
+      setUseLoyaltyPoints(false);
       setReceivedVnd(0);
       setNote('');
       setNotice(
         lang === 'vi'
-          ? `Thanh toán thành công ${receipt.receiptCode} · Đã tự trừ kho & ghi sổ quỹ Thu${finalWalletDeductVnd > 0 ? ` (trừ ví ${formatCurrency(finalWalletDeductVnd, 'VND')})` : ''}!`
+          ? `Thanh toán thành công ${receipt.receiptCode} · Đã tự trừ kho & ghi sổ quỹ Thu${finalWalletDeductVnd > 0 ? ` (trừ ví ${formatCurrency(finalWalletDeductVnd, 'VND')})` : ''}${cleanCustomerPhone.length >= 8 && receipt.totalVnd >= 100_000 ? ' · Đã tích điểm thành viên' : ''}!`
           : `Completed ${receipt.receiptCode} · Stock deducted & Cashflow recorded!`
       );
     } catch (err) {
@@ -1012,6 +1092,39 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
                 {walletDeductionVnd > 0 && (
                   <span className="font-mono-num font-bold text-indigo-700 dark:text-indigo-300 shrink-0">
                     -{formatCurrency(walletDeductionVnd, 'VND')}
+                  </span>
+                )}
+              </label>
+            )}
+
+            {/* Matched Loyalty Member Points Redemption */}
+            {matchedLoyalty && matchedLoyalty.pointsBalance > 0 && (
+              <label className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/30 px-3 py-2 text-xs cursor-pointer">
+                <div className="flex items-center gap-2 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={useLoyaltyPoints}
+                    onChange={(e) => setUseLoyaltyPoints(e.target.checked)}
+                    className="rounded border-amber-400"
+                  />
+                  <Award className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="font-semibold text-amber-900 dark:text-amber-200 truncate">
+                      {lang === 'vi'
+                        ? `Đổi điểm Thành viên (${matchedLoyalty.customerName})`
+                        : `Redeem Points (${matchedLoyalty.customerName})`}
+                    </div>
+                    <div className="text-[10px] text-amber-700 dark:text-amber-300 font-mono-num">
+                      {lang === 'vi' ? 'Đang có:' : 'Balance:'}{' '}
+                      {matchedLoyalty.pointsBalance.toLocaleString('vi-VN')}{' '}
+                      {lang === 'vi' ? 'điểm' : 'pts'} (≈{' '}
+                      {formatCurrency(matchedLoyalty.pointsBalance * 1000, 'VND')})
+                    </div>
+                  </div>
+                </div>
+                {loyaltyDiscountVnd > 0 && (
+                  <span className="font-mono-num font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                    -{formatCurrency(loyaltyDiscountVnd, 'VND')}
                   </span>
                 )}
               </label>

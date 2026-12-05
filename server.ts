@@ -90,6 +90,11 @@ const REORDER_REMINDERS_FILE = path.join(UPLOADS_DIR, 'reorder-reminders.json');
 const POS_SHIFTS_FILE = path.join(UPLOADS_DIR, 'pos-shifts.json');
 const VOUCHERS_FILE = path.join(UPLOADS_DIR, 'gift-vouchers.json');
 const PREPAID_WALLETS_FILE = path.join(UPLOADS_DIR, 'prepaid-wallets.json');
+const LOYALTY_MEMBERS_FILE = path.join(UPLOADS_DIR, 'loyalty-members.json');
+const CONSIGNMENTS_FILE = path.join(UPLOADS_DIR, 'consignments.json');
+const PACKING_SESSIONS_FILE = path.join(UPLOADS_DIR, 'packing-sessions.json');
+const HANDOVER_MANIFESTS_FILE = path.join(UPLOADS_DIR, 'handover-manifests.json');
+const OBJECTION_PLAYBOOK_FILE = path.join(UPLOADS_DIR, 'objection-playbook.json');
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
@@ -8928,6 +8933,11 @@ app.get('/api/admin/backup', (_req, res) => {
       posShifts: readJsonFile(POS_SHIFTS_FILE, []),
       giftVouchers: readJsonFile(VOUCHERS_FILE, []),
       prepaidWallets: readJsonFile(PREPAID_WALLETS_FILE, []),
+      loyaltyMembers: readJsonFile(LOYALTY_MEMBERS_FILE, []),
+      consignments: readJsonFile(CONSIGNMENTS_FILE, []),
+      packingSessions: readJsonFile(PACKING_SESSIONS_FILE, []),
+      handoverManifests: readJsonFile(HANDOVER_MANIFESTS_FILE, []),
+      objectionPlaybook: readJsonFile(OBJECTION_PLAYBOOK_FILE, []),
     },
   };
   res.json(snapshot);
@@ -9001,6 +9011,11 @@ app.post('/api/admin/restore', (req, res) => {
     ['posShifts', POS_SHIFTS_FILE, 300],
     ['giftVouchers', VOUCHERS_FILE, 200],
     ['prepaidWallets', PREPAID_WALLETS_FILE, 300],
+    ['loyaltyMembers', LOYALTY_MEMBERS_FILE, 500],
+    ['consignments', CONSIGNMENTS_FILE, 300],
+    ['packingSessions', PACKING_SESSIONS_FILE, 500],
+    ['handoverManifests', HANDOVER_MANIFESTS_FILE, 300],
+    ['objectionPlaybook', OBJECTION_PLAYBOOK_FILE, 200],
   ];
 
   for (const [key, filePath, maxLen] of arrayStoreMap) {
@@ -13298,6 +13313,679 @@ ${transcript.slice(0, 6000)}
     const message = err instanceof Error ? err.message : 'Lỗi bóc tách đầu việc từ biên bản họp.';
     res.status(502).json({ error: message });
   }
+});
+
+// ============================================================================
+// LOYALTY MEMBERSHIP TIERS & POINTS ENGINE
+// ============================================================================
+
+const LOYALTY_EARN_STEP_VND = 100_000; // 100.000đ chi tiêu = 1 điểm thưởng
+const LOYALTY_POINT_VALUE_VND = 1_000; // 1 điểm quy đổi = 1.000đ giảm giá
+
+function computeLoyaltyTier(lifetimeSpendVnd: number): 'new' | 'silver' | 'gold' | 'diamond' {
+  if (lifetimeSpendVnd >= 30_000_000) return 'diamond';
+  if (lifetimeSpendVnd >= 10_000_000) return 'gold';
+  if (lifetimeSpendVnd >= 3_000_000) return 'silver';
+  return 'new';
+}
+
+function getDefaultLoyaltyMembers() {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'loy_demo_1',
+      customerName: 'Chị Nguyễn Thảo Vy',
+      customerPhone: '0909123456',
+      tier: 'gold',
+      pointsBalance: 165,
+      lifetimePoints: 215,
+      lifetimeSpendVnd: 18_500_000,
+      ordersCount: 9,
+      transactions: [
+        {
+          id: 'ltx_1',
+          kind: 'earn',
+          points: 45,
+          amountVnd: 4_500_000,
+          referenceCode: 'DH-2026-112',
+          note: 'Tích điểm tự động khi hoàn tất đơn hàng',
+          actorName: 'Thu ngân',
+          createdAt: now,
+        },
+      ],
+      updatedAt: now,
+    },
+    {
+      id: 'loy_demo_2',
+      customerName: 'Anh Trần Minh Quân',
+      customerPhone: '0918777888',
+      tier: 'diamond',
+      pointsBalance: 380,
+      lifetimePoints: 460,
+      lifetimeSpendVnd: 42_000_000,
+      ordersCount: 16,
+      transactions: [
+        {
+          id: 'ltx_2',
+          kind: 'earn',
+          points: 80,
+          amountVnd: 8_000_000,
+          referenceCode: 'DH-2026-105',
+          note: 'Tích điểm đơn nhập sỉ tháng này',
+          actorName: 'Quản lý',
+          createdAt: now,
+        },
+      ],
+      updatedAt: now,
+    },
+    {
+      id: 'loy_demo_3',
+      customerName: 'Chị Lê Hương Giang',
+      customerPhone: '0977333444',
+      tier: 'silver',
+      pointsBalance: 52,
+      lifetimePoints: 52,
+      lifetimeSpendVnd: 5_200_000,
+      ordersCount: 4,
+      transactions: [],
+      updatedAt: now,
+    },
+  ];
+}
+
+app.get('/api/loyalty/members', (_req, res) => {
+  const items = readJsonFile(LOYALTY_MEMBERS_FILE, getDefaultLoyaltyMembers());
+  res.json({
+    rules: {
+      earnStepVnd: LOYALTY_EARN_STEP_VND,
+      pointValueVnd: LOYALTY_POINT_VALUE_VND,
+      tiers: [
+        { id: 'new', name: 'Thành viên mới', minSpendVnd: 0, bonusPct: 0 },
+        { id: 'silver', name: 'Hạng Bạc', minSpendVnd: 3_000_000, bonusPct: 3 },
+        { id: 'gold', name: 'Hạng Vàng', minSpendVnd: 10_000_000, bonusPct: 5 },
+        { id: 'diamond', name: 'Hạng Kim Cương', minSpendVnd: 30_000_000, bonusPct: 8 },
+      ],
+    },
+    items,
+  });
+});
+
+app.post('/api/loyalty/earn', (req, res) => {
+  const body = req.body || {};
+  const customerPhone = String(body.customerPhone || '')
+    .replace(/[^\d+]/g, '')
+    .replace(/^\+?84/, '0');
+  const customerName = String(body.customerName || 'Khách thành viên').trim().slice(0, 100);
+  const spendVnd = Math.max(0, Math.round(Number(body.spendVnd) || 0));
+  const customPoints = Number.isFinite(Number(body.points)) ? Math.round(Number(body.points)) : null;
+  const referenceCode = String(body.referenceCode || '').trim().slice(0, 60);
+  const actorName = String(body.actorName || 'Thu ngân').trim().slice(0, 80);
+
+  if (customerPhone.length < 8) {
+    res.status(400).json({ error: 'Vui lòng nhập số điện thoại khách hàng hợp lệ (tối thiểu 8 số).' });
+    return;
+  }
+
+  const earnedPoints =
+    customPoints !== null ? Math.max(0, customPoints) : Math.max(1, Math.floor(spendVnd / LOYALTY_EARN_STEP_VND));
+  const list = readJsonFile<Array<Record<string, unknown>>>(
+    LOYALTY_MEMBERS_FILE,
+    getDefaultLoyaltyMembers()
+  );
+  const now = new Date().toISOString();
+  const tx = {
+    id: `ltx_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    kind: 'earn',
+    points: earnedPoints,
+    amountVnd: spendVnd,
+    referenceCode: referenceCode || undefined,
+    note: String(body.note || `Tích +${earnedPoints} điểm từ đơn hàng ${referenceCode || 'mới'}`).slice(0, 180),
+    actorName,
+    createdAt: now,
+  };
+
+  const idx = list.findIndex((m) => String(m.customerPhone) === customerPhone);
+  let member: Record<string, unknown>;
+  let next: Array<Record<string, unknown>>;
+
+  if (idx >= 0) {
+    const existing = list[idx];
+    const nextSpend = (Number(existing.lifetimeSpendVnd) || 0) + spendVnd;
+    const prevTxs = Array.isArray(existing.transactions) ? existing.transactions : [];
+    member = {
+      ...existing,
+      customerName: customerName || String(existing.customerName || ''),
+      tier: computeLoyaltyTier(nextSpend),
+      pointsBalance: (Number(existing.pointsBalance) || 0) + earnedPoints,
+      lifetimePoints: (Number(existing.lifetimePoints) || 0) + earnedPoints,
+      lifetimeSpendVnd: nextSpend,
+      ordersCount: (Number(existing.ordersCount) || 0) + (spendVnd > 0 ? 1 : 0),
+      transactions: [tx, ...prevTxs].slice(0, 100),
+      updatedAt: now,
+    };
+    next = list.map((item, i) => (i === idx ? member : item));
+  } else {
+    member = {
+      id: `loy_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+      customerName,
+      customerPhone,
+      tier: computeLoyaltyTier(spendVnd),
+      pointsBalance: earnedPoints,
+      lifetimePoints: earnedPoints,
+      lifetimeSpendVnd: spendVnd,
+      ordersCount: spendVnd > 0 ? 1 : 0,
+      transactions: [tx],
+      updatedAt: now,
+    };
+    next = [member, ...list].slice(0, 500);
+  }
+
+  writeJsonFile(LOYALTY_MEMBERS_FILE, next);
+  res.status(201).json({ member, earnedPoints, items: next });
+});
+
+app.post('/api/loyalty/redeem', (req, res) => {
+  const body = req.body || {};
+  const customerPhone = String(body.customerPhone || '')
+    .replace(/[^\d+]/g, '')
+    .replace(/^\+?84/, '0');
+  const pointsToRedeem = Math.max(0, Math.round(Number(body.points) || 0));
+  const referenceCode = String(body.referenceCode || '').trim().slice(0, 60);
+  const actorName = String(body.actorName || 'Thu ngân').trim().slice(0, 80);
+
+  if (customerPhone.length < 8 || pointsToRedeem <= 0) {
+    res.status(400).json({ error: 'Vui lòng nhập số điện thoại và số điểm muốn quy đổi hợp lệ.' });
+    return;
+  }
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(
+    LOYALTY_MEMBERS_FILE,
+    getDefaultLoyaltyMembers()
+  );
+  const idx = list.findIndex((m) => String(m.customerPhone) === customerPhone);
+  if (idx < 0) {
+    res.status(404).json({ error: `Chưa có hồ sơ thành viên cho số điện thoại ${customerPhone}.` });
+    return;
+  }
+  const existing = list[idx];
+  const currentPts = Number(existing.pointsBalance) || 0;
+  if (currentPts < pointsToRedeem) {
+    res.status(400).json({ error: `Khách chỉ còn ${currentPts} điểm, không đủ để trừ ${pointsToRedeem} điểm.` });
+    return;
+  }
+
+  const discountVnd = pointsToRedeem * LOYALTY_POINT_VALUE_VND;
+  const now = new Date().toISOString();
+  const tx = {
+    id: `ltx_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    kind: 'redeem',
+    points: -pointsToRedeem,
+    amountVnd: discountVnd,
+    referenceCode: referenceCode || undefined,
+    note: String(
+      body.note || `Quy đổi ${pointsToRedeem} điểm giảm ${discountVnd.toLocaleString('vi-VN')}đ`
+    ).slice(0, 180),
+    actorName,
+    createdAt: now,
+  };
+  const prevTxs = Array.isArray(existing.transactions) ? existing.transactions : [];
+  const updated = {
+    ...existing,
+    pointsBalance: currentPts - pointsToRedeem,
+    transactions: [tx, ...prevTxs].slice(0, 100),
+    updatedAt: now,
+  };
+  const next = list.map((item, i) => (i === idx ? updated : item));
+  writeJsonFile(LOYALTY_MEMBERS_FILE, next);
+  res.json({ member: updated, discountVnd, items: next });
+});
+
+// ============================================================================
+// CONSIGNMENT INVENTORY & PARTNER SETTLEMENT
+// ============================================================================
+
+function getDefaultConsignments() {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'csg_demo_1',
+      code: 'KG-2026-001',
+      partnerName: 'Hệ thống Spa Hoa Sen (Quận 3)',
+      partnerPhone: '0903888999',
+      partnerAddress: '142 Võ Văn Tần, Quận 3, TP.HCM',
+      commissionPct: 20,
+      status: 'active',
+      items: [
+        {
+          productId: 'prod_1',
+          sku: 'KV-CAPHE-01',
+          name: 'Cà phê Hạt Rang Mộc Thượng Hạng',
+          unitPrice: 290_000,
+          sentQty: 30,
+          soldQty: 12,
+          returnedQty: 0,
+        },
+      ],
+      totalDispatchedVnd: 8_700_000,
+      totalSettledVnd: 2_784_000,
+      notes: 'Đối soát và chốt doanh thu vào ngày 25 hằng tháng.',
+      dispatchedAt: now,
+    },
+  ];
+}
+
+app.get('/api/consignments', (_req, res) => {
+  const items = readJsonFile(CONSIGNMENTS_FILE, getDefaultConsignments());
+  res.json({ items });
+});
+
+app.post('/api/consignments', (req, res) => {
+  const body = req.body || {};
+  const partnerName = String(body.partnerName || '').trim().slice(0, 120);
+  const partnerPhone = String(body.partnerPhone || '').trim().slice(0, 30);
+  const partnerAddress = String(body.partnerAddress || '').trim().slice(0, 180);
+  const commissionPct = Math.max(0, Math.min(60, Number(body.commissionPct) || 0));
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+
+  if (!partnerName || rawItems.length === 0) {
+    res.status(400).json({ error: 'Vui lòng nhập tên điểm bán nhận ký gửi và chọn ít nhất 1 sản phẩm.' });
+    return;
+  }
+
+  const inventory = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+  const lines = rawItems
+    .slice(0, 40)
+    .map((it: Record<string, unknown>) => {
+      const productId = String(it.productId || '');
+      const sentQty = Math.max(1, Math.min(9999, Math.round(Number(it.sentQty) || 1)));
+      const invIdx = inventory.findIndex((p) => p.id === productId || p.sku === String(it.sku || ''));
+      const matched = invIdx >= 0 ? inventory[invIdx] : null;
+      if (invIdx >= 0) {
+        inventory[invIdx] = {
+          ...inventory[invIdx],
+          stock: Math.max(0, Number(inventory[invIdx].stock || 0) - sentQty),
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      return {
+        productId: matched?.id || productId,
+        sku: matched?.sku || String(it.sku || 'KG').toUpperCase(),
+        name: matched?.name || String(it.name || 'Sản phẩm ký gửi').slice(0, 140),
+        unitPrice: Math.max(0, Math.round(Number(it.unitPrice ?? matched?.salePrice ?? 0))),
+        sentQty,
+        soldQty: 0,
+        returnedQty: 0,
+      };
+    });
+
+  writeJsonFile(INVENTORY_FILE, inventory);
+
+  const now = new Date().toISOString();
+  const record = {
+    id: `csg_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    code: `KG-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`,
+    partnerName,
+    partnerPhone,
+    partnerAddress,
+    commissionPct,
+    status: 'active',
+    items: lines,
+    totalDispatchedVnd: lines.reduce(
+      (s: number, l: { unitPrice: number; sentQty: number }) => s + l.unitPrice * l.sentQty,
+      0
+    ),
+    totalSettledVnd: 0,
+    notes: String(body.notes || '').trim().slice(0, 240),
+    dispatchedAt: now,
+  };
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(CONSIGNMENTS_FILE, getDefaultConsignments());
+  const next = [record, ...list].slice(0, 300);
+  writeJsonFile(CONSIGNMENTS_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+app.post('/api/consignments/:id/settle', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const updates = Array.isArray(body.updates) ? body.updates : [];
+  const actorName = String(body.actorName || 'Kế toán kho').trim().slice(0, 80);
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(CONSIGNMENTS_FILE, getDefaultConsignments());
+  const idx = list.findIndex((c) => String(c.id) === id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Không tìm thấy phiếu ký gửi.' });
+    return;
+  }
+
+  const current = list[idx];
+  const commissionPct = Math.max(0, Math.min(60, Number(current.commissionPct) || 0));
+  const currentItems = Array.isArray(current.items)
+    ? (current.items as Array<Record<string, unknown>>)
+    : [];
+  const inventory = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+
+  let incrementalSoldVnd = 0;
+  let incrementalReturnedUnits = 0;
+
+  const updatedItems = currentItems.map((line) => {
+    const sku = String(line.sku || '');
+    const match = updates.find((u: Record<string, unknown>) => String(u.sku || '') === sku);
+    if (!match) return line;
+
+    const sentQty = Number(line.sentQty) || 0;
+    const prevSold = Number(line.soldQty) || 0;
+    const prevReturned = Number(line.returnedQty) || 0;
+    const remaining = Math.max(0, sentQty - prevSold - prevReturned);
+
+    const addSold = Math.max(0, Math.min(remaining, Math.round(Number(match.addSoldQty) || 0)));
+    const addReturn = Math.max(
+      0,
+      Math.min(remaining - addSold, Math.round(Number(match.addReturnedQty) || 0))
+    );
+
+    incrementalSoldVnd += addSold * (Number(line.unitPrice) || 0);
+    if (addReturn > 0) {
+      incrementalReturnedUnits += addReturn;
+      const invIdx = inventory.findIndex(
+        (p) => p.id === String(line.productId || '') || p.sku === sku
+      );
+      if (invIdx >= 0) {
+        inventory[invIdx] = {
+          ...inventory[invIdx],
+          stock: Number(inventory[invIdx].stock || 0) + addReturn,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+    }
+
+    return {
+      ...line,
+      soldQty: prevSold + addSold,
+      returnedQty: prevReturned + addReturn,
+    };
+  });
+
+  if (incrementalReturnedUnits > 0) {
+    writeJsonFile(INVENTORY_FILE, inventory);
+  }
+
+  const netReceivableVnd = Math.round(incrementalSoldVnd * (1 - commissionPct / 100));
+  const now = new Date().toISOString();
+  let cashflowVoucherCode = '';
+
+  if (netReceivableVnd > 0) {
+    const cf = readJsonFile<Array<Record<string, unknown>>>(CASHFLOW_FILE, []);
+    cashflowVoucherCode = `PT-KG-${Date.now().toString().slice(-6)}`;
+    const entry = {
+      id: `cf_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+      voucherCode: cashflowVoucherCode,
+      kind: 'inflow',
+      category: 'Quyết toán hàng ký gửi',
+      amountVnd: netReceivableVnd,
+      channel: 'bank',
+      note: `Quyết toán ký gửi ${current.code} (${current.partnerName}) — đã trừ hoa hồng ${commissionPct}%`,
+      actorName,
+      createdAt: now,
+    };
+    writeJsonFile(CASHFLOW_FILE, [entry, ...cf].slice(0, 600));
+  }
+
+  const totalRemaining = updatedItems.reduce(
+    (s, l) => s + Math.max(0, (Number(l.sentQty) || 0) - (Number(l.soldQty) || 0) - (Number(l.returnedQty) || 0)),
+    0
+  );
+  const nextStatus =
+    totalRemaining === 0 ? 'settled' : netReceivableVnd > 0 || incrementalReturnedUnits > 0 ? 'partial' : String(current.status);
+
+  const updatedRecord = {
+    ...current,
+    items: updatedItems,
+    status: nextStatus,
+    totalSettledVnd: (Number(current.totalSettledVnd) || 0) + netReceivableVnd,
+    lastSettledAt: now,
+  };
+  const next = list.map((c, i) => (i === idx ? updatedRecord : c));
+  writeJsonFile(CONSIGNMENTS_FILE, next);
+  res.json({
+    item: updatedRecord,
+    netReceivableVnd,
+    returnedUnits: incrementalReturnedUnits,
+    cashflowVoucherCode,
+    items: next,
+  });
+});
+
+// ============================================================================
+// PACKING VERIFICATION STATION & CARRIER HANDOVER MANIFESTS
+// ============================================================================
+
+app.get('/api/packing/sessions', (_req, res) => {
+  const items = readJsonFile(PACKING_SESSIONS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/packing/sessions', (req, res) => {
+  const body = req.body || {};
+  const orderCode = String(body.orderCode || '').trim().toUpperCase().slice(0, 40);
+  if (!orderCode) {
+    res.status(400).json({ error: 'Vui lòng nhập hoặc quét mã đơn hàng cần đóng gói.' });
+    return;
+  }
+
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  const items = rawItems.slice(0, 50).map((it: Record<string, unknown>) => ({
+    sku: String(it.sku || 'SP').trim().toUpperCase().slice(0, 40),
+    name: String(it.name || 'Sản phẩm').trim().slice(0, 140),
+    expectedQty: Math.max(1, Math.round(Number(it.expectedQty) || 1)),
+    scannedQty: Math.max(0, Math.round(Number(it.scannedQty) || 0)),
+  }));
+
+  const now = new Date().toISOString();
+  const record = {
+    id: `pck_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    packCode: `DG-${Date.now().toString().slice(-6)}`,
+    orderCode,
+    customerName: String(body.customerName || 'Khách hàng').trim().slice(0, 100),
+    customerPhone: String(body.customerPhone || '').trim().slice(0, 30),
+    carrier: String(body.carrier || 'Giao Hàng Nhanh').trim().slice(0, 60),
+    weightGrams: Math.max(50, Math.round(Number(body.weightGrams) || 500)),
+    dimensionsCm: String(body.dimensionsCm || '20x15x10').trim().slice(0, 40),
+    items,
+    packerName: String(body.packerName || 'Nhân viên kho').trim().slice(0, 80),
+    status: 'packed',
+    packedAt: now,
+  };
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(PACKING_SESSIONS_FILE, []);
+  const next = [record, ...list].slice(0, 500);
+  writeJsonFile(PACKING_SESSIONS_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+app.get('/api/packing/manifests', (_req, res) => {
+  const items = readJsonFile(HANDOVER_MANIFESTS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/packing/manifests', (req, res) => {
+  const body = req.body || {};
+  const sessionIds = Array.isArray(body.sessionIds) ? body.sessionIds.map(String) : [];
+  const carrier = String(body.carrier || 'Giao Hàng Nhanh').trim().slice(0, 60);
+  const driverName = String(body.driverName || '').trim().slice(0, 100);
+  const driverPhone = String(body.driverPhone || '').trim().slice(0, 30);
+  const createdBy = String(body.createdBy || 'Thủ kho').trim().slice(0, 80);
+
+  if (sessionIds.length === 0) {
+    res.status(400).json({ error: 'Vui lòng chọn ít nhất 1 kiện hàng đã đóng để lập biên bản bàn giao.' });
+    return;
+  }
+
+  const sessions = readJsonFile<Array<Record<string, unknown>>>(PACKING_SESSIONS_FILE, []);
+  const picked = sessions.filter((s) => sessionIds.includes(String(s.id)));
+  if (picked.length === 0) {
+    res.status(404).json({ error: 'Không tìm thấy kiện hàng hợp lệ.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const manifestCode = `BG-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(100 + Math.random() * 900)}`;
+  const manifest = {
+    id: `mnf_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    manifestCode,
+    carrier,
+    driverName: driverName || 'Nhân viên nhận hàng',
+    driverPhone,
+    parcelCount: picked.length,
+    totalWeightGrams: picked.reduce((s, p) => s + (Number(p.weightGrams) || 0), 0),
+    packCodes: picked.map((p) => String(p.packCode)),
+    orderCodes: picked.map((p) => String(p.orderCode)),
+    createdBy,
+    createdAt: now,
+  };
+
+  const nextSessions = sessions.map((s) =>
+    sessionIds.includes(String(s.id)) ? { ...s, status: 'handed_over', manifestCode } : s
+  );
+  writeJsonFile(PACKING_SESSIONS_FILE, nextSessions);
+
+  const manifests = readJsonFile<Array<Record<string, unknown>>>(HANDOVER_MANIFESTS_FILE, []);
+  const nextManifests = [manifest, ...manifests].slice(0, 300);
+  writeJsonFile(HANDOVER_MANIFESTS_FILE, nextManifests);
+
+  res.status(201).json({ manifest, manifests: nextManifests, sessions: nextSessions });
+});
+
+// ============================================================================
+// SALES OBJECTION-HANDLING PLAYBOOK
+// ============================================================================
+
+function getDefaultObjectionPlaybook() {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'obj_1',
+      category: 'price',
+      objectionTitle: 'Khách chê giá cao hơn chỗ khác',
+      customerQuote: 'Sao bên em bán đắt hơn mấy shop trên mạng vậy?',
+      recommendedReply:
+        'Dạ em rất hiểu anh/chị quan tâm đến chi phí ạ. Bên em chỉ nhập lô hàng chính hãng có tem kiểm định và bảo hành 1 đổi 1 tận nơi trong 30 ngày nên chi phí đầu vào cao hơn hàng trôi nổi một chút, nhưng tính ra dùng bền và an toàn hơn hẳn ạ.',
+      followUpQuestion: 'Nếu em áp thêm gói ưu đãi khách mới hoặc tặng kèm sản phẩm dùng thử thì anh/chị lấy trước 1 bộ trải nghiệm nhé?',
+      usedCount: 18,
+      wonCount: 11,
+      createdBy: 'Trưởng nhóm kinh doanh',
+      updatedAt: now,
+    },
+    {
+      id: 'obj_2',
+      category: 'think_more',
+      objectionTitle: 'Khách nói để suy nghĩ hoặc hỏi người nhà',
+      customerQuote: 'Để anh/chị suy nghĩ thêm, tối về hỏi lại chồng/vợ rồi báo nhé.',
+      recommendedReply:
+        'Dạ vâng, mua hàng cẩn thận là rất đúng ạ. Để anh/chị trao đổi với gia đình nhanh gọn nhất, em gửi sẵn bảng tóm tắt công dụng, giá trọn gói và chính sách đổi trả vào Zalo để mình đưa người nhà xem một phút là rõ ngay nhé.',
+      followUpQuestion: 'Anh/chị đang còn băn khoăn nhất về phần giá hay về thời gian sử dụng để em ghi chú rõ luôn trong bảng gửi kèm ạ?',
+      usedCount: 24,
+      wonCount: 13,
+      createdBy: 'Trưởng nhóm kinh doanh',
+      updatedAt: now,
+    },
+    {
+      id: 'obj_3',
+      category: 'shipping',
+      objectionTitle: 'Khách xin miễn phí giao hàng',
+      customerQuote: 'Đơn này có miễn phí vận chuyển không em, mất phí ship thì thôi.',
+      recommendedReply:
+        'Dạ với đơn từ 500.000đ trở lên bên em hỗ trợ miễn phí giao hàng toàn quốc ạ. Đơn hiện tại của mình chỉ thiếu một chút nữa thôi, anh/chị ghép thêm 1 món nhỏ dùng kèm vừa tiết kiệm được phí vận chuyển vừa có thêm sản phẩm tiện dùng.',
+      followUpQuestion: 'Em gợi ý nhanh 2 món hay được mua kèm giá rất mềm để đơn mình đủ chuẩn miễn phí giao luôn nhé?',
+      usedCount: 31,
+      wonCount: 22,
+      createdBy: 'Nhóm tư vấn',
+      updatedAt: now,
+    },
+    {
+      id: 'obj_4',
+      category: 'trust',
+      objectionTitle: 'Khách ngại mua lần đầu, sợ hàng không như hình',
+      customerQuote: 'Mua trên mạng sợ nhận hàng không giống quảng cáo lắm em ơi.',
+      recommendedReply:
+        'Dạ anh/chị hoàn toàn yên tâm ạ! Bên em cho mở hộp kiểm tra hàng trước khi thanh toán cho nhân viên giao hàng. Nếu mở ra thấy không đúng mô tả hoặc không ưng ý, anh/chị từ chối nhận ngay mà không tốn một đồng phí nào ạ.',
+      followUpQuestion: 'Em chụp ảnh thật lô hàng mới xuất kho hôm nay và lên đơn kiểm hàng trước khi thanh toán cho mình nhé?',
+      usedCount: 15,
+      wonCount: 10,
+      createdBy: 'Trưởng nhóm kinh doanh',
+      updatedAt: now,
+    },
+  ];
+}
+
+app.get('/api/playbooks/objections', (_req, res) => {
+  const items = readJsonFile(OBJECTION_PLAYBOOK_FILE, getDefaultObjectionPlaybook());
+  res.json({ items });
+});
+
+app.post('/api/playbooks/objections', (req, res) => {
+  const body = req.body || {};
+  const objectionTitle = String(body.objectionTitle || '').trim().slice(0, 140);
+  const recommendedReply = String(body.recommendedReply || '').trim().slice(0, 1200);
+  if (!objectionTitle || !recommendedReply) {
+    res.status(400).json({ error: 'Vui lòng nhập tình huống từ chối và câu trả lời gợi ý.' });
+    return;
+  }
+
+  const validCats = ['price', 'think_more', 'competitor', 'shipping', 'trust'];
+  const category = validCats.includes(String(body.category)) ? String(body.category) : 'price';
+  const now = new Date().toISOString();
+  const record = {
+    id: `obj_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    category,
+    objectionTitle,
+    customerQuote: String(body.customerQuote || '').trim().slice(0, 300),
+    recommendedReply,
+    followUpQuestion: String(body.followUpQuestion || '').trim().slice(0, 400),
+    usedCount: 0,
+    wonCount: 0,
+    createdBy: String(body.createdBy || 'Nhóm kinh doanh').trim().slice(0, 80),
+    updatedAt: now,
+  };
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(
+    OBJECTION_PLAYBOOK_FILE,
+    getDefaultObjectionPlaybook()
+  );
+  const next = [record, ...list].slice(0, 200);
+  writeJsonFile(OBJECTION_PLAYBOOK_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+app.post('/api/playbooks/objections/:id/track', (req, res) => {
+  const { id } = req.params;
+  const outcome = String(req.body?.outcome || 'used');
+  const list = readJsonFile<Array<Record<string, unknown>>>(
+    OBJECTION_PLAYBOOK_FILE,
+    getDefaultObjectionPlaybook()
+  );
+  const next = list.map((item) => {
+    if (String(item.id) !== id) return item;
+    return {
+      ...item,
+      usedCount: (Number(item.usedCount) || 0) + 1,
+      wonCount: (Number(item.wonCount) || 0) + (outcome === 'won' ? 1 : 0),
+      updatedAt: new Date().toISOString(),
+    };
+  });
+  writeJsonFile(OBJECTION_PLAYBOOK_FILE, next);
+  res.json({ items: next });
+});
+
+app.delete('/api/playbooks/objections/:id', (req, res) => {
+  const { id } = req.params;
+  const list = readJsonFile<Array<{ id: string }>>(
+    OBJECTION_PLAYBOOK_FILE,
+    getDefaultObjectionPlaybook()
+  );
+  const next = list.filter((item) => item.id !== id);
+  writeJsonFile(OBJECTION_PLAYBOOK_FILE, next);
+  res.json({ items: next });
 });
 
 function startServer() {

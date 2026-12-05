@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Award,
+  BookOpen,
   Camera,
   Check,
   Copy,
@@ -66,6 +67,7 @@ import { LeadScoringRoutingPanel } from './LeadScoringRoutingPanel';
 import { FieldSalesCheckinPanel } from './FieldSalesCheckinPanel';
 import { SalesSquadsPanel } from './SalesSquadsPanel';
 import { VisionFieldScannerPanel } from './VisionFieldScannerPanel';
+import { ObjectionPlaybookPanel } from './ObjectionPlaybookPanel';
 
 interface LeadsViewProps {
   uid: string;
@@ -127,7 +129,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
 
   const salesTeam = useMemo(() => loadSalesTeam(), [teamTick, squads]);
 
-  const [viewMode, setViewMode] = useState<'table' | 'pipeline' | 'scoring' | 'field' | 'vision' | 'squads'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'pipeline' | 'scoring' | 'field' | 'vision' | 'squads' | 'playbook'>('table');
   const [searchQuery, setSearchQuery] = useState('');
   const [segmentFilter, setSegmentFilter] = useState<'all' | LeadSegment>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | OutreachStatus>('all');
@@ -595,6 +597,17 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
               <Camera className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
               <span>{lang === 'vi' ? 'Quét Camera AI' : 'AI Vision Scan'}</span>
             </button>
+            <button
+              onClick={() => setViewMode('playbook')}
+              className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                viewMode === 'playbook'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span>{lang === 'vi' ? 'Kịch bản Từ chối' : 'Objections'}</span>
+            </button>
           </div>
         </div>
 
@@ -766,6 +779,11 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
           lang={lang}
           effectiveRole={effectiveRole}
           leads={filteredLeads}
+        />
+      ) : viewMode === 'playbook' ? (
+        <ObjectionPlaybookPanel
+          lang={lang}
+          actorName={actorName || 'Nhóm kinh doanh'}
         />
       ) : viewMode === 'table' ? (
         <div className="rounded-2xl sm:rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">

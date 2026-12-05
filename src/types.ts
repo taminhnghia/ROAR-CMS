@@ -1823,4 +1823,114 @@ export interface AiExtractedMeetingTask {
   notes: string;
 }
 
+export type MemberLoyaltyTier = 'new' | 'silver' | 'gold' | 'diamond';
+
+export interface LoyaltyPointTx {
+  id: string;
+  kind: 'earn' | 'redeem' | 'adjust';
+  points: number;
+  amountVnd: number;
+  referenceCode?: string;
+  note: string;
+  actorName: string;
+  createdAt: string;
+}
+
+export interface LoyaltyMemberRecord {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  tier: MemberLoyaltyTier;
+  pointsBalance: number;
+  lifetimePoints: number;
+  lifetimeSpendVnd: number;
+  ordersCount: number;
+  transactions: LoyaltyPointTx[];
+  updatedAt: string;
+}
+
+export interface ConsignmentLine {
+  productId: string;
+  sku: string;
+  name: string;
+  unitPrice: number;
+  sentQty: number;
+  soldQty: number;
+  returnedQty: number;
+}
+
+export interface ConsignmentRecord {
+  id: string;
+  code: string;
+  partnerName: string;
+  partnerPhone: string;
+  partnerAddress: string;
+  commissionPct: number;
+  status: 'active' | 'partial' | 'settled';
+  items: ConsignmentLine[];
+  totalDispatchedVnd: number;
+  totalSettledVnd: number;
+  notes: string;
+  dispatchedAt: string;
+  lastSettledAt?: string;
+}
+
+export interface PackingItemCheck {
+  sku: string;
+  name: string;
+  expectedQty: number;
+  scannedQty: number;
+}
+
+export interface PackingSessionRecord {
+  id: string;
+  packCode: string;
+  orderCode: string;
+  customerName: string;
+  customerPhone: string;
+  carrier: string;
+  weightGrams: number;
+  dimensionsCm: string;
+  items: PackingItemCheck[];
+  packerName: string;
+  status: 'packed' | 'handed_over';
+  manifestCode?: string;
+  packedAt: string;
+}
+
+export interface HandoverManifestRecord {
+  id: string;
+  manifestCode: string;
+  carrier: string;
+  driverName: string;
+  driverPhone: string;
+  parcelCount: number;
+  totalWeightGrams: number;
+  packCodes: string[];
+  orderCodes: string[];
+  createdBy: string;
+  createdAt: string;
+}
+
+export type ObjectionCategory =
+  | 'price'
+  | 'think_more'
+  | 'competitor'
+  | 'shipping'
+  | 'trust';
+
+export interface ObjectionScriptRecord {
+  id: string;
+  category: ObjectionCategory;
+  objectionTitle: string;
+  customerQuote: string;
+  recommendedReply: string;
+  followUpQuestion: string;
+  usedCount: number;
+  wonCount: number;
+  createdBy: string;
+  updatedAt: string;
+}
+
+
 

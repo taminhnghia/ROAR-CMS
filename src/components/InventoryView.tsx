@@ -10,6 +10,7 @@ import {
   Save,
   ScanBarcode,
   Sparkles,
+  Store,
   Trash2,
   TrendingDown,
   Volume2,
@@ -27,6 +28,7 @@ import { MultiWarehousePanel } from './MultiWarehousePanel';
 import { PromotionsEnginePanel } from './PromotionsEnginePanel';
 import { AiInvoiceScannerPanel } from './AiInvoiceScannerPanel';
 import { StockoutForecastPanel } from './StockoutForecastPanel';
+import { ConsignmentPanel } from './ConsignmentPanel';
 import { useStaffPermissions } from '../utils/staffPermissions';
 
 interface InventoryViewProps {
@@ -44,7 +46,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 }) => {
   const perms = useStaffPermissions(effectiveRole);
   const [invTab, setInvTab] = useState<
-    'stock' | 'pricelists' | 'promotions' | 'suppliers' | 'forecast' | 'ai_scan' | 'stocktake' | 'warehouses'
+    'stock' | 'pricelists' | 'promotions' | 'suppliers' | 'forecast' | 'consignment' | 'ai_scan' | 'stocktake' | 'warehouses'
   >('stock');
   const [expiringBatchesCount, setExpiringBatchesCount] = useState(0);
 
@@ -299,6 +301,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         </button>
         <button
           type="button"
+          onClick={() => setInvTab('consignment')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            invTab === 'consignment'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Store className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+          <span>{lang === 'vi' ? 'Hàng Ký gửi' : 'Consignment'}</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setInvTab('ai_scan')}
           className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
             invTab === 'ai_scan'
@@ -356,6 +370,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         <StockoutForecastPanel
           lang={lang}
           onJumpToSuppliers={() => setInvTab('suppliers')}
+        />
+      )}
+
+      {invTab === 'consignment' && (
+        <ConsignmentPanel
+          lang={lang}
+          actorName={effectiveRole === 'manager' ? 'Quản lý kho' : 'Thủ kho'}
+          products={products}
+          onRefreshProducts={onRefreshProducts}
         />
       )}
 

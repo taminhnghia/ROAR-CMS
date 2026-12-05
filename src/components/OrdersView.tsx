@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Award,
+  Box,
   Briefcase,
   Building2,
   Check,
@@ -87,6 +89,8 @@ import { ReturnsRefundsPanel } from './ReturnsRefundsPanel';
 import { ReorderRemindersPanel } from './ReorderRemindersPanel';
 import { VouchersWalletsPanel } from './VouchersWalletsPanel';
 import { DebtStatementPanel } from './DebtStatementPanel';
+import { LoyaltyMembersPanel } from './LoyaltyMembersPanel';
+import { PackingHandoverPanel } from './PackingHandoverPanel';
 import { exportSingleOrderInvoicePdf } from '../utils/quotePdfGenerator';
 import { recordAuditLog } from '../utils/operationsHelpers';
 
@@ -167,7 +171,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     | 'dealrooms'
     | 'b2b'
     | 'vouchers'
+    | 'loyalty'
     | 'ecommerce'
+    | 'packing'
     | 'routes'
     | 'cashflow'
     | 'aging'
@@ -590,6 +596,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               { id: 'dealrooms', label: lang === 'vi' ? 'Phòng Giao dịch B2B' : 'Deal Rooms', icon: Briefcase },
               { id: 'b2b', label: lang === 'vi' ? 'Cổng Sỉ 24/7' : 'B2B Portal', icon: Store, accent: 'text-blue-600 dark:text-blue-400' },
               { id: 'vouchers', label: lang === 'vi' ? 'Mã ưu đãi & Ví trả trước' : 'Vouchers & Wallets', icon: Ticket, accent: 'text-indigo-600 dark:text-indigo-400' },
+              { id: 'loyalty', label: lang === 'vi' ? 'Hạng Thành viên & Điểm' : 'Loyalty Tiers', icon: Award, accent: 'text-amber-600 dark:text-amber-400' },
             ],
           },
           {
@@ -597,6 +604,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             label: lang === 'vi' ? 'Sàn TMĐT & Giao vận' : 'Marketplaces & Shipping',
             tabs: [
               { id: 'ecommerce', label: lang === 'vi' ? 'Sàn TMĐT & GHN/GHTK' : 'Shopee/TikTok & Shipping', icon: PackageCheck, accent: 'text-orange-600 dark:text-orange-400' },
+              { id: 'packing', label: lang === 'vi' ? 'Đóng gói & Bàn giao' : 'Packing & Handover', icon: Box, accent: 'text-indigo-600 dark:text-indigo-400' },
               { id: 'routes', label: lang === 'vi' ? 'Tuyến Giao Hàng' : 'Delivery Routes', icon: Truck },
             ],
           },
@@ -917,6 +925,19 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
       {orderTab === 'vouchers' && (
         <VouchersWalletsPanel lang={lang} actorName={actorName} />
+      )}
+
+      {orderTab === 'loyalty' && (
+        <LoyaltyMembersPanel lang={lang} actorName={actorName} />
+      )}
+
+      {orderTab === 'packing' && (
+        <PackingHandoverPanel
+          lang={lang}
+          actorName={actorName}
+          orders={orders}
+          products={products}
+        />
       )}
 
       {orderTab === 'statement' && (
