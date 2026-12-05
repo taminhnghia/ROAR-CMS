@@ -45,6 +45,7 @@ import { ChannelAttributionPanel } from './ChannelAttributionPanel';
 import { ForecastCommissionPanel } from './ForecastCommissionPanel';
 import { OkrGoalTreePanel } from './OkrGoalTreePanel';
 import { CohortCrossSellPanel } from './CohortCrossSellPanel';
+import { AdSpendRoiPanel } from './AdSpendRoiPanel';
 
 interface ReportsViewProps {
   uid: string;
@@ -882,6 +883,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Multi-channel Ad Spend & Net Profit */}
+      <AdSpendRoiPanel lang={lang} actorName={profile.displayName || 'Quản trị'} />
 
       {/* Operational Audit Log */}
       <AuditLogPanel lang={lang} />

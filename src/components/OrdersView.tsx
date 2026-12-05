@@ -15,12 +15,14 @@ import {
   FileSignature,
   FileSpreadsheet,
   FileText,
+  HandCoins,
   Mail,
   PackageCheck,
   Phone,
   Plus,
   Printer,
   QrCode,
+  Radio,
   Repeat,
   ScanLine,
   Search,
@@ -91,6 +93,8 @@ import { VouchersWalletsPanel } from './VouchersWalletsPanel';
 import { DebtStatementPanel } from './DebtStatementPanel';
 import { LoyaltyMembersPanel } from './LoyaltyMembersPanel';
 import { PackingHandoverPanel } from './PackingHandoverPanel';
+import { LiveSessionHubPanel } from './LiveSessionHubPanel';
+import { CollaboratorCommissionPanel } from './CollaboratorCommissionPanel';
 import { exportSingleOrderInvoicePdf } from '../utils/quotePdfGenerator';
 import { recordAuditLog } from '../utils/operationsHelpers';
 
@@ -166,6 +170,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
   type OrderSubTab =
     | 'ledger'
+    | 'live_sessions'
     | 'quotes'
     | 'reorders'
     | 'dealrooms'
@@ -176,6 +181,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     | 'packing'
     | 'routes'
     | 'cashflow'
+    | 'collaborators'
     | 'aging'
     | 'statement'
     | 'einvoice'
@@ -591,6 +597,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             label: lang === 'vi' ? 'Giao dịch & B2B' : 'Sales & B2B',
             tabs: [
               { id: 'ledger', label: lang === 'vi' ? `Sổ Đơn (${orders.length})` : `Ledger (${orders.length})`, icon: ShoppingBag },
+              { id: 'live_sessions', label: lang === 'vi' ? 'Phiên bán trực tiếp' : 'Live Selling Hub', icon: Radio, accent: 'text-rose-600 dark:text-rose-400' },
               { id: 'quotes', label: lang === 'vi' ? 'Báo giá Ký trực tuyến' : 'Proposals', icon: FileSignature },
               { id: 'reorders', label: lang === 'vi' ? 'Nhắc tái mua định kỳ' : 'Reorder Cycles', icon: Repeat, accent: 'text-blue-600 dark:text-blue-400' },
               { id: 'dealrooms', label: lang === 'vi' ? 'Phòng Giao dịch B2B' : 'Deal Rooms', icon: Briefcase },
@@ -613,6 +620,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             label: lang === 'vi' ? 'Tài chính & Pháp lý' : 'Finance & Legal',
             tabs: [
               { id: 'cashflow', label: lang === 'vi' ? 'Sổ quỹ & Lãi/Lỗ' : 'Cashflow & P&L', icon: Wallet, accent: 'text-emerald-600 dark:text-emerald-400' },
+              { id: 'collaborators', label: lang === 'vi' ? 'Hoa hồng Cộng tác viên' : 'Collaborators', icon: HandCoins, accent: 'text-amber-600 dark:text-amber-400' },
               { id: 'aging', label: lang === 'vi' ? `Công nợ (${unpaidCount})` : `AR Aging (${unpaidCount})`, icon: Clock },
               { id: 'statement', label: lang === 'vi' ? 'Đối chiếu Công nợ' : 'Debt Statement', icon: FileSpreadsheet, accent: 'text-indigo-600 dark:text-indigo-400' },
               { id: 'einvoice', label: lang === 'vi' ? 'HĐĐT ND123 & Ký số' : 'e-Invoice & eContract', icon: FileCheck2, accent: 'text-emerald-600 dark:text-emerald-400' },
@@ -942,6 +950,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
       {orderTab === 'statement' && (
         <DebtStatementPanel lang={lang} orders={orders} />
+      )}
+
+      {orderTab === 'live_sessions' && (
+        <LiveSessionHubPanel lang={lang} actorName={actorName} products={products} />
+      )}
+
+      {orderTab === 'collaborators' && (
+        <CollaboratorCommissionPanel lang={lang} actorName={actorName} />
       )}
 
       {/* Orders Table */}

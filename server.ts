@@ -95,6 +95,14 @@ const CONSIGNMENTS_FILE = path.join(UPLOADS_DIR, 'consignments.json');
 const PACKING_SESSIONS_FILE = path.join(UPLOADS_DIR, 'packing-sessions.json');
 const HANDOVER_MANIFESTS_FILE = path.join(UPLOADS_DIR, 'handover-manifests.json');
 const OBJECTION_PLAYBOOK_FILE = path.join(UPLOADS_DIR, 'objection-playbook.json');
+const PRODUCT_BUNDLES_FILE = path.join(UPLOADS_DIR, 'product-bundles.json');
+const LOT_EXPIRY_FILE = path.join(UPLOADS_DIR, 'lot-expiry-batches.json');
+const SLOW_STOCK_PLANS_FILE = path.join(UPLOADS_DIR, 'slow-stock-plans.json');
+const LIVE_SESSIONS_FILE = path.join(UPLOADS_DIR, 'live-sessions.json');
+const COLLABORATORS_FILE = path.join(UPLOADS_DIR, 'collaborator-commissions.json');
+const AD_SPEND_FILE = path.join(UPLOADS_DIR, 'ad-spend-records.json');
+const FIXED_ASSETS_FILE = path.join(UPLOADS_DIR, 'fixed-assets-maintenance.json');
+const STAFF_ADVANCES_FILE = path.join(UPLOADS_DIR, 'staff-advances.json');
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
@@ -8938,6 +8946,14 @@ app.get('/api/admin/backup', (_req, res) => {
       packingSessions: readJsonFile(PACKING_SESSIONS_FILE, []),
       handoverManifests: readJsonFile(HANDOVER_MANIFESTS_FILE, []),
       objectionPlaybook: readJsonFile(OBJECTION_PLAYBOOK_FILE, []),
+      productBundles: readJsonFile(PRODUCT_BUNDLES_FILE, []),
+      lotExpiryBatches: readJsonFile(LOT_EXPIRY_FILE, []),
+      slowStockPlans: readJsonFile(SLOW_STOCK_PLANS_FILE, []),
+      liveSessions: readJsonFile(LIVE_SESSIONS_FILE, []),
+      collaborators: readJsonFile(COLLABORATORS_FILE, []),
+      adSpend: readJsonFile(AD_SPEND_FILE, []),
+      fixedAssets: readJsonFile(FIXED_ASSETS_FILE, []),
+      staffAdvances: readJsonFile(STAFF_ADVANCES_FILE, []),
     },
   };
   res.json(snapshot);
@@ -9016,6 +9032,14 @@ app.post('/api/admin/restore', (req, res) => {
     ['packingSessions', PACKING_SESSIONS_FILE, 500],
     ['handoverManifests', HANDOVER_MANIFESTS_FILE, 300],
     ['objectionPlaybook', OBJECTION_PLAYBOOK_FILE, 200],
+    ['productBundles', PRODUCT_BUNDLES_FILE, 200],
+    ['lotExpiryBatches', LOT_EXPIRY_FILE, 500],
+    ['slowStockPlans', SLOW_STOCK_PLANS_FILE, 200],
+    ['liveSessions', LIVE_SESSIONS_FILE, 200],
+    ['collaborators', COLLABORATORS_FILE, 300],
+    ['adSpend', AD_SPEND_FILE, 500],
+    ['fixedAssets', FIXED_ASSETS_FILE, 300],
+    ['staffAdvances', STAFF_ADVANCES_FILE, 400],
   ];
 
   for (const [key, filePath, maxLen] of arrayStoreMap) {
@@ -13986,6 +14010,1043 @@ app.delete('/api/playbooks/objections/:id', (req, res) => {
   const next = list.filter((item) => item.id !== id);
   writeJsonFile(OBJECTION_PLAYBOOK_FILE, next);
   res.json({ items: next });
+});
+
+// ---------------------------------------------------------------------------
+// 1. PRODUCT BUNDLES & BOM STOCK DEDUCTION (/api/bundles)
+// ---------------------------------------------------------------------------
+function getDefaultBundles() {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'bnd_default_1',
+      code: 'BG-CHAM-SOC-01',
+      name: 'Bộ Quà Tặng Chăm Sóc Toàn Diện Kova',
+      components: [
+        { productId: 'prod_1', sku: 'KV-001', name: 'Tinh chất Phục hồi 50ml', qty: 1, unitCostVnd: 420000, unitRetailVnd: 790000 },
+        { productId: 'prod_2', sku: 'KV-002', name: 'Kem Dưỡng Ẩm Chuyên sâu', qty: 1, unitCostVnd: 290000, unitRetailVnd: 560000 },
+      ],
+      bundlePriceVnd: 1190000,
+      giftNote: 'Tặng kèm túi quà cao cấp & thiệp chúc mừng',
+      soldCount: 14,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
+app.get('/api/bundles', (_req, res) => {
+  const items = readJsonFile(PRODUCT_BUNDLES_FILE, getDefaultBundles());
+  res.json({ items });
+});
+
+app.post('/api/bundles', (req, res) => {
+  const body = req.body || {};
+  const name = String(body.name || '').trim().slice(0, 120);
+  const components = Array.isArray(body.components) ? body.components : [];
+  if (!name || components.length === 0) {
+    res.status(400).json({ error: 'Vui lòng nhập tên bộ sản phẩm và chọn ít nhất 1 thành phần.' });
+    return;
+  }
+  const now = new Date().toISOString();
+  const normalizedComponents = components.map((c: Record<string, unknown>) => ({
+    productId: String(c.productId || ''),
+    sku: String(c.sku || '').trim().slice(0, 40),
+    name: String(c.name || '').trim().slice(0, 100),
+    qty: Math.max(1, Math.round(Number(c.qty) || 1)),
+    unitCostVnd: Math.max(0, Math.round(Number(c.unitCostVnd) || 0)),
+    unitRetailVnd: Math.max(0, Math.round(Number(c.unitRetailVnd) || 0)),
+  }));
+  const record = {
+    id: `bnd_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    code: String(body.code || `BG-${Math.floor(1000 + Math.random() * 9000)}`).trim().toUpperCase().slice(0, 32),
+    name,
+    components: normalizedComponents,
+    bundlePriceVnd: Math.max(0, Math.round(Number(body.bundlePriceVnd) || 0)),
+    giftNote: String(body.giftNote || '').trim().slice(0, 160),
+    soldCount: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const list = readJsonFile<Array<Record<string, unknown>>>(PRODUCT_BUNDLES_FILE, getDefaultBundles());
+  const next = [record, ...list].slice(0, 200);
+  writeJsonFile(PRODUCT_BUNDLES_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+app.post('/api/bundles/:id/sell', (req, res) => {
+  const { id } = req.params;
+  const qtySold = Math.max(1, Math.round(Number(req.body?.qty) || 1));
+  const actorName = String(req.body?.actorName || 'Thu ngân quầy').trim().slice(0, 80);
+  const list = readJsonFile<Array<Record<string, unknown>>>(PRODUCT_BUNDLES_FILE, getDefaultBundles());
+  const bundle = list.find((b) => String(b.id) === id);
+  if (!bundle) {
+    res.status(404).json({ error: 'Không tìm thấy bộ sản phẩm.' });
+    return;
+  }
+
+  const comps = Array.isArray(bundle.components)
+    ? (bundle.components as Array<{ productId: string; sku: string; qty: number }>)
+    : [];
+  const inventory = readJsonFile<Array<Record<string, unknown>>>(INVENTORY_FILE, []);
+  for (const c of comps) {
+    const prod = inventory.find(
+      (p) => (c.productId && String(p.id) === c.productId) || (c.sku && String(p.sku) === c.sku)
+    );
+    if (prod) {
+      prod.stock = Math.max(0, (Number(prod.stock) || 0) - c.qty * qtySold);
+      prod.updatedAt = new Date().toISOString();
+    }
+  }
+  writeJsonFile(INVENTORY_FILE, inventory);
+
+  const revenueVnd = Math.max(0, (Number(bundle.bundlePriceVnd) || 0) * qtySold);
+  if (revenueVnd > 0) {
+    const cf = readJsonFile<Array<Record<string, unknown>>>(CASHFLOW_FILE, []);
+    cf.unshift({
+      id: `cf_bnd_${Date.now().toString(36)}`,
+      type: 'inflow',
+      category: 'Bán bộ sản phẩm gộp',
+      channel: 'cash',
+      amount: revenueVnd,
+      note: `Xuất bán ${qtySold} bộ "${String(bundle.name)}" (${String(bundle.code)})`,
+      actorName,
+      createdAt: new Date().toISOString(),
+    });
+    writeJsonFile(CASHFLOW_FILE, cf.slice(0, 600));
+  }
+
+  const next = list.map((b) =>
+    String(b.id) === id
+      ? { ...b, soldCount: (Number(b.soldCount) || 0) + qtySold, updatedAt: new Date().toISOString() }
+      : b
+  );
+  writeJsonFile(PRODUCT_BUNDLES_FILE, next);
+  res.json({ items: next, revenueVnd });
+});
+
+app.delete('/api/bundles/:id', (req, res) => {
+  const { id } = req.params;
+  const list = readJsonFile<Array<{ id: string }>>(PRODUCT_BUNDLES_FILE, getDefaultBundles());
+  const next = list.filter((b) => b.id !== id);
+  writeJsonFile(PRODUCT_BUNDLES_FILE, next);
+  res.json({ items: next });
+});
+
+// ---------------------------------------------------------------------------
+// 2. LOT / BATCH EXPIRY FEFO TRACKING (/api/lot-expiry)
+// ---------------------------------------------------------------------------
+function getDefaultLotExpiry() {
+  const now = new Date();
+  const addDays = (d: number) => new Date(now.getTime() + d * 86400000).toISOString().slice(0, 10);
+  return [
+    {
+      id: 'lot_def_1',
+      lotCode: 'LO-2026-A12',
+      productId: 'prod_1',
+      sku: 'KV-001',
+      productName: 'Tinh chất Phục hồi 50ml',
+      warehouseName: 'Kho Trung tâm TP.HCM',
+      mfgDate: addDays(-340),
+      expiryDate: addDays(22),
+      initialQty: 60,
+      remainingQty: 18,
+      unitCostVnd: 420000,
+      supplierName: 'Nhà máy Dược Mỹ phẩm An Khang',
+      notes: 'Ưu tiên xuất trước trong đợt khuyến mãi tháng này',
+      createdAt: now.toISOString(),
+    },
+    {
+      id: 'lot_def_2',
+      lotCode: 'LO-2026-B08',
+      productId: 'prod_2',
+      sku: 'KV-002',
+      productName: 'Kem Dưỡng Ẩm Chuyên sâu',
+      warehouseName: 'Kho Trung tâm TP.HCM',
+      mfgDate: addDays(-210),
+      expiryDate: addDays(52),
+      initialQty: 80,
+      remainingQty: 34,
+      unitCostVnd: 290000,
+      supplierName: 'Công ty Phân phối Minh Phát',
+      notes: 'Theo dõi cận hạn dưới 60 ngày',
+      createdAt: now.toISOString(),
+    },
+    {
+      id: 'lot_def_3',
+      lotCode: 'LO-2026-C19',
+      productId: 'prod_3',
+      sku: 'KV-003',
+      productName: 'Sữa Rửa Mặt Dịu Nhẹ 150ml',
+      warehouseName: 'Kho Chi nhánh Hà Nội',
+      mfgDate: addDays(-60),
+      expiryDate: addDays(310),
+      initialQty: 120,
+      remainingQty: 95,
+      unitCostVnd: 145000,
+      supplierName: 'Nhà máy Dược Mỹ phẩm An Khang',
+      notes: 'Lô nhập mới hạn dài',
+      createdAt: now.toISOString(),
+    },
+  ];
+}
+
+app.get('/api/lot-expiry', (_req, res) => {
+  const items = readJsonFile(LOT_EXPIRY_FILE, getDefaultLotExpiry());
+  res.json({ items });
+});
+
+app.post('/api/lot-expiry', (req, res) => {
+  const body = req.body || {};
+  const lotCode = String(body.lotCode || '').trim().toUpperCase().slice(0, 40);
+  const productName = String(body.productName || '').trim().slice(0, 120);
+  const expiryDate = String(body.expiryDate || '').trim();
+  if (!lotCode || !productName || !expiryDate) {
+    res.status(400).json({ error: 'Vui lòng nhập số lô, tên sản phẩm và hạn sử dụng.' });
+    return;
+  }
+  const initialQty = Math.max(1, Math.round(Number(body.initialQty) || 1));
+  const record = {
+    id: `lot_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    lotCode,
+    productId: String(body.productId || ''),
+    sku: String(body.sku || 'SP').trim().slice(0, 40),
+    productName,
+    warehouseName: String(body.warehouseName || 'Kho Chính').trim().slice(0, 80),
+    mfgDate: String(body.mfgDate || new Date().toISOString().slice(0, 10)),
+    expiryDate,
+    initialQty,
+    remainingQty: initialQty,
+    unitCostVnd: Math.max(0, Math.round(Number(body.unitCostVnd) || 0)),
+    supplierName: String(body.supplierName || '').trim().slice(0, 100),
+    notes: String(body.notes || '').trim().slice(0, 200),
+    createdAt: new Date().toISOString(),
+  };
+  const list = readJsonFile<Array<Record<string, unknown>>>(LOT_EXPIRY_FILE, getDefaultLotExpiry());
+  const next = [record, ...list].slice(0, 500);
+  writeJsonFile(LOT_EXPIRY_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+app.post('/api/lot-expiry/:id/deduct', (req, res) => {
+  const { id } = req.params;
+  const qty = Math.max(1, Math.round(Number(req.body?.qty) || 1));
+  const list = readJsonFile<Array<Record<string, unknown>>>(LOT_EXPIRY_FILE, getDefaultLotExpiry());
+  const next = list.map((item) => {
+    if (String(item.id) !== id) return item;
+    return {
+      ...item,
+      remainingQty: Math.max(0, (Number(item.remainingQty) || 0) - qty),
+    };
+  });
+  writeJsonFile(LOT_EXPIRY_FILE, next);
+  res.json({ items: next });
+});
+
+app.delete('/api/lot-expiry/:id', (req, res) => {
+  const { id } = req.params;
+  const list = readJsonFile<Array<{ id: string }>>(LOT_EXPIRY_FILE, getDefaultLotExpiry());
+  const next = list.filter((item) => item.id !== id);
+  writeJsonFile(LOT_EXPIRY_FILE, next);
+  res.json({ items: next });
+});
+
+// ---------------------------------------------------------------------------
+// 3. SLOW-MOVING STOCK CAPITAL RELEASE PLANS (/api/slow-stock-plans)
+// ---------------------------------------------------------------------------
+app.get('/api/slow-stock-plans', (_req, res) => {
+  const items = readJsonFile(SLOW_STOCK_PLANS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/slow-stock-plans', (req, res) => {
+  const body = req.body || {};
+  const productName = String(body.productName || '').trim().slice(0, 120);
+  if (!productName) {
+    res.status(400).json({ error: 'Thiếu thông tin sản phẩm cần lập kế hoạch xả kho.' });
+    return;
+  }
+  const record = {
+    id: `ssp_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    productId: String(body.productId || ''),
+    sku: String(body.sku || '').trim().slice(0, 40),
+    productName,
+    stockQty: Math.max(0, Math.round(Number(body.stockQty) || 0)),
+    lockedCapitalVnd: Math.max(0, Math.round(Number(body.lockedCapitalVnd) || 0)),
+    suggestedDiscountPct: Math.max(0, Math.min(80, Math.round(Number(body.suggestedDiscountPct) || 0))),
+    clearancePriceVnd: Math.max(0, Math.round(Number(body.clearancePriceVnd) || 0)),
+    status: String(body.status || 'running'),
+    note: String(body.note || 'Đẩy mạnh bán xả thu hồi vốn gốc').trim().slice(0, 200),
+    createdBy: String(body.createdBy || 'Quản lý kho').trim().slice(0, 80),
+    createdAt: new Date().toISOString(),
+  };
+  const list = readJsonFile<Array<Record<string, unknown>>>(SLOW_STOCK_PLANS_FILE, []);
+  const next = [record, ...list].slice(0, 200);
+  writeJsonFile(SLOW_STOCK_PLANS_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+app.delete('/api/slow-stock-plans/:id', (req, res) => {
+  const { id } = req.params;
+  const list = readJsonFile<Array<{ id: string }>>(SLOW_STOCK_PLANS_FILE, []);
+  const next = list.filter((p) => p.id !== id);
+  writeJsonFile(SLOW_STOCK_PLANS_FILE, next);
+  res.json({ items: next });
+});
+
+// ---------------------------------------------------------------------------
+// 4. LIVE SELLING SESSION & HOLD RESERVATION HUB (/api/live-sessions)
+// ---------------------------------------------------------------------------
+function getDefaultLiveSessions() {
+  const now = Date.now();
+  return [
+    {
+      id: 'live_def_1',
+      code: 'PHIEN-TOI-01',
+      title: 'Phiên bán trực tiếp Ưu đãi Cuối tuần',
+      hostName: 'Ngọc Lan',
+      channelName: 'Phát trực tiếp Trang cửa hàng',
+      holdMinutes: 15,
+      status: 'live',
+      items: [
+        { quickCode: 'M1', productId: 'prod_1', sku: 'KV-001', name: 'Tinh chất Phục hồi 50ml', livePriceVnd: 690000, unitCostVnd: 420000, allocatedQty: 30, claimedQty: 3 },
+        { quickCode: 'M2', productId: 'prod_2', sku: 'KV-002', name: 'Kem Dưỡng Ẩm Chuyên sâu', livePriceVnd: 490000, unitCostVnd: 290000, allocatedQty: 25, claimedQty: 2 },
+      ],
+      claims: [
+        {
+          id: 'clm_def_1',
+          customerName: 'Chị Thanh Trúc',
+          customerPhone: '0912345678',
+          quickCode: 'M1',
+          productName: 'Tinh chất Phục hồi 50ml',
+          qty: 2,
+          unitPriceVnd: 690000,
+          unitCostVnd: 420000,
+          status: 'confirmed',
+          holdExpiresAt: new Date(now + 15 * 60000).toISOString(),
+          createdAt: new Date(now - 20 * 60000).toISOString(),
+        },
+        {
+          id: 'clm_def_2',
+          customerName: 'Chị Mỹ Hạnh',
+          customerPhone: '0987654321',
+          quickCode: 'M2',
+          productName: 'Kem Dưỡng Ẩm Chuyên sâu',
+          qty: 2,
+          unitPriceVnd: 490000,
+          unitCostVnd: 290000,
+          status: 'holding',
+          holdExpiresAt: new Date(now + 12 * 60000).toISOString(),
+          createdAt: new Date(now - 3 * 60000).toISOString(),
+        },
+      ],
+      startedAt: new Date(now - 45 * 60000).toISOString(),
+    },
+  ];
+}
+
+app.get('/api/live-sessions', (_req, res) => {
+  const items = readJsonFile(LIVE_SESSIONS_FILE, getDefaultLiveSessions());
+  res.json({ items });
+});
+
+app.post('/api/live-sessions', (req, res) => {
+  const body = req.body || {};
+  const title = String(body.title || '').trim().slice(0, 120);
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  if (!title || rawItems.length === 0) {
+    res.status(400).json({ error: 'Vui lòng nhập tên phiên và ít nhất 1 mặt hàng gắn mã chốt nhanh.' });
+    return;
+  }
+  const record = {
+    id: `live_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    code: `PHIEN-${Math.floor(100 + Math.random() * 900)}`,
+    title,
+    hostName: String(body.hostName || 'Nhân sự bán hàng').trim().slice(0, 80),
+    channelName: String(body.channelName || 'Phát trực tiếp').trim().slice(0, 80),
+    holdMinutes: Math.max(5, Math.min(120, Math.round(Number(body.holdMinutes) || 15))),
+    status: 'live',
+    items: rawItems.map((it: Record<string, unknown>, idx: number) => ({
+      quickCode: String(it.quickCode || `M${idx + 1}`).trim().toUpperCase().slice(0, 12),
+      productId: String(it.productId || ''),
+      sku: String(it.sku || '').trim().slice(0, 40),
+      name: String(it.name || 'Sản phẩm').trim().slice(0, 100),
+      livePriceVnd: Math.max(0, Math.round(Number(it.livePriceVnd) || 0)),
+      unitCostVnd: Math.max(0, Math.round(Number(it.unitCostVnd) || 0)),
+      allocatedQty: Math.max(1, Math.round(Number(it.allocatedQty) || 10)),
+      claimedQty: 0,
+    })),
+    claims: [],
+    startedAt: new Date().toISOString(),
+  };
+  const list = readJsonFile<Array<Record<string, unknown>>>(LIVE_SESSIONS_FILE, getDefaultLiveSessions());
+  const next = [record, ...list].slice(0, 100);
+  writeJsonFile(LIVE_SESSIONS_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+app.post('/api/live-sessions/:id/claims', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const customerName = String(body.customerName || '').trim().slice(0, 80);
+  const customerPhone = String(body.customerPhone || '').trim().slice(0, 24);
+  const quickCode = String(body.quickCode || '').trim().toUpperCase();
+  const qty = Math.max(1, Math.round(Number(body.qty) || 1));
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(LIVE_SESSIONS_FILE, getDefaultLiveSessions());
+  const session = list.find((s) => String(s.id) === id);
+  if (!session) {
+    res.status(404).json({ error: 'Không tìm thấy phiên bán hàng.' });
+    return;
+  }
+  const sItems = (session.items as Array<Record<string, unknown>>) || [];
+  const target = sItems.find((i) => String(i.quickCode).toUpperCase() === quickCode);
+  if (!target) {
+    res.status(400).json({ error: `Không tìm thấy mã chốt nhanh "${quickCode}" trong phiên này.` });
+    return;
+  }
+  const available = (Number(target.allocatedQty) || 0) - (Number(target.claimedQty) || 0);
+  if (qty > available) {
+    res.status(400).json({ error: `Mã ${quickCode} chỉ còn ${available} suất giữ hàng.` });
+    return;
+  }
+
+  target.claimedQty = (Number(target.claimedQty) || 0) + qty;
+  const holdMins = Number(session.holdMinutes) || 15;
+  const claim = {
+    id: `clm_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    customerName: customerName || 'Khách xem trực tiếp',
+    customerPhone,
+    quickCode,
+    productName: String(target.name || ''),
+    qty,
+    unitPriceVnd: Number(target.livePriceVnd) || 0,
+    unitCostVnd: Number(target.unitCostVnd) || 0,
+    status: 'holding',
+    holdExpiresAt: new Date(Date.now() + holdMins * 60000).toISOString(),
+    createdAt: new Date().toISOString(),
+  };
+  const claims = (session.claims as Array<Record<string, unknown>>) || [];
+  claims.unshift(claim);
+  session.claims = claims;
+  writeJsonFile(LIVE_SESSIONS_FILE, list);
+  res.status(201).json({ claim, items: list });
+});
+
+app.post('/api/live-sessions/:id/claims/:claimId/status', (req, res) => {
+  const { id, claimId } = req.params;
+  const nextStatus = String(req.body?.status || '');
+  if (nextStatus !== 'confirmed' && nextStatus !== 'released') {
+    res.status(400).json({ error: 'Trạng thái cập nhật không hợp lệ.' });
+    return;
+  }
+  const list = readJsonFile<Array<Record<string, unknown>>>(LIVE_SESSIONS_FILE, getDefaultLiveSessions());
+  const session = list.find((s) => String(s.id) === id);
+  if (!session) {
+    res.status(404).json({ error: 'Không tìm thấy phiên bán hàng.' });
+    return;
+  }
+  const claims = (session.claims as Array<Record<string, unknown>>) || [];
+  const claim = claims.find((c) => String(c.id) === claimId);
+  if (!claim) {
+    res.status(404).json({ error: 'Không tìm thấy suất giữ hàng.' });
+    return;
+  }
+  const prevStatus = String(claim.status);
+  if (prevStatus !== nextStatus) {
+    claim.status = nextStatus;
+    if (nextStatus === 'released' && prevStatus === 'holding') {
+      const sItems = (session.items as Array<Record<string, unknown>>) || [];
+      const target = sItems.find((i) => String(i.quickCode) === String(claim.quickCode));
+      if (target) {
+        target.claimedQty = Math.max(0, (Number(target.claimedQty) || 0) - (Number(claim.qty) || 0));
+      }
+    }
+    if (nextStatus === 'confirmed' && prevStatus === 'holding') {
+      const revenueVnd = (Number(claim.unitPriceVnd) || 0) * (Number(claim.qty) || 1);
+      if (revenueVnd > 0) {
+        const cf = readJsonFile<Array<Record<string, unknown>>>(CASHFLOW_FILE, []);
+        cf.unshift({
+          id: `cf_live_${Date.now().toString(36)}`,
+          type: 'inflow',
+          category: 'Thu tiền phiên bán trực tiếp',
+          channel: 'bank',
+          amount: revenueVnd,
+          note: `Chốt đơn ${String(claim.customerName)} · Mã ${String(claim.quickCode)} x${Number(claim.qty)} (${String(session.code)})`,
+          actorName: String(req.body?.actorName || session.hostName || 'Bán hàng'),
+          createdAt: new Date().toISOString(),
+        });
+        writeJsonFile(CASHFLOW_FILE, cf.slice(0, 600));
+      }
+    }
+  }
+  writeJsonFile(LIVE_SESSIONS_FILE, list);
+  res.json({ items: list });
+});
+
+app.post('/api/live-sessions/:id/release-expired', (req, res) => {
+  const { id } = req.params;
+  const list = readJsonFile<Array<Record<string, unknown>>>(LIVE_SESSIONS_FILE, getDefaultLiveSessions());
+  const session = list.find((s) => String(s.id) === id);
+  if (!session) {
+    res.status(404).json({ error: 'Không tìm thấy phiên bán hàng.' });
+    return;
+  }
+  const nowMs = Date.now();
+  let releasedCount = 0;
+  const sItems = (session.items as Array<Record<string, unknown>>) || [];
+  const claims = (session.claims as Array<Record<string, unknown>>) || [];
+  for (const c of claims) {
+    if (String(c.status) === 'holding' && new Date(String(c.holdExpiresAt)).getTime() <= nowMs) {
+      c.status = 'released';
+      releasedCount += 1;
+      const target = sItems.find((i) => String(i.quickCode) === String(c.quickCode));
+      if (target) {
+        target.claimedQty = Math.max(0, (Number(target.claimedQty) || 0) - (Number(c.qty) || 0));
+      }
+    }
+  }
+  writeJsonFile(LIVE_SESSIONS_FILE, list);
+  res.json({ releasedCount, items: list });
+});
+
+// ---------------------------------------------------------------------------
+// 5. COLLABORATOR & REFERRAL COMMISSION LEDGER (/api/collaborators)
+// ---------------------------------------------------------------------------
+function getDefaultCollaborators() {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'ctv_def_1',
+      code: 'CTV-001',
+      name: 'Nguyễn Thu Thảo',
+      phone: '0908112233',
+      tierLabel: 'Cộng tác viên Vàng',
+      commissionType: 'percent',
+      commissionValue: 12,
+      bankInfo: 'Vietcombank · 0071001234567',
+      orders: [
+        {
+          id: 'co_1',
+          orderCode: 'DH-2026-410',
+          customerName: 'Chị Bích Ngọc',
+          orderAmountVnd: 1850000,
+          commissionVnd: 222000,
+          status: 'eligible',
+          createdAt: now,
+        },
+        {
+          id: 'co_2',
+          orderCode: 'DH-2026-425',
+          customerName: 'Anh Quốc Bảo',
+          orderAmountVnd: 920000,
+          commissionVnd: 110400,
+          status: 'pending',
+          createdAt: now,
+        },
+      ],
+      totalPaidVnd: 2450000,
+      createdAt: now,
+    },
+    {
+      id: 'ctv_def_2',
+      code: 'CTV-002',
+      name: 'Trần Minh Quân',
+      phone: '0977334455',
+      tierLabel: 'Đại lý Giới thiệu',
+      commissionType: 'fixed',
+      commissionValue: 80000,
+      bankInfo: 'Techcombank · 190355667788',
+      orders: [
+        {
+          id: 'co_3',
+          orderCode: 'DH-2026-418',
+          customerName: 'Chị Phương Vy',
+          orderAmountVnd: 1200000,
+          commissionVnd: 80000,
+          status: 'eligible',
+          createdAt: now,
+        },
+      ],
+      totalPaidVnd: 960000,
+      createdAt: now,
+    },
+  ];
+}
+
+app.get('/api/collaborators', (_req, res) => {
+  const items = readJsonFile(COLLABORATORS_FILE, getDefaultCollaborators());
+  res.json({ items });
+});
+
+app.post('/api/collaborators', (req, res) => {
+  const body = req.body || {};
+  const name = String(body.name || '').trim().slice(0, 80);
+  const phone = String(body.phone || '').trim().slice(0, 24);
+  if (!name || !phone) {
+    res.status(400).json({ error: 'Vui lòng nhập họ tên và số điện thoại cộng tác viên.' });
+    return;
+  }
+  const commissionType = body.commissionType === 'fixed' ? 'fixed' : 'percent';
+  const commissionValue = Math.max(0, Number(body.commissionValue) || (commissionType === 'percent' ? 10 : 50000));
+  const record = {
+    id: `ctv_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    code: `CTV-${Math.floor(100 + Math.random() * 900)}`,
+    name,
+    phone,
+    tierLabel: String(body.tierLabel || 'Cộng tác viên Chuẩn').trim().slice(0, 60),
+    commissionType,
+    commissionValue,
+    bankInfo: String(body.bankInfo || '').trim().slice(0, 120),
+    orders: [],
+    totalPaidVnd: 0,
+    createdAt: new Date().toISOString(),
+  };
+  const list = readJsonFile<Array<Record<string, unknown>>>(COLLABORATORS_FILE, getDefaultCollaborators());
+  const next = [record, ...list].slice(0, 300);
+  writeJsonFile(COLLABORATORS_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+app.post('/api/collaborators/:id/orders', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const orderAmountVnd = Math.max(0, Math.round(Number(body.orderAmountVnd) || 0));
+  const list = readJsonFile<Array<Record<string, unknown>>>(COLLABORATORS_FILE, getDefaultCollaborators());
+  const collab = list.find((c) => String(c.id) === id);
+  if (!collab) {
+    res.status(404).json({ error: 'Không tìm thấy cộng tác viên.' });
+    return;
+  }
+  const commissionVnd =
+    collab.commissionType === 'fixed'
+      ? Math.round(Number(collab.commissionValue) || 0)
+      : Math.round((orderAmountVnd * (Number(collab.commissionValue) || 0)) / 100);
+  const entry = {
+    id: `co_${Date.now().toString(36)}`,
+    orderCode: String(body.orderCode || `DH-${Math.floor(1000 + Math.random() * 9000)}`).trim().slice(0, 40),
+    customerName: String(body.customerName || 'Khách giới thiệu').trim().slice(0, 80),
+    orderAmountVnd,
+    commissionVnd,
+    status: body.status === 'eligible' ? 'eligible' : 'pending',
+    createdAt: new Date().toISOString(),
+  };
+  const orders = (collab.orders as Array<Record<string, unknown>>) || [];
+  orders.unshift(entry);
+  collab.orders = orders;
+  writeJsonFile(COLLABORATORS_FILE, list);
+  res.status(201).json({ entry, items: list });
+});
+
+app.post('/api/collaborators/:id/settle', (req, res) => {
+  const { id } = req.params;
+  const actorName = String(req.body?.actorName || 'Kế toán').trim().slice(0, 80);
+  const approvePendingToo = Boolean(req.body?.approvePendingToo);
+  const list = readJsonFile<Array<Record<string, unknown>>>(COLLABORATORS_FILE, getDefaultCollaborators());
+  const collab = list.find((c) => String(c.id) === id);
+  if (!collab) {
+    res.status(404).json({ error: 'Không tìm thấy cộng tác viên.' });
+    return;
+  }
+  const now = new Date().toISOString();
+  let paidNow = 0;
+  const orders = (collab.orders as Array<Record<string, unknown>>) || [];
+  for (const ord of orders) {
+    if (ord.status === 'eligible' || (approvePendingToo && ord.status === 'pending')) {
+      paidNow += Number(ord.commissionVnd) || 0;
+      ord.status = 'paid';
+      ord.settledAt = now;
+    }
+  }
+  if (paidNow > 0) {
+    collab.totalPaidVnd = (Number(collab.totalPaidVnd) || 0) + paidNow;
+    const cf = readJsonFile<Array<Record<string, unknown>>>(CASHFLOW_FILE, []);
+    cf.unshift({
+      id: `cf_ctv_${Date.now().toString(36)}`,
+      type: 'outflow',
+      category: 'Chi trả hoa hồng cộng tác viên',
+      channel: 'bank',
+      amount: paidNow,
+      note: `Quyết toán hoa hồng cho ${String(collab.name)} (${String(collab.code)})`,
+      actorName,
+      createdAt: now,
+    });
+    writeJsonFile(CASHFLOW_FILE, cf.slice(0, 600));
+  }
+  writeJsonFile(COLLABORATORS_FILE, list);
+  res.json({ paidNow, items: list });
+});
+
+// ---------------------------------------------------------------------------
+// 6. MULTI-CHANNEL AD SPEND & TRUE BREAKEVEN ROI (/api/ad-spend)
+// ---------------------------------------------------------------------------
+function getDefaultAdSpend() {
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  return [
+    {
+      id: 'ad_def_1',
+      date: today,
+      channel: 'social',
+      campaignName: 'Quảng cáo Bộ chăm sóc da Mùa lễ',
+      spendVnd: 3200000,
+      ordersAttributed: 24,
+      revenueAttributedVnd: 19600000,
+      avgMarginPct: 42,
+      notes: 'Hiệu quả tốt, chi phí mỗi đơn trong ngưỡng an toàn',
+      createdBy: 'Quản trị tiếp thị',
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: 'ad_def_2',
+      date: today,
+      channel: 'short_video',
+      campaignName: 'Video ngắn giới thiệu sản phẩm mới',
+      spendVnd: 2800000,
+      ordersAttributed: 9,
+      revenueAttributedVnd: 6100000,
+      avgMarginPct: 38,
+      notes: 'Cần tối ưu lại nội dung vì chi phí trên đơn đang cao',
+      createdBy: 'Quản trị tiếp thị',
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: 'ad_def_3',
+      date: yesterday,
+      channel: 'search',
+      campaignName: 'Tìm kiếm từ khóa thương hiệu & đại lý',
+      spendVnd: 1450000,
+      ordersAttributed: 14,
+      revenueAttributedVnd: 13800000,
+      avgMarginPct: 45,
+      notes: 'Tỷ lệ chuyển đổi ổn định',
+      createdBy: 'Quản trị tiếp thị',
+      createdAt: new Date().toISOString(),
+    },
+  ];
+}
+
+app.get('/api/ad-spend', (_req, res) => {
+  const items = readJsonFile(AD_SPEND_FILE, getDefaultAdSpend());
+  res.json({ items });
+});
+
+app.post('/api/ad-spend', (req, res) => {
+  const body = req.body || {};
+  const campaignName = String(body.campaignName || '').trim().slice(0, 120);
+  const spendVnd = Math.max(0, Math.round(Number(body.spendVnd) || 0));
+  if (!campaignName || spendVnd <= 0) {
+    res.status(400).json({ error: 'Vui lòng nhập tên chiến dịch và chi phí quảng cáo lớn hơn 0.' });
+    return;
+  }
+  const validChannels = new Set(['social', 'short_video', 'search', 'messaging']);
+  const channel = validChannels.has(String(body.channel)) ? String(body.channel) : 'social';
+  const record = {
+    id: `ad_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    date: String(body.date || new Date().toISOString().slice(0, 10)),
+    channel,
+    campaignName,
+    spendVnd,
+    ordersAttributed: Math.max(0, Math.round(Number(body.ordersAttributed) || 0)),
+    revenueAttributedVnd: Math.max(0, Math.round(Number(body.revenueAttributedVnd) || 0)),
+    avgMarginPct: Math.max(5, Math.min(90, Number(body.avgMarginPct) || 40)),
+    notes: String(body.notes || '').trim().slice(0, 200),
+    createdBy: String(body.createdBy || 'Quản trị').trim().slice(0, 80),
+    createdAt: new Date().toISOString(),
+  };
+  const list = readJsonFile<Array<Record<string, unknown>>>(AD_SPEND_FILE, getDefaultAdSpend());
+  const next = [record, ...list].slice(0, 500);
+  writeJsonFile(AD_SPEND_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+app.delete('/api/ad-spend/:id', (req, res) => {
+  const { id } = req.params;
+  const list = readJsonFile<Array<{ id: string }>>(AD_SPEND_FILE, getDefaultAdSpend());
+  const next = list.filter((i) => i.id !== id);
+  writeJsonFile(AD_SPEND_FILE, next);
+  res.json({ items: next });
+});
+
+// ---------------------------------------------------------------------------
+// 7. FIXED ASSETS, DEPRECIATION & MAINTENANCE SCHEDULE (/api/fixed-assets)
+// ---------------------------------------------------------------------------
+function getDefaultFixedAssets() {
+  const now = new Date();
+  const addDays = (d: number) => new Date(now.getTime() + d * 86400000).toISOString().slice(0, 10);
+  return [
+    {
+      id: 'fa_def_1',
+      assetCode: 'TS-MAY-01',
+      name: 'Bộ Máy tính tiền & Máy in hóa đơn Quầy chính',
+      category: 'Thiết bị bán hàng',
+      location: 'Cửa hàng Quận 1',
+      assigneeName: 'Lê Thu Hà',
+      purchaseDate: addDays(-300),
+      purchasePriceVnd: 18500000,
+      usefulMonths: 36,
+      warrantyUntil: addDays(65),
+      nextMaintenanceDate: addDays(12),
+      status: 'active',
+      maintenanceLogs: [
+        {
+          id: 'ml_1',
+          date: addDays(-90),
+          description: 'Vệ sinh đầu in nhiệt và kiểm tra két tiền',
+          costVnd: 250000,
+          vendorName: 'Kỹ thuật Thiết bị Văn phòng Nam Việt',
+          actorName: 'Hành chính',
+        },
+      ],
+    },
+    {
+      id: 'fa_def_2',
+      assetCode: 'TS-XE-02',
+      name: 'Xe máy Giao hàng Chuyên dụng Kho Tổng',
+      category: 'Phương tiện vận chuyển',
+      location: 'Kho Trung tâm TP.HCM',
+      assigneeName: 'Phạm Hoàng Dũng',
+      purchaseDate: addDays(-420),
+      purchasePriceVnd: 24000000,
+      usefulMonths: 48,
+      warrantyUntil: addDays(180),
+      nextMaintenanceDate: addDays(5),
+      status: 'active',
+      maintenanceLogs: [
+        {
+          id: 'ml_2',
+          date: addDays(-45),
+          description: 'Thay nhớt định kỳ và kiểm tra thắng',
+          costVnd: 320000,
+          vendorName: 'Trạm bảo dưỡng Honda',
+          actorName: 'Quản lý kho',
+        },
+      ],
+    },
+  ];
+}
+
+app.get('/api/fixed-assets', (_req, res) => {
+  const items = readJsonFile(FIXED_ASSETS_FILE, getDefaultFixedAssets());
+  res.json({ items });
+});
+
+app.post('/api/fixed-assets', (req, res) => {
+  const body = req.body || {};
+  const name = String(body.name || '').trim().slice(0, 120);
+  if (!name) {
+    res.status(400).json({ error: 'Vui lòng nhập tên tài sản hoặc thiết bị.' });
+    return;
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  const record = {
+    id: `fa_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    assetCode: String(body.assetCode || `TS-${Math.floor(100 + Math.random() * 900)}`).trim().toUpperCase().slice(0, 32),
+    name,
+    category: String(body.category || 'Thiết bị văn phòng').trim().slice(0, 60),
+    location: String(body.location || 'Trụ sở chính').trim().slice(0, 80),
+    assigneeName: String(body.assigneeName || 'Chưa bàn giao').trim().slice(0, 80),
+    purchaseDate: String(body.purchaseDate || today),
+    purchasePriceVnd: Math.max(0, Math.round(Number(body.purchasePriceVnd) || 0)),
+    usefulMonths: Math.max(6, Math.min(240, Math.round(Number(body.usefulMonths) || 36))),
+    warrantyUntil: String(body.warrantyUntil || today),
+    nextMaintenanceDate: String(body.nextMaintenanceDate || today),
+    status: 'active',
+    maintenanceLogs: [],
+  };
+  const list = readJsonFile<Array<Record<string, unknown>>>(FIXED_ASSETS_FILE, getDefaultFixedAssets());
+  const next = [record, ...list].slice(0, 300);
+  writeJsonFile(FIXED_ASSETS_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+app.post('/api/fixed-assets/:id/maintenance', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const description = String(body.description || '').trim().slice(0, 200);
+  const costVnd = Math.max(0, Math.round(Number(body.costVnd) || 0));
+  if (!description) {
+    res.status(400).json({ error: 'Vui lòng nhập nội dung bảo trì hoặc sửa chữa.' });
+    return;
+  }
+  const list = readJsonFile<Array<Record<string, unknown>>>(FIXED_ASSETS_FILE, getDefaultFixedAssets());
+  const asset = list.find((a) => String(a.id) === id);
+  if (!asset) {
+    res.status(404).json({ error: 'Không tìm thấy tài sản.' });
+    return;
+  }
+  const log = {
+    id: `ml_${Date.now().toString(36)}`,
+    date: String(body.date || new Date().toISOString().slice(0, 10)),
+    description,
+    costVnd,
+    vendorName: String(body.vendorName || 'Đơn vị kỹ thuật').trim().slice(0, 80),
+    actorName: String(body.actorName || 'Hành chính').trim().slice(0, 80),
+  };
+  const logs = (asset.maintenanceLogs as Array<Record<string, unknown>>) || [];
+  logs.unshift(log);
+  asset.maintenanceLogs = logs;
+  if (body.nextMaintenanceDate) {
+    asset.nextMaintenanceDate = String(body.nextMaintenanceDate);
+  }
+  if (costVnd > 0) {
+    const cf = readJsonFile<Array<Record<string, unknown>>>(CASHFLOW_FILE, []);
+    cf.unshift({
+      id: `cf_mnt_${Date.now().toString(36)}`,
+      type: 'outflow',
+      category: 'Chi phí bảo trì thiết bị',
+      channel: 'cash',
+      amount: costVnd,
+      note: `Bảo trì ${String(asset.name)} (${String(asset.assetCode)}): ${description}`,
+      actorName: log.actorName,
+      createdAt: new Date().toISOString(),
+    });
+    writeJsonFile(CASHFLOW_FILE, cf.slice(0, 600));
+  }
+  writeJsonFile(FIXED_ASSETS_FILE, list);
+  res.json({ log, items: list });
+});
+
+app.delete('/api/fixed-assets/:id', (req, res) => {
+  const { id } = req.params;
+  const list = readJsonFile<Array<{ id: string }>>(FIXED_ASSETS_FILE, getDefaultFixedAssets());
+  const next = list.filter((a) => a.id !== id);
+  writeJsonFile(FIXED_ASSETS_FILE, next);
+  res.json({ items: next });
+});
+
+// ---------------------------------------------------------------------------
+// 8. STAFF ADVANCES & EXPENSE RECONCILIATION (/api/staff-advances)
+// ---------------------------------------------------------------------------
+function getDefaultStaffAdvances() {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'adv_def_1',
+      code: 'TU-2026-014',
+      staffName: 'Phạm Hoàng Dũng',
+      department: 'Giao vận & Thị trường',
+      purpose: 'Tạm ứng xăng xe và phí gửi hàng chành xe tuyến miền Tây',
+      requestedVnd: 2500000,
+      status: 'approved',
+      approvedBy: 'Giám đốc vận hành',
+      requestedAt: now,
+      approvedAt: now,
+    },
+    {
+      id: 'adv_def_2',
+      code: 'TU-2026-015',
+      staffName: 'Trần Gia Bảo',
+      department: 'Kinh doanh hiện trường',
+      purpose: 'Chi phí gặp gỡ và mang mẫu thử cho 5 đại lý khu vực Bình Dương',
+      requestedVnd: 1800000,
+      status: 'pending',
+      requestedAt: now,
+    },
+  ];
+}
+
+app.get('/api/staff-advances', (_req, res) => {
+  const items = readJsonFile(STAFF_ADVANCES_FILE, getDefaultStaffAdvances());
+  res.json({ items });
+});
+
+app.post('/api/staff-advances', (req, res) => {
+  const body = req.body || {};
+  const staffName = String(body.staffName || '').trim().slice(0, 80);
+  const purpose = String(body.purpose || '').trim().slice(0, 200);
+  const requestedVnd = Math.max(0, Math.round(Number(body.requestedVnd) || 0));
+  if (!staffName || !purpose || requestedVnd <= 0) {
+    res.status(400).json({ error: 'Vui lòng nhập họ tên nhân viên, mục đích và số tiền tạm ứng.' });
+    return;
+  }
+  const record = {
+    id: `adv_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    code: `TU-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`,
+    staffName,
+    department: String(body.department || 'Vận hành').trim().slice(0, 60),
+    purpose,
+    requestedVnd,
+    status: 'pending',
+    requestedAt: new Date().toISOString(),
+  };
+  const list = readJsonFile<Array<Record<string, unknown>>>(STAFF_ADVANCES_FILE, getDefaultStaffAdvances());
+  const next = [record, ...list].slice(0, 400);
+  writeJsonFile(STAFF_ADVANCES_FILE, next);
+  res.status(201).json({ item: record, items: next });
+});
+
+app.post('/api/staff-advances/:id/approve', (req, res) => {
+  const { id } = req.params;
+  const actorName = String(req.body?.actorName || 'Quản lý duyệt').trim().slice(0, 80);
+  const list = readJsonFile<Array<Record<string, unknown>>>(STAFF_ADVANCES_FILE, getDefaultStaffAdvances());
+  const adv = list.find((a) => String(a.id) === id);
+  if (!adv) {
+    res.status(404).json({ error: 'Không tìm thấy phiếu tạm ứng.' });
+    return;
+  }
+  if (adv.status === 'pending') {
+    const now = new Date().toISOString();
+    adv.status = 'approved';
+    adv.approvedBy = actorName;
+    adv.approvedAt = now;
+    const cf = readJsonFile<Array<Record<string, unknown>>>(CASHFLOW_FILE, []);
+    cf.unshift({
+      id: `cf_adv_${Date.now().toString(36)}`,
+      type: 'outflow',
+      category: 'Chi tạm ứng nhân viên',
+      channel: 'cash',
+      amount: Number(adv.requestedVnd) || 0,
+      note: `Tạm ứng ${String(adv.code)} cho ${String(adv.staffName)}: ${String(adv.purpose)}`,
+      actorName,
+      createdAt: now,
+    });
+    writeJsonFile(CASHFLOW_FILE, cf.slice(0, 600));
+  }
+  writeJsonFile(STAFF_ADVANCES_FILE, list);
+  res.json({ items: list });
+});
+
+app.post('/api/staff-advances/:id/reconcile', (req, res) => {
+  const { id } = req.params;
+  const actualSpentVnd = Math.max(0, Math.round(Number(req.body?.actualSpentVnd) || 0));
+  const receiptNote = String(req.body?.receiptNote || '').trim().slice(0, 200);
+  const actorName = String(req.body?.actorName || 'Kế toán').trim().slice(0, 80);
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(STAFF_ADVANCES_FILE, getDefaultStaffAdvances());
+  const adv = list.find((a) => String(a.id) === id);
+  if (!adv) {
+    res.status(404).json({ error: 'Không tìm thấy phiếu tạm ứng.' });
+    return;
+  }
+  const requested = Number(adv.requestedVnd) || 0;
+  // delta > 0 => staff returns surplus cash to treasury (inflow)
+  // delta < 0 => company reimburses extra spent to staff (outflow)
+  const deltaVnd = requested - actualSpentVnd;
+  const now = new Date().toISOString();
+  adv.actualSpentVnd = actualSpentVnd;
+  adv.deltaVnd = deltaVnd;
+  adv.receiptNote = receiptNote || 'Đã nộp đủ chứng từ hoàn ứng';
+  adv.status = 'reconciled';
+  adv.reconciledAt = now;
+
+  if (deltaVnd !== 0) {
+    const cf = readJsonFile<Array<Record<string, unknown>>>(CASHFLOW_FILE, []);
+    cf.unshift({
+      id: `cf_rec_${Date.now().toString(36)}`,
+      type: deltaVnd > 0 ? 'inflow' : 'outflow',
+      category: deltaVnd > 0 ? 'Thu hoàn ứng tiền thừa' : 'Chi bù hoàn ứng cho nhân viên',
+      channel: 'cash',
+      amount: Math.abs(deltaVnd),
+      note: `Quyết toán ${String(adv.code)} (${String(adv.staffName)}): đã ứng ${requested.toLocaleString('vi-VN')}đ, thực chi ${actualSpentVnd.toLocaleString('vi-VN')}đ`,
+      actorName,
+      createdAt: now,
+    });
+    writeJsonFile(CASHFLOW_FILE, cf.slice(0, 600));
+  }
+
+  writeJsonFile(STAFF_ADVANCES_FILE, list);
+  res.json({ deltaVnd, items: list });
 });
 
 function startServer() {

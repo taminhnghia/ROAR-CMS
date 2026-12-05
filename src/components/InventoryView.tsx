@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Boxes,
+  CalendarClock,
+  Coins,
   Edit3,
   Gift,
   Layers,
@@ -29,6 +31,9 @@ import { PromotionsEnginePanel } from './PromotionsEnginePanel';
 import { AiInvoiceScannerPanel } from './AiInvoiceScannerPanel';
 import { StockoutForecastPanel } from './StockoutForecastPanel';
 import { ConsignmentPanel } from './ConsignmentPanel';
+import { ProductBundlesPanel } from './ProductBundlesPanel';
+import { BatchExpiryPanel } from './BatchExpiryPanel';
+import { SlowStockCapitalPanel } from './SlowStockCapitalPanel';
 import { useStaffPermissions } from '../utils/staffPermissions';
 
 interface InventoryViewProps {
@@ -46,7 +51,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 }) => {
   const perms = useStaffPermissions(effectiveRole);
   const [invTab, setInvTab] = useState<
-    'stock' | 'pricelists' | 'promotions' | 'suppliers' | 'forecast' | 'consignment' | 'ai_scan' | 'stocktake' | 'warehouses'
+    | 'stock'
+    | 'bundles'
+    | 'lot_expiry'
+    | 'slow_stock'
+    | 'pricelists'
+    | 'promotions'
+    | 'suppliers'
+    | 'forecast'
+    | 'consignment'
+    | 'ai_scan'
+    | 'stocktake'
+    | 'warehouses'
   >('stock');
   const [expiringBatchesCount, setExpiringBatchesCount] = useState(0);
 
@@ -347,6 +363,42 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           <Warehouse className="w-3.5 h-3.5" />
           <span>{lang === 'vi' ? 'Đa kho & Điều chuyển' : 'Multi-Warehouse'}</span>
         </button>
+        <button
+          type="button"
+          onClick={() => setInvTab('bundles')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            invTab === 'bundles'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Gift className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+          <span>{lang === 'vi' ? 'Bộ sản phẩm gộp' : 'Product Bundles'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setInvTab('lot_expiry')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            invTab === 'lot_expiry'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <CalendarClock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+          <span>{lang === 'vi' ? 'Số lô & Cận hạn' : 'Lots & Expiry'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setInvTab('slow_stock')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            invTab === 'slow_stock'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Coins className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+          <span>{lang === 'vi' ? 'Tồn lâu & Xả vốn' : 'Slow Stock & Capital'}</span>
+        </button>
       </div>
 
       {invTab === 'pricelists' && (
@@ -402,6 +454,27 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
       {invTab === 'warehouses' && (
         <MultiWarehousePanel lang={lang} products={products} />
+      )}
+
+      {invTab === 'bundles' && (
+        <ProductBundlesPanel
+          lang={lang}
+          actorName={effectiveRole === 'manager' ? 'Quản lý kho' : 'Thủ kho'}
+          products={products}
+          onInventoryChanged={onRefreshProducts}
+        />
+      )}
+
+      {invTab === 'lot_expiry' && (
+        <BatchExpiryPanel lang={lang} products={products} />
+      )}
+
+      {invTab === 'slow_stock' && (
+        <SlowStockCapitalPanel
+          lang={lang}
+          actorName={effectiveRole === 'manager' ? 'Quản lý kho' : 'Thủ kho'}
+          products={products}
+        />
       )}
 
       {invTab === 'stock' && (

@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import {
+  Banknote,
   ClipboardCheck,
   FolderKanban,
   GitBranch,
   Megaphone,
+  MonitorCog,
   Target,
   Users,
   Wallet,
@@ -16,6 +18,8 @@ import { OkrGoalTreePanel } from './OkrGoalTreePanel';
 import { InsideAssetPanel } from './InsideAssetPanel';
 import { PayrollEnginePanel } from './PayrollEnginePanel';
 import { SalesSquadsPanel } from './SalesSquadsPanel';
+import { FixedAssetsPanel } from './FixedAssetsPanel';
+import { StaffAdvancesPanel } from './StaffAdvancesPanel';
 
 interface OperationsWorkspaceViewProps {
   lang: Language;
@@ -26,7 +30,16 @@ interface OperationsWorkspaceViewProps {
   targetConfig?: MonthlyTargetConfig;
 }
 
-type OpsSubTab = 'projects' | 'squads' | 'sop' | 'requests' | 'okr' | 'inside_assets' | 'payroll';
+type OpsSubTab =
+  | 'projects'
+  | 'squads'
+  | 'sop'
+  | 'requests'
+  | 'okr'
+  | 'inside_assets'
+  | 'fixed_assets'
+  | 'staff_advances'
+  | 'payroll';
 
 export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = ({
   lang,
@@ -72,6 +85,16 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
       id: 'inside_assets',
       label: lang === 'vi' ? 'Bảng tin & Tài sản' : 'Newsfeed & Assets',
       icon: Megaphone,
+    },
+    {
+      id: 'fixed_assets',
+      label: lang === 'vi' ? 'Tài sản cố định & Bảo trì' : 'Fixed Assets & Maintenance',
+      icon: MonitorCog,
+    },
+    {
+      id: 'staff_advances',
+      label: lang === 'vi' ? 'Tạm ứng & Hoàn ứng' : 'Staff Advances',
+      icon: Banknote,
     },
     {
       id: 'payroll',
@@ -157,6 +180,14 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
 
       {subTab === 'inside_assets' && (
         <InsideAssetPanel lang={lang} actorName={actorName} effectiveRole={effectiveRole} />
+      )}
+
+      {subTab === 'fixed_assets' && (
+        <FixedAssetsPanel lang={lang} actorName={actorName} />
+      )}
+
+      {subTab === 'staff_advances' && (
+        <StaffAdvancesPanel lang={lang} actorName={actorName} />
       )}
 
       {subTab === 'payroll' && (

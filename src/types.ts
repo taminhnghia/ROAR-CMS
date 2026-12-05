@@ -1932,5 +1932,179 @@ export interface ObjectionScriptRecord {
   updatedAt: string;
 }
 
+export interface ProductBundleComponent {
+  productId: string;
+  sku: string;
+  name: string;
+  qty: number;
+  unitCostVnd: number;
+  unitRetailVnd: number;
+}
+
+export interface ProductBundleRecord {
+  id: string;
+  code: string;
+  name: string;
+  components: ProductBundleComponent[];
+  bundlePriceVnd: number;
+  giftNote?: string;
+  soldCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LotExpiryRecord {
+  id: string;
+  lotCode: string;
+  productId: string;
+  sku: string;
+  productName: string;
+  warehouseName: string;
+  mfgDate: string;
+  expiryDate: string;
+  initialQty: number;
+  remainingQty: number;
+  unitCostVnd: number;
+  supplierName: string;
+  notes: string;
+  createdAt: string;
+}
+
+export interface SlowStockClearancePlan {
+  id: string;
+  productId: string;
+  sku: string;
+  productName: string;
+  stockQty: number;
+  lockedCapitalVnd: number;
+  suggestedDiscountPct: number;
+  clearancePriceVnd: number;
+  status: 'planned' | 'running' | 'cleared';
+  note: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface LiveSessionItem {
+  quickCode: string;
+  productId: string;
+  sku: string;
+  name: string;
+  livePriceVnd: number;
+  unitCostVnd: number;
+  allocatedQty: number;
+  claimedQty: number;
+}
+
+export interface LiveSessionClaim {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  quickCode: string;
+  productName: string;
+  qty: number;
+  unitPriceVnd: number;
+  unitCostVnd: number;
+  status: 'holding' | 'confirmed' | 'released';
+  holdExpiresAt: string;
+  createdAt: string;
+}
+
+export interface LiveSessionRecord {
+  id: string;
+  code: string;
+  title: string;
+  hostName: string;
+  channelName: string;
+  holdMinutes: number;
+  status: 'live' | 'ended';
+  items: LiveSessionItem[];
+  claims: LiveSessionClaim[];
+  startedAt: string;
+}
+
+export interface CollaboratorOrderEntry {
+  id: string;
+  orderCode: string;
+  customerName: string;
+  orderAmountVnd: number;
+  commissionVnd: number;
+  status: 'pending' | 'eligible' | 'paid';
+  createdAt: string;
+  settledAt?: string;
+}
+
+export interface CollaboratorRecord {
+  id: string;
+  code: string;
+  name: string;
+  phone: string;
+  tierLabel: string;
+  commissionType: 'percent' | 'fixed';
+  commissionValue: number;
+  bankInfo: string;
+  orders: CollaboratorOrderEntry[];
+  totalPaidVnd: number;
+  createdAt: string;
+}
+
+export type AdChannelKey = 'social' | 'short_video' | 'search' | 'messaging';
+
+export interface AdSpendRecord {
+  id: string;
+  date: string;
+  channel: AdChannelKey;
+  campaignName: string;
+  spendVnd: number;
+  ordersAttributed: number;
+  revenueAttributedVnd: number;
+  avgMarginPct: number;
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface AssetMaintenanceLog {
+  id: string;
+  date: string;
+  description: string;
+  costVnd: number;
+  vendorName: string;
+  actorName: string;
+}
+
+export interface FixedAssetRecord {
+  id: string;
+  assetCode: string;
+  name: string;
+  category: string;
+  location: string;
+  assigneeName: string;
+  purchaseDate: string;
+  purchasePriceVnd: number;
+  usefulMonths: number;
+  warrantyUntil: string;
+  nextMaintenanceDate: string;
+  status: 'active' | 'maintenance' | 'retired';
+  maintenanceLogs: AssetMaintenanceLog[];
+}
+
+export interface StaffAdvanceRecord {
+  id: string;
+  code: string;
+  staffName: string;
+  department: string;
+  purpose: string;
+  requestedVnd: number;
+  actualSpentVnd?: number;
+  deltaVnd?: number;
+  status: 'pending' | 'approved' | 'reconciled';
+  receiptNote?: string;
+  approvedBy?: string;
+  requestedAt: string;
+  approvedAt?: string;
+  reconciledAt?: string;
+}
+
 
 

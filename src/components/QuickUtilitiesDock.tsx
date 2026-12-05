@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Banknote,
   Barcode,
   Bookmark,
+  Box,
   Calculator,
   CalendarClock,
   Check,
@@ -9,11 +11,14 @@ import {
   Download,
   FileText,
   Image as ImageIcon,
+  MessageSquareText,
+  PhoneCall,
   Pin,
   Plus,
   Printer,
   QrCode,
   StickyNote,
+  Store,
   Target,
   Trash2,
   Truck,
@@ -63,8 +68,11 @@ export const QuickUtilitiesDock: React.FC<QuickUtilitiesDockProps> = ({
   const isVi = lang === 'vi';
   const [open, setOpen] = useState(false);
   const [toolTab, setToolTab] = useState<'calc' | 'qrcard' | 'words' | 'barcode' | 'notes' | 'views'>('calc');
-  const [calcMode, setCalcMode] = useState<'margin' | 'breakeven' | 'installment'>('margin');
-  const [cardMode, setCardMode] = useState<'vietqr' | 'pricelist'>('vietqr');
+  const [calcMode, setCalcMode] = useState<
+    'margin' | 'breakeven' | 'installment' | 'dimweight' | 'cashcount' | 'deliverydate'
+  >('margin');
+  const [cardMode, setCardMode] = useState<'vietqr' | 'pricelist' | 'storecard'>('vietqr');
+  const [wordsMode, setWordsMode] = useState<'money' | 'phoneclean' | 'templates'>('money');
 
   // Tool 1: Business Margin / Tiered Discount / VAT / Shipping Net Profit Calculator
   const [salePrice, setSalePrice] = useState(1_500_000);
@@ -90,7 +98,34 @@ export const QuickUtilitiesDock: React.FC<QuickUtilitiesDockProps> = ({
   const [instStartDate, setInstStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [copiedInstallment, setCopiedInstallment] = useState(false);
 
-  // Tool 1D: VietQR Payment Share Card (.png) & Quick Price List Image (.png)
+  // Tool 1E: Volumetric Weight Calculator
+  const [boxLengthCm, setBoxLengthCm] = useState(35);
+  const [boxWidthCm, setBoxWidthCm] = useState(25);
+  const [boxHeightCm, setBoxHeightCm] = useState(20);
+  const [actualBoxKg, setActualBoxKg] = useState(1.8);
+  const [dimDivisor, setDimDivisor] = useState<5000 | 6000>(6000);
+
+  // Tool 1F: End-of-Shift Cash Denomination Counter
+  const [cashBills, setCashBills] = useState<Record<number, number>>({
+    500000: 4,
+    200000: 6,
+    100000: 8,
+    50000: 5,
+    20000: 4,
+    10000: 3,
+    5000: 2,
+    2000: 0,
+    1000: 0,
+  });
+  const [expectedDrawerVnd, setExpectedDrawerVnd] = useState(4_370_000);
+
+  // Tool 1G: Delivery ETA & Return Policy Deadline Calculator
+  const [shipOutDate, setShipOutDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [shipZone, setShipZone] = useState<'inner' | 'nearby' | 'remote'>('inner');
+  const [returnPolicyDays, setReturnPolicyDays] = useState(7);
+  const [copiedEta, setCopiedEta] = useState(false);
+
+  // Tool 1D: VietQR Payment Share Card (.png), Quick Price List (.png) & Store Info Card (.png)
   const merchantCfg = useMemo(() => loadMerchantBankConfig(), [open]);
   const [qrStoreName, setQrStoreName] = useState(() => loadMerchantBankConfig().accountName || 'Cửa hàng Kova');
   const [qrOrderNote, setQrOrderNote] = useState('DH-2026-089 · Thanh toán đơn hàng');
@@ -104,9 +139,21 @@ export const QuickUtilitiesDock: React.FC<QuickUtilitiesDockProps> = ({
   const [selectedQuoteIds, setSelectedQuoteIds] = useState<string[]>([]);
   const [priceCardDownloading, setPriceCardDownloading] = useState(false);
 
-  // Tool 2: Vietnamese Money to Words
+  const [storeAddress, setStoreAddress] = useState('128 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh');
+  const [storeHours, setStoreHours] = useState('08:30 – 21:00 (Thứ 2 đến Chủ Nhật)');
+  const [storeSlogan, setStoreSlogan] = useState('Miễn phí giao nội thành cho đơn từ 500.000đ');
+  const [storeCardDownloading, setStoreCardDownloading] = useState(false);
+
+  // Tool 2: Vietnamese Money to Words, Phone Cleaner & Quick Message Templates
   const [wordsAmount, setWordsAmount] = useState(12_550_000);
   const [copiedWords, setCopiedWords] = useState(false);
+  const [rawPhoneInput, setRawPhoneInput] = useState('');
+  const [copiedPhones, setCopiedPhones] = useState(false);
+  const [tplKind, setTplKind] = useState<'confirm' | 'shipped' | 'payment' | 'aftercare'>('confirm');
+  const [tplCustomer, setTplCustomer] = useState('Chị Minh Anh');
+  const [tplOrderCode, setTplOrderCode] = useState('DH-2026-108');
+  const [tplAmount, setTplAmount] = useState('1.450.000đ');
+  const [copiedTpl, setCopiedTpl] = useState(false);
 
   // Tool 3: Shelf Barcode & Price Sticker Printer
   const [selectedProdId, setSelectedProdId] = useState('');
@@ -512,6 +559,85 @@ export const QuickUtilitiesDock: React.FC<QuickUtilitiesDockProps> = ({
     }
   };
 
+  const handleDownloadStoreCardPng = () => {
+    setStoreCardDownloading(true);
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 800;
+      canvas.height = 960;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, canvas.width, 260);
+      ctx.fillStyle = '#4f46e5';
+      ctx.fillRect(0, 250, canvas.width, 10);
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#a5b4fc';
+      ctx.font = '700 20px system-ui, -apple-system, sans-serif';
+      ctx.fillText('THÔNG TIN CỬA HÀNG & HƯỚNG DẪN LIÊN HỆ', canvas.width / 2, 86);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 44px system-ui, -apple-system, sans-serif';
+      ctx.fillText((qrStoreName.trim() || 'CỬA HÀNG KOVA').slice(0, 26), canvas.width / 2, 154);
+
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '500 22px system-ui, -apple-system, sans-serif';
+      ctx.fillText('Hân hạnh đón tiếp và phục vụ Quý khách', canvas.width / 2, 206);
+
+      const drawBox = (y: number, label: string, value: string) => {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(56, y, canvas.width - 112, 126, 18);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#6366f1';
+        ctx.font = '700 18px system-ui, -apple-system, sans-serif';
+        ctx.fillText(label, 88, y + 44);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '700 26px system-ui, -apple-system, sans-serif';
+        ctx.fillText(value.slice(0, 44), 88, y + 88);
+      };
+
+      drawBox(304, 'ĐỊA CHỈ CỬA HÀNG', storeAddress.trim() || 'Liên hệ để nhận vị trí');
+      drawBox(454, 'KHUNG GIỜ MỞ CỬA', storeHours.trim() || '08:30 – 21:00 hằng ngày');
+      drawBox(604, 'ĐƯỜNG DÂY NÓNG & ĐẶT HÀNG', priceCardHotline.trim() || '0909 123 456');
+
+      ctx.fillStyle = '#eef2ff';
+      ctx.beginPath();
+      ctx.roundRect(56, 764, canvas.width - 112, 108, 18);
+      ctx.fill();
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#3730a3';
+      ctx.font = '700 23px system-ui, -apple-system, sans-serif';
+      ctx.fillText((storeSlogan.trim() || 'Cam kết chính hãng · Đổi trả linh hoạt').slice(0, 52), canvas.width / 2, 826);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '500 17px system-ui, -apple-system, sans-serif';
+      ctx.fillText('Lưu lại thẻ này để liên hệ nhanh khi cần hỗ trợ', canvas.width / 2, 922);
+
+      const pngUrl = canvas.toDataURL('image/png');
+      const link = document.createElement('a');
+      link.href = pngUrl;
+      link.download = `the-thong-tin-cua-hang-${Date.now()}.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } finally {
+      setStoreCardDownloading(false);
+    }
+  };
+
   const activeStickerProd = useMemo(() => {
     if (selectedProdId) {
       const found = products.find((p) => p.id === selectedProdId);
@@ -627,6 +753,122 @@ export const QuickUtilitiesDock: React.FC<QuickUtilitiesDockProps> = ({
       await navigator.clipboard.writeText(lines.join('\n'));
       setCopiedInstallment(true);
       setTimeout(() => setCopiedInstallment(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  // Volumetric Weight Calculations
+  const volumetricKg = Math.round(((boxLengthCm * boxWidthCm * boxHeightCm) / dimDivisor) * 100) / 100;
+  const chargeableKg = Math.max(actualBoxKg, volumetricKg);
+  const isBulkyOverweight = volumetricKg > actualBoxKg;
+
+  // Cash Denomination Counter
+  const CASH_DENOMS = [500000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000];
+  const countedCashTotal = useMemo(
+    () => CASH_DENOMS.reduce((sum, d) => sum + d * (cashBills[d] || 0), 0),
+    [cashBills]
+  );
+  const cashVarianceVnd = countedCashTotal - expectedDrawerVnd;
+
+  // Delivery ETA & Return Policy Dates
+  const deliveryEtaInfo = useMemo(() => {
+    const base = shipOutDate ? new Date(`${shipOutDate}T00:00:00`) : new Date();
+    const safe = Number.isNaN(base.getTime()) ? new Date() : base;
+    const minDays = shipZone === 'inner' ? 1 : shipZone === 'nearby' ? 2 : 4;
+    const maxDays = shipZone === 'inner' ? 2 : shipZone === 'nearby' ? 3 : 5;
+    const etaFrom = new Date(safe.getTime() + minDays * 86400000);
+    const etaTo = new Date(safe.getTime() + maxDays * 86400000);
+    const returnDeadline = new Date(etaTo.getTime() + Math.max(1, returnPolicyDays) * 86400000);
+    return {
+      etaFromStr: etaFrom.toLocaleDateString('vi-VN'),
+      etaToStr: etaTo.toLocaleDateString('vi-VN'),
+      returnDeadlineStr: returnDeadline.toLocaleDateString('vi-VN'),
+    };
+  }, [shipOutDate, shipZone, returnPolicyDays]);
+
+  const handleCopyEta = async () => {
+    const txt = `Đơn hàng gửi ngày ${new Date(`${shipOutDate}T00:00:00`).toLocaleDateString('vi-VN')}, dự kiến giao tới anh/chị từ ${deliveryEtaInfo.etaFromStr} đến ${deliveryEtaInfo.etaToStr}. Chính sách đổi trả hỗ trợ đến hết ngày ${deliveryEtaInfo.returnDeadlineStr}.`;
+    try {
+      await navigator.clipboard.writeText(txt);
+      setCopiedEta(true);
+      setTimeout(() => setCopiedEta(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  // Vietnamese Phone List Cleaner & Carrier Detector
+  const cleanedPhones = useMemo(() => {
+    if (!rawPhoneInput.trim()) return { list: [] as Array<{ phone: string; carrier: string }>, duplicatesRemoved: 0 };
+    const oldPrefixMap: Record<string, string> = {
+      '0162': '032', '0163': '033', '0164': '034', '0165': '035', '0166': '036', '0167': '037', '0168': '038', '0169': '039',
+      '0120': '070', '0121': '079', '0122': '077', '0126': '076', '0128': '078',
+      '0123': '083', '0124': '084', '0125': '085', '0127': '081', '0129': '082',
+      '0186': '056', '0188': '058', '0199': '059',
+    };
+    const detectCarrier = (p: string) => {
+      const p3 = p.slice(0, 3);
+      if (['086', '096', '097', '098', '032', '033', '034', '035', '036', '037', '038', '039'].includes(p3)) return 'Viettel';
+      if (['089', '090', '093', '070', '076', '077', '078', '079'].includes(p3)) return 'Mobifone';
+      if (['088', '091', '094', '081', '082', '083', '084', '085'].includes(p3)) return 'Vinaphone';
+      return 'Khác';
+    };
+    const matches = rawPhoneInput.match(/(?:\+?84|0)[0-9.\-\s]{8,13}/g) || [];
+    const seen = new Set<string>();
+    const list: Array<{ phone: string; carrier: string }> = [];
+    let duplicatesRemoved = 0;
+    for (const raw of matches) {
+      let digits = raw.replace(/\D/g, '');
+      if (digits.startsWith('84')) digits = `0${digits.slice(2)}`;
+      if (digits.length === 11 && oldPrefixMap[digits.slice(0, 4)]) {
+        digits = `${oldPrefixMap[digits.slice(0, 4)]}${digits.slice(4)}`;
+      }
+      if (digits.length === 10 && digits.startsWith('0')) {
+        if (seen.has(digits)) {
+          duplicatesRemoved += 1;
+        } else {
+          seen.add(digits);
+          list.push({ phone: digits, carrier: detectCarrier(digits) });
+        }
+      }
+    }
+    return { list, duplicatesRemoved };
+  }, [rawPhoneInput]);
+
+  const handleCopyCleanedPhones = async () => {
+    if (cleanedPhones.list.length === 0) return;
+    try {
+      await navigator.clipboard.writeText(cleanedPhones.list.map((p) => p.phone).join('\n'));
+      setCopiedPhones(true);
+      setTimeout(() => setCopiedPhones(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  // Situational Quick Message Composer
+  const composedTemplateText = useMemo(() => {
+    const cust = tplCustomer.trim() || 'Quý khách';
+    const code = tplOrderCode.trim() || 'DH-001';
+    const amt = tplAmount.trim() || '0đ';
+    if (tplKind === 'confirm') {
+      return `Chào ${cust}, cửa hàng xác nhận đã tiếp nhận đơn hàng ${code} trị giá ${amt}. Bộ phận kho đang đóng gói cẩn thận và sẽ báo mã vận đơn ngay khi bàn giao giao vận ạ!`;
+    }
+    if (tplKind === 'shipped') {
+      return `Chào ${cust}, đơn hàng ${code} (${amt}) đã được gửi đi thành công. Anh/chị để ý điện thoại giúp cửa hàng trong 1–3 ngày tới để nhận hàng và kiểm tra trước khi thanh toán nhé!`;
+    }
+    if (tplKind === 'payment') {
+      return `Chào ${cust}, cửa hàng xin phép nhắc nhẹ lịch thanh toán cho đơn hàng ${code} số tiền ${amt}. Khi chuyển khoản xong anh/chị gửi ảnh biên lai để bên em xác nhận và giữ ưu đãi ngay ạ.`;
+    }
+    return `Chào ${cust}, không biết anh/chị đã nhận đơn ${code} và sử dụng có ưng ý không ạ? Nếu cần hướng dẫn chi tiết hoặc hỗ trợ bảo hành đổi trả, anh/chị cứ nhắn ngay tại đây nhé!`;
+  }, [tplKind, tplCustomer, tplOrderCode, tplAmount]);
+
+  const handleCopyComposedTpl = async () => {
+    try {
+      await navigator.clipboard.writeText(composedTemplateText);
+      setCopiedTpl(true);
+      setTimeout(() => setCopiedTpl(false), 1800);
     } catch {
       // ignore
     }
@@ -782,16 +1024,19 @@ export const QuickUtilitiesDock: React.FC<QuickUtilitiesDockProps> = ({
             })}
           </div>
 
-          {/* TOOL 1: BUSINESS MARGIN / BREAK-EVEN / INSTALLMENT CALCULATORS */}
+          {/* TOOL 1: BUSINESS MARGIN / BREAK-EVEN / INSTALLMENT / DIM WEIGHT / CASH / ETA */}
           {toolTab === 'calc' && (
             <div className="p-4 space-y-3 text-xs max-h-[66vh] overflow-y-auto">
-              {/* Sub-mode switch */}
+              {/* Sub-mode switch (3x2 grid) */}
               <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                 {(
                   [
                     { id: 'margin', icon: Calculator, vi: 'Lãi & Giao', en: 'Margin' },
                     { id: 'breakeven', icon: Target, vi: 'Hòa vốn', en: 'Break-even' },
                     { id: 'installment', icon: CalendarClock, vi: 'Chia đợt', en: 'Split Pay' },
+                    { id: 'dimweight', icon: Box, vi: 'Cước thể tích', en: 'Vol. Weight' },
+                    { id: 'cashcount', icon: Banknote, vi: 'Kiểm tiền ca', en: 'Cash Count' },
+                    { id: 'deliverydate', icon: Truck, vi: 'Ngày giao', en: 'Delivery ETA' },
                   ] as const
                 ).map((m) => {
                   const Icon = m.icon;
@@ -800,13 +1045,13 @@ export const QuickUtilitiesDock: React.FC<QuickUtilitiesDockProps> = ({
                       key={m.id}
                       type="button"
                       onClick={() => setCalcMode(m.id)}
-                      className={`inline-flex items-center justify-center gap-1 rounded-md py-1.5 text-[11px] font-semibold cursor-pointer ${
+                      className={`inline-flex items-center justify-center gap-1 rounded-md py-1.5 text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
                         calcMode === m.id
                           ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
                           : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
                       }`}
                     >
-                      <Icon className="w-3 h-3" />
+                      <Icon className="w-3 h-3 shrink-0" />
                       <span>{isVi ? m.vi : m.en}</span>
                     </button>
                   );
@@ -1197,37 +1442,264 @@ export const QuickUtilitiesDock: React.FC<QuickUtilitiesDockProps> = ({
                   </button>
                 </div>
               )}
+
+              {calcMode === 'dimweight' && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="text-[10px] text-slate-500">{isVi ? 'Dài (cm)' : 'Length'}</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={boxLengthCm}
+                        onChange={(e) => setBoxLengthCm(Math.max(1, Number(e.target.value) || 1))}
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 font-mono-num"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-slate-500">{isVi ? 'Rộng (cm)' : 'Width'}</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={boxWidthCm}
+                        onChange={(e) => setBoxWidthCm(Math.max(1, Number(e.target.value) || 1))}
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 font-mono-num"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-slate-500">{isVi ? 'Cao (cm)' : 'Height'}</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={boxHeightCm}
+                        onChange={(e) => setBoxHeightCm(Math.max(1, Number(e.target.value) || 1))}
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 font-mono-num"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] text-slate-500">{isVi ? 'Cân nặng thực (kg)' : 'Actual kg'}</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min={0.1}
+                        value={actualBoxKg}
+                        onChange={(e) => setActualBoxKg(Math.max(0.1, Number(e.target.value) || 0.1))}
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 font-mono-num"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-slate-500">{isVi ? 'Hệ số hãng giao hàng' : 'Divisor'}</label>
+                      <select
+                        value={dimDivisor}
+                        onChange={(e) => setDimDivisor(Number(e.target.value) as 5000 | 6000)}
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5"
+                      >
+                        <option value={6000}>{isVi ? 'Chia 6.000 (Đường bộ)' : '/ 6000 (Ground)'}</option>
+                        <option value={5000}>{isVi ? 'Chia 5.000 (Chuyển phát nhanh)' : '/ 5000 (Express)'}</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3 space-y-1.5">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">{isVi ? 'Trọng lượng quy đổi thể tích:' : 'Volumetric weight:'}</span>
+                      <span className="font-mono-num font-bold text-slate-900 dark:text-white">{volumetricKg} kg</span>
+                    </div>
+                    <div className="flex justify-between items-baseline">
+                      <span className="font-semibold text-slate-800 dark:text-slate-100">
+                        {isVi ? 'Trọng lượng tính cước cuối:' : 'Chargeable weight:'}
+                      </span>
+                      <span className="font-mono-num text-sm font-extrabold text-indigo-700 dark:text-indigo-400">
+                        {chargeableKg} kg
+                      </span>
+                    </div>
+                    <div className={`text-[11px] pt-1 border-t border-slate-200 dark:border-slate-800 ${isBulkyOverweight ? 'text-amber-700 dark:text-amber-400 font-medium' : 'text-emerald-700 dark:text-emerald-400'}`}>
+                      {isBulkyOverweight
+                        ? isVi
+                          ? 'Cảnh báo: Thùng hàng cồng kềnh sẽ bị tính cước theo thể tích — nên thu gọn kích thước đóng gói.'
+                          : 'Bulky parcel billed by volumetric weight.'
+                        : isVi
+                          ? 'Đạt chuẩn: Hãng giao hàng tính cước theo cân nặng thực tế.'
+                          : 'Billed by actual weight.'}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {calcMode === 'cashcount' && (
+                <div className="space-y-2.5">
+                  <div>
+                    <label className="text-[10px] text-slate-500">{isVi ? 'Tiền mặt sổ quỹ dự kiến cuối ca (VNĐ)' : 'Expected Drawer Cash'}</label>
+                    <input
+                      type="number"
+                      step={50000}
+                      value={expectedDrawerVnd}
+                      onChange={(e) => setExpectedDrawerVnd(Math.max(0, Number(e.target.value) || 0))}
+                      className="mt-0.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 font-mono-num font-bold"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {CASH_DENOMS.map((denom) => (
+                      <div key={denom} className="rounded-lg border border-slate-200 dark:border-slate-800 px-2 py-1.5 bg-slate-50/70 dark:bg-slate-950">
+                        <div className="text-[10px] font-mono-num text-slate-500">{denom.toLocaleString('vi-VN')}đ</div>
+                        <input
+                          type="number"
+                          min={0}
+                          value={cashBills[denom] || 0}
+                          onChange={(e) =>
+                            setCashBills((prev) => ({
+                              ...prev,
+                              [denom]: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                            }))
+                          }
+                          className="mt-0.5 w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono-num font-bold text-center text-xs"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3 space-y-1">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">{isVi ? 'Tổng tiền mặt kiểm đếm:' : 'Counted Cash:'}</span>
+                      <span className="font-mono-num text-sm font-extrabold text-slate-900 dark:text-white">
+                        {formatCurrency(countedCashTotal, 'VND')}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">{isVi ? 'Chênh lệch so với sổ:' : 'Variance:'}</span>
+                      <span
+                        className={`font-mono-num font-bold ${
+                          cashVarianceVnd === 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : cashVarianceVnd > 0
+                              ? 'text-indigo-600 dark:text-indigo-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {cashVarianceVnd === 0
+                          ? isVi
+                            ? 'Khớp tuyệt đối (0đ)'
+                            : 'Exact match'
+                          : cashVarianceVnd > 0
+                            ? `+${formatCurrency(cashVarianceVnd, 'VND')} (${isVi ? 'Thừa' : 'Over'})`
+                            : `${formatCurrency(cashVarianceVnd, 'VND')} (${isVi ? 'Thiếu' : 'Short'})`}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {calcMode === 'deliverydate' && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] text-slate-500">{isVi ? 'Ngày xuất kho gửi hàng' : 'Ship Date'}</label>
+                      <input
+                        type="date"
+                        value={shipOutDate}
+                        onChange={(e) => setShipOutDate(e.target.value)}
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 font-mono-num"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-slate-500">{isVi ? 'Hạn đổi trả (ngày)' : 'Return Days'}</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={365}
+                        value={returnPolicyDays}
+                        onChange={(e) => setReturnPolicyDays(Math.max(1, Number(e.target.value) || 7))}
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 font-mono-num"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-500">{isVi ? 'Khu vực nhận hàng' : 'Delivery Zone'}</label>
+                    <select
+                      value={shipZone}
+                      onChange={(e) => setShipZone(e.target.value as 'inner' | 'nearby' | 'remote')}
+                      className="mt-0.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                    >
+                      <option value="inner">{isVi ? 'Nội thành (1 – 2 ngày)' : 'Inner City (1-2d)'}</option>
+                      <option value="nearby">{isVi ? 'Liên tỉnh gần (2 – 3 ngày)' : 'Nearby Province (2-3d)'}</option>
+                      <option value="remote">{isVi ? 'Liên tỉnh xa / Vùng xa (4 – 5 ngày)' : 'Remote Area (4-5d)'}</option>
+                    </select>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3 space-y-1.5">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">{isVi ? 'Dự kiến khách nhận:' : 'Estimated Delivery:'}</span>
+                      <span className="font-mono-num font-bold text-indigo-700 dark:text-indigo-400">
+                        {deliveryEtaInfo.etaFromStr} – {deliveryEtaInfo.etaToStr}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">{isVi ? 'Mốc hết hạn đổi trả:' : 'Return Deadline:'}</span>
+                      <span className="font-mono-num font-bold text-emerald-700 dark:text-emerald-400">
+                        {deliveryEtaInfo.returnDeadlineStr}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyEta}
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white py-2 text-xs font-bold cursor-pointer"
+                  >
+                    {copiedEta ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>
+                      {copiedEta
+                        ? isVi
+                          ? 'Đã sao chép lịch giao báo khách!'
+                          : 'Copied!'
+                        : isVi
+                          ? 'Sao chép mốc giao hàng & đổi trả gửi khách'
+                          : 'Copy ETA Message'}
+                    </span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
-          {/* TOOL 1D: VIETQR PAYMENT SHARE CARD (.PNG) & QUICK PRICE LIST IMAGE (.PNG) */}
+          {/* TOOL 1D: VIETQR PAYMENT CARD / PRICE LIST PNG / STORE INFO CARD PNG */}
           {toolTab === 'qrcard' && (
             <div className="p-4 space-y-3 text-xs max-h-[66vh] overflow-y-auto">
               {/* Sub-mode switch */}
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setCardMode('vietqr')}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-[11px] font-semibold cursor-pointer ${
+                  className={`inline-flex items-center justify-center gap-1 rounded-md py-1.5 text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
                     cardMode === 'vietqr'
                       ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
                       : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
                   }`}
                 >
-                  <QrCode className="w-3.5 h-3.5" />
-                  <span>{isVi ? 'Thẻ chuyển khoản' : 'VietQR Card'}</span>
+                  <QrCode className="w-3 h-3" />
+                  <span>{isVi ? 'Chuyển khoản' : 'VietQR'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setCardMode('pricelist')}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-[11px] font-semibold cursor-pointer ${
+                  className={`inline-flex items-center justify-center gap-1 rounded-md py-1.5 text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
                     cardMode === 'pricelist'
                       ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
                       : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
                   }`}
                 >
-                  <ImageIcon className="w-3.5 h-3.5" />
-                  <span>{isVi ? 'Ảnh bảng giá' : 'Price List PNG'}</span>
+                  <ImageIcon className="w-3 h-3" />
+                  <span>{isVi ? 'Bảng giá' : 'Price List'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCardMode('storecard')}
+                  className={`inline-flex items-center justify-center gap-1 rounded-md py-1.5 text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
+                    cardMode === 'storecard'
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Store className="w-3 h-3" />
+                  <span>{isVi ? 'Thẻ cửa hàng' : 'Store Card'}</span>
                 </button>
               </div>
 
@@ -1446,12 +1918,102 @@ export const QuickUtilitiesDock: React.FC<QuickUtilitiesDockProps> = ({
                   </button>
                 </div>
               )}
+
+              {cardMode === 'storecard' && (
+                <div className="space-y-2.5">
+                  <div>
+                    <label className="text-[10px] text-slate-500">{isVi ? 'Tên cửa hàng' : 'Store Name'}</label>
+                    <input
+                      type="text"
+                      value={qrStoreName}
+                      onChange={(e) => setQrStoreName(e.target.value)}
+                      className="mt-0.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-500">{isVi ? 'Địa chỉ chi tiết' : 'Store Address'}</label>
+                    <input
+                      type="text"
+                      value={storeAddress}
+                      onChange={(e) => setStoreAddress(e.target.value)}
+                      className="mt-0.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] text-slate-500">{isVi ? 'Giờ mở cửa' : 'Opening Hours'}</label>
+                      <input
+                        type="text"
+                        value={storeHours}
+                        onChange={(e) => setStoreHours(e.target.value)}
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-slate-500">{isVi ? 'Đường dây nóng' : 'Hotline'}</label>
+                      <input
+                        type="text"
+                        value={priceCardHotline}
+                        onChange={(e) => setPriceCardHotline(e.target.value)}
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-500">{isVi ? 'Thông điệp ưu đãi chân thẻ' : 'Promo Footer'}</label>
+                    <input
+                      type="text"
+                      value={storeSlogan}
+                      onChange={(e) => setStoreSlogan(e.target.value)}
+                      className="mt-0.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={storeCardDownloading}
+                    onClick={handleDownloadStoreCardPng}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 text-xs font-bold cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>{isVi ? 'Tải ảnh Thẻ Thông tin Cửa hàng (.png)' : 'Download Store Card (.png)'}</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
-          {/* TOOL 2: VIETNAMESE MONEY TO WORDS */}
+          {/* TOOL 2: MONEY TO WORDS / VN PHONE CLEANER / QUICK MESSAGE TEMPLATES */}
           {toolTab === 'words' && (
-            <div className="p-4 space-y-3 text-xs">
+            <div className="p-4 space-y-3 text-xs max-h-[66vh] overflow-y-auto">
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                {(
+                  [
+                    { id: 'money', icon: FileText, vi: 'Tiền ra chữ', en: 'Words' },
+                    { id: 'phoneclean', icon: PhoneCall, vi: 'Lọc SĐT', en: 'Clean Phone' },
+                    { id: 'templates', icon: MessageSquareText, vi: 'Mẫu tin nhắn', en: 'Templates' },
+                  ] as const
+                ).map((m) => {
+                  const Icon = m.icon;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setWordsMode(m.id)}
+                      className={`inline-flex items-center justify-center gap-1 rounded-md py-1.5 text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
+                        wordsMode === m.id
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      <Icon className="w-3 h-3" />
+                      <span>{isVi ? m.vi : m.en}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {wordsMode === 'money' && (
+                <>
               <div>
                 <label className="text-[10px] text-slate-500">
                   {isVi ? 'Nhập số tiền cần đổi ra chữ (VNĐ)' : 'Enter VND Amount'}
@@ -1500,6 +2062,124 @@ export const QuickUtilitiesDock: React.FC<QuickUtilitiesDockProps> = ({
                       : 'Copy Text'}
                 </button>
               </div>
+                </>
+              )}
+
+              {wordsMode === 'phoneclean' && (
+                <div className="space-y-2.5">
+                  <div>
+                    <label className="text-[10px] text-slate-500">
+                      {isVi ? 'Dán danh sách văn bản / bình luận chứa số điện thoại' : 'Paste raw phone text'}
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={rawPhoneInput}
+                      onChange={(e) => setRawPhoneInput(e.target.value)}
+                      placeholder={isVi ? 'VD: Anh Nam 0909.123.456, Chị Lan +84 912-345-678, 01681234567...' : 'Paste text with phone numbers...'}
+                      className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs"
+                    />
+                  </div>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                        {isVi ? `Số hợp lệ duy nhất: ${cleanedPhones.list.length}` : `Unique valid: ${cleanedPhones.list.length}`}
+                      </span>
+                      <span className="text-slate-400">
+                        {isVi ? `Đã loại trùng: ${cleanedPhones.duplicatesRemoved}` : `Deduped: ${cleanedPhones.duplicatesRemoved}`}
+                      </span>
+                    </div>
+                    {cleanedPhones.list.length > 0 && (
+                      <div className="max-h-32 overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-800">
+                        {cleanedPhones.list.map((p) => (
+                          <div key={p.phone} className="py-1 flex items-center justify-between text-[11px]">
+                            <span className="font-mono-num font-bold text-slate-900 dark:text-white">{p.phone}</span>
+                            <span className="text-slate-500">{p.carrier}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      disabled={cleanedPhones.list.length === 0}
+                      onClick={handleCopyCleanedPhones}
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white py-1.5 text-[11px] font-bold cursor-pointer"
+                    >
+                      {copiedPhones ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>
+                        {copiedPhones
+                          ? isVi
+                            ? 'Đã sao chép danh sách sạch!'
+                            : 'Copied!'
+                          : isVi
+                            ? 'Sao chép toàn bộ SĐT đã chuẩn hóa'
+                            : 'Copy Cleaned Numbers'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {wordsMode === 'templates' && (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { id: 'confirm', vi: 'Xác nhận đơn' },
+                        { id: 'shipped', vi: 'Báo đã gửi hàng' },
+                        { id: 'payment', vi: 'Nhắc thanh toán' },
+                        { id: 'aftercare', vi: 'Hỏi thăm sau nhận' },
+                      ] as const
+                    ).map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setTplKind(t.id)}
+                        className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer ${
+                          tplKind === t.id
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {t.vi}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <input
+                      type="text"
+                      value={tplCustomer}
+                      onChange={(e) => setTplCustomer(e.target.value)}
+                      placeholder={isVi ? 'Tên khách' : 'Customer'}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5"
+                    />
+                    <input
+                      type="text"
+                      value={tplOrderCode}
+                      onChange={(e) => setTplOrderCode(e.target.value)}
+                      placeholder={isVi ? 'Mã đơn' : 'Order'}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 font-mono-num"
+                    />
+                    <input
+                      type="text"
+                      value={tplAmount}
+                      onChange={(e) => setTplAmount(e.target.value)}
+                      placeholder={isVi ? 'Số tiền' : 'Amount'}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 font-mono-num"
+                    />
+                  </div>
+                  <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/20 p-3 space-y-2">
+                    <div className="text-slate-800 dark:text-slate-200 leading-relaxed">{composedTemplateText}</div>
+                    <button
+                      type="button"
+                      onClick={handleCopyComposedTpl}
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white py-1.5 text-[11px] font-bold cursor-pointer"
+                    >
+                      {copiedTpl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedTpl ? (isVi ? 'Đã sao chép tin nhắn!' : 'Copied!') : isVi ? 'Sao chép tin nhắn gửi khách' : 'Copy Message'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
