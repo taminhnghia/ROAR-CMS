@@ -53,7 +53,11 @@ app.use('/api', (req, res, next) => {
 });
 
 // Persistent local storage directory for uploaded media and backend data
-const UPLOADS_DIR = path.resolve(__dirname, 'uploads');
+// On Vercel Serverless Functions, only /tmp is writable; local/Cloud Run uses ./uploads
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const UPLOADS_DIR = IS_VERCEL
+  ? path.join('/tmp', 'kova-uploads')
+  : path.resolve(__dirname, 'uploads');
 const MEDIA_DIR = path.join(UPLOADS_DIR, 'media');
 const SNAPSHOTS_DIR = path.join(UPLOADS_DIR, 'snapshots');
 const MEDIA_INDEX_FILE = path.join(UPLOADS_DIR, 'media-index.json');
@@ -10097,7 +10101,9 @@ app.post('/api/auth/firebase-bridge', async (req, res) => {
     return;
   }
   try {
-    const fbCfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    const localFbCfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    const cwdFbCfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    const fbCfgPath = fs.existsSync(localFbCfgPath) ? localFbCfgPath : cwdFbCfgPath;
     if (!fs.existsSync(fbCfgPath)) {
       res.status(503).json({ error: 'Chưa cấu hình kết nối tài khoản Google.' });
       return;
@@ -16268,4 +16274,9 @@ export class ErrorOverlay {}
   });
 }
 
-startServer();
+if (!IS_VERCEL) {
+  startServer();
+}
+
+export { app };
+export default app;

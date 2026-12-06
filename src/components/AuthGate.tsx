@@ -52,6 +52,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [subMode, setSubMode] = useState<MemberSubMode>('login');
   const [needsSetup, setNeedsSetup] = useState(false);
   const [statusLoaded, setStatusLoaded] = useState(false);
+  const [backendUnavailable, setBackendUnavailable] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -81,14 +82,24 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     if (mode !== 'login') return;
     let active = true;
     fetch('/api/auth/status')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { needsSetup?: boolean } | null) => {
+      .then(async (res) => {
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) {
+          throw new Error('AUTH_API_UNAVAILABLE');
+        }
+        return (await res.json()) as { needsSetup?: boolean };
+      })
+      .then((data) => {
         if (!active) return;
+        setBackendUnavailable(false);
         if (data && typeof data.needsSetup === 'boolean') {
           setNeedsSetup(data.needsSetup);
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!active) return;
+        setBackendUnavailable(true);
+      })
       .finally(() => {
         if (active) setStatusLoaded(true);
       });
@@ -125,6 +136,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     }
   };
 
+  const parseJsonResponse = async (res: Response): Promise<Record<string, unknown> | null> => {
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return null;
+    try {
+      return (await res.json()) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  };
+
   const handleMemberBootstrap = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -141,20 +162,24 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           password,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Không thể khởi tạo tài khoản Quản trị viên.');
+      const data = await parseJsonResponse(res);
+      if (!data) {
+        setBackendUnavailable(true);
+        setError(
+          'Máy chủ xác thực chưa sẵn sàng trên tên miền này. Vui lòng triển khai lại kèm tệp cấu hình máy chủ (vercel.json và api/index.ts) hoặc chuyển sang đăng nhập bằng Google.'
+        );
         return;
       }
-      if (data.token && data.member) {
+      if (!res.ok) {
+        setError(String(data.error || 'Không thể khởi tạo tài khoản Quản trị viên.'));
+        return;
+      }
+      if (typeof data.token === 'string' && data.member) {
         onMemberLoginSuccess?.(data.token, data.member as MemberSessionUser);
       }
     } catch {
-      setError(
-        lang === 'vi'
-          ? 'Không thể kết nối máy chủ xác thực.'
-          : 'Unable to connect to authentication server.'
-      );
+      setBackendUnavailable(true);
+      setError('Không thể kết nối máy chủ xác thực.');
     } finally {
       setLoading(false);
     }
@@ -173,20 +198,24 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           password,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Tên đăng nhập hoặc mật khẩu không đúng.');
+      const data = await parseJsonResponse(res);
+      if (!data) {
+        setBackendUnavailable(true);
+        setError(
+          'Máy chủ xác thực chưa sẵn sàng trên tên miền này. Vui lòng triển khai lại kèm tệp cấu hình máy chủ (vercel.json và api/index.ts) hoặc chuyển sang đăng nhập bằng Google.'
+        );
         return;
       }
-      if (data.token && data.member) {
+      if (!res.ok) {
+        setError(String(data.error || 'Tên đăng nhập hoặc mật khẩu không đúng.'));
+        return;
+      }
+      if (typeof data.token === 'string' && data.member) {
         onMemberLoginSuccess?.(data.token, data.member as MemberSessionUser);
       }
     } catch {
-      setError(
-        lang === 'vi'
-          ? 'Không thể kết nối máy chủ xác thực.'
-          : 'Unable to connect to authentication server.'
-      );
+      setBackendUnavailable(true);
+      setError('Không thể kết nối máy chủ xác thực.');
     } finally {
       setLoading(false);
     }
@@ -208,20 +237,24 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           password,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Không thể đăng ký tài khoản.');
+      const data = await parseJsonResponse(res);
+      if (!data) {
+        setBackendUnavailable(true);
+        setError(
+          'Máy chủ xác thực chưa sẵn sàng trên tên miền này. Vui lòng triển khai lại kèm tệp cấu hình máy chủ (vercel.json và api/index.ts) hoặc chuyển sang đăng nhập bằng Google.'
+        );
         return;
       }
-      if (data.token && data.member) {
+      if (!res.ok) {
+        setError(String(data.error || 'Không thể đăng ký tài khoản.'));
+        return;
+      }
+      if (typeof data.token === 'string' && data.member) {
         onMemberLoginSuccess?.(data.token, data.member as MemberSessionUser);
       }
     } catch {
-      setError(
-        lang === 'vi'
-          ? 'Không thể kết nối máy chủ xác thực.'
-          : 'Unable to connect to authentication server.'
-      );
+      setBackendUnavailable(true);
+      setError('Không thể kết nối máy chủ xác thực.');
     } finally {
       setLoading(false);
     }
@@ -405,7 +438,14 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                       <div className="py-10 text-center text-xs text-slate-500">
                         {t.common.loading}
                       </div>
-                    ) : needsSetup ? (
+                    ) : (
+                      <>
+                        {backendUnavailable && (
+                          <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
+                            Hệ thống chưa kết nối được máy chủ xác thực tại <span className="font-mono-num font-semibold">/api/auth</span>. Nếu bạn đang chạy trên Vercel, hãy đẩy bản cập nhật mới nhất (có tệp <span className="font-mono-num">vercel.json</span> và <span className="font-mono-num">api/index.ts</span>) để kích hoạt máy chủ.
+                          </div>
+                        )}
+                        {needsSetup ? (
                       /* First-run Admin Account Claim / Bootstrap Form */
                       <form onSubmit={handleMemberBootstrap} className="space-y-4">
                         <div className="space-y-1.5">
@@ -736,6 +776,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                           </button>
                         </div>
                       </form>
+                    )}
+                      </>
                     )
                   ) : (
                     /* Google OAuth Tab */
