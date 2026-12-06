@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Cloud,
+  CloudDownload,
   Crown,
   KeyRound,
   Lock,
@@ -14,6 +16,14 @@ import {
 import type { Language, MemberAccountRecord, UserRole } from '../types';
 import { memberAuthFetch } from '../utils/memberAuth';
 import { useAdminPolicy } from '../utils/staffPermissions';
+import { auth } from '../firebase';
+import {
+  deleteCloudWorkspaceMember,
+  fetchCloudWorkspaceMembers,
+  syncAllMembersToCloud,
+  upsertCloudWorkspaceMember,
+  type CloudWorkspaceMember,
+} from '../services/memberCloudSync';
 
 interface MemberAccountsPanelProps {
   lang: Language;
@@ -37,6 +47,10 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
     isSuperAdmin || (effectiveRole === 'manager' && adminPolicy.managerCanManageAccounts);
 
   const [members, setMembers] = useState<MemberAccountRecord[]>([]);
+  const [cloudMembers, setCloudMembers] = useState<CloudWorkspaceMember[]>([]);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [restoringCloud, setRestoringCloud] = useState(false);
+  const [cloudSyncedAt, setCloudSyncedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -90,7 +104,29 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
         );
         return;
       }
-      setMembers(Array.isArray(data.items) ? (data.items as MemberAccountRecord[]) : []);
+      const items = Array.isArray(data.items) ? (data.items as MemberAccountRecord[]) : [];
+      setMembers(items);
+
+      // Background Firestore Cloud Sync (only when signed in with Firebase Auth)
+      if (auth.currentUser) {
+        try {
+          const cloudList = await fetchCloudWorkspaceMembers();
+          setCloudMembers(cloudList);
+          if (items.length > 0) {
+            const missingInCloud = items.filter(
+              (m) => !cloudList.some((c) => c.username.toLowerCase() === m.username.toLowerCase())
+            );
+            if (missingInCloud.length > 0) {
+              await syncAllMembersToCloud(missingInCloud);
+              const refreshedCloud = await fetchCloudWorkspaceMembers();
+              setCloudMembers(refreshedCloud);
+            }
+            setCloudSyncedAt(new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }));
+          }
+        } catch {
+          // Silently ignore if Firestore permissions do not allow non-admin sync
+        }
+      }
     } catch {
       setError(
         lang === 'vi'
@@ -101,6 +137,76 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
       setLoading(false);
     }
   }, [canManageAccounts, lang]);
+
+  const missingFromServerCount = cloudMembers.filter(
+    (cm) => !members.some((m) => m.username.toLowerCase() === cm.username.toLowerCase())
+  ).length;
+
+  const handleRestoreFromCloud = async () => {
+    if (cloudMembers.length === 0) return;
+    setRestoringCloud(true);
+    setError('');
+    setFeedback('');
+    try {
+      const res = await memberAuthFetch('/api/members/restore-cloud', {
+        method: 'POST',
+        body: JSON.stringify({ members: cloudMembers }),
+      });
+      const data = await parseJsonSafe(res);
+      if (!data) {
+        setError(backendMissingMsg);
+        return;
+      }
+      if (!res.ok) {
+        setError(String(data.error || 'Không thể khôi phục danh sách từ Đám mây.'));
+        return;
+      }
+      const restoredCount = Number(data.restored || 0);
+      setFeedback(
+        lang === 'vi'
+          ? `Đã khôi phục ${restoredCount} tài khoản thành viên từ Đám mây Firestore. Hãy đặt lại mật khẩu tạm nếu thành viên cần đăng nhập bằng mật khẩu.`
+          : `Restored ${restoredCount} member accounts from Firestore Cloud.`
+      );
+      await loadMembers();
+    } catch {
+      setError(
+        lang === 'vi' ? 'Lỗi kết nối khi khôi phục từ Đám mây.' : 'Failed to restore from cloud.'
+      );
+    } finally {
+      setRestoringCloud(false);
+    }
+  };
+
+  const handleManualCloudSync = async () => {
+    if (!auth.currentUser) {
+      setError(
+        lang === 'vi'
+          ? 'Hãy đăng nhập bằng tài khoản Google Quản trị để kích hoạt đồng bộ Đám mây Firestore.'
+          : 'Sign in with an Admin Google account to sync with Firestore Cloud.'
+      );
+      return;
+    }
+    setCloudSyncing(true);
+    setError('');
+    setFeedback('');
+    try {
+      const count = await syncAllMembersToCloud(members);
+      const updated = await fetchCloudWorkspaceMembers();
+      setCloudMembers(updated);
+      setCloudSyncedAt(new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }));
+      setFeedback(
+        lang === 'vi'
+          ? `Đã sao lưu ${count} tài khoản lên Đám mây Firestore thành công.`
+          : `Backed up ${count} accounts to Firestore Cloud.`
+      );
+    } catch {
+      setError(
+        lang === 'vi' ? 'Chưa thể đồng bộ lên Firestore Cloud.' : 'Unable to sync to Firestore Cloud.'
+      );
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
 
   useEffect(() => {
     loadMembers();
@@ -167,7 +273,10 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
       setRoleTier('staff');
       setSquadCode('ONLINE');
       setShowCreate(false);
-      const createdItem = data.item as { username?: string } | undefined;
+      const createdItem = data.item as MemberAccountRecord | undefined;
+      if (createdItem && auth.currentUser) {
+        upsertCloudWorkspaceMember(createdItem).catch(() => {});
+      }
       setFeedback(
         lang === 'vi'
           ? `Đã tạo tài khoản @${createdItem?.username || ''} thành công.`
@@ -205,6 +314,10 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
         setError(String(data.error || 'Không thể cập nhật tài khoản.'));
         return;
       }
+      const updatedItem = data.item as MemberAccountRecord | undefined;
+      if (updatedItem && auth.currentUser) {
+        upsertCloudWorkspaceMember(updatedItem).catch(() => {});
+      }
       if (patch.newPassword) {
         setResetTargetId(null);
         setResetPasswordVal('');
@@ -234,6 +347,9 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
         setError(String(data.error || 'Không thể xóa tài khoản.'));
         return;
       }
+      if (auth.currentUser) {
+        deleteCloudWorkspaceMember(id).catch(() => {});
+      }
       setFeedback(lang === 'vi' ? 'Đã xóa tài khoản thành viên.' : 'Member deleted.');
       await loadMembers();
     } catch {
@@ -260,12 +376,36 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {auth.currentUser && (
+            <button
+              type="button"
+              onClick={handleManualCloudSync}
+              disabled={cloudSyncing || members.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              title={
+                cloudSyncedAt
+                  ? `Đồng bộ Đám mây lúc ${cloudSyncedAt}`
+                  : 'Sao lưu danh sách thành viên lên Đám mây Firestore'
+              }
+            >
+              <Cloud className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-pulse' : ''}`} />
+              <span>
+                {cloudSyncedAt
+                  ? lang === 'vi'
+                    ? `Đám mây (${cloudSyncedAt})`
+                    : `Cloud (${cloudSyncedAt})`
+                  : lang === 'vi'
+                    ? 'Lưu lên Đám mây'
+                    : 'Sync Cloud'}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={loadMembers}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>{lang === 'vi' ? 'Làm mới' : 'Refresh'}</span>
@@ -273,13 +413,50 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
           <button
             type="button"
             onClick={() => setShowCreate((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{lang === 'vi' ? 'Thêm thành viên' : 'Add Member'}</span>
           </button>
         </div>
       </div>
+
+      {missingFromServerCount > 0 && (
+        <div className="rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs text-blue-900 dark:text-blue-200">
+            <CloudDownload className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold">
+                {lang === 'vi'
+                  ? `Phát hiện ${missingFromServerCount} tài khoản thành viên đã sao lưu trên Đám mây Firestore`
+                  : `Found ${missingFromServerCount} member accounts backed up in Firestore Cloud`}
+              </p>
+              <p className="text-[11px] text-blue-700/80 dark:text-blue-300/80 mt-0.5">
+                {lang === 'vi'
+                  ? 'Bấm khôi phục để nạp lại toàn bộ danh bạ thành viên và phân quyền (hữu ích khi máy chủ vừa khởi động lại).'
+                  : 'Restore your member directory and roles back into the active server session.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleRestoreFromCloud}
+            disabled={restoringCloud}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <CloudDownload className="w-3.5 h-3.5" />
+            <span>
+              {restoringCloud
+                ? lang === 'vi'
+                  ? 'Đang khôi phục...'
+                  : 'Restoring...'
+                : lang === 'vi'
+                  ? `Khôi phục ${missingFromServerCount} tài khoản`
+                  : `Restore ${missingFromServerCount} Accounts`}
+            </span>
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">

@@ -177,6 +177,16 @@ const DailyClosingBriefModal = lazy(() =>
     default: m.DailyClosingBriefModal,
   }))
 );
+const PublicRepairTrackPage = lazy(() =>
+  import('./components/PublicRepairTrackPage').then((m) => ({
+    default: m.PublicRepairTrackPage,
+  }))
+);
+const PublicQrCheckinPage = lazy(() =>
+  import('./components/PublicQrCheckinPage').then((m) => ({
+    default: m.PublicQrCheckinPage,
+  }))
+);
 
 const ViewLoadingFallback: React.FC = () => (
   <div className="min-h-[260px] flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -327,6 +337,20 @@ function KovaCRMWorkspace() {
     const params = new URLSearchParams(window.location.search);
     const ec = params.get('econtract');
     return ec ? ec.trim() : null;
+  });
+
+  // Public Service / Repair Ticket Tracking Mode (?repair=RP-240801)
+  const [publicRepairCode, setPublicRepairCode] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const rp = params.get('repair');
+    return rp ? rp.trim().toUpperCase() : null;
+  });
+
+  // Public Daily Rotating QR Shift Check-in Mode (?checkin=TOKEN)
+  const [publicCheckinToken, setPublicCheckinToken] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const ck = params.get('checkin');
+    return ck ? ck.trim() : null;
   });
 
   // Public All-in-One Client Hub Mode (?hub=0909234891)
@@ -1152,6 +1176,46 @@ function KovaCRMWorkspace() {
     );
   }
 
+  if (publicRepairCode) {
+    return (
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <PublicRepairTrackPage
+          ticketCode={publicRepairCode}
+          onExit={
+            isAuthenticated
+              ? () => {
+                  setPublicRepairCode(null);
+                  if (window.location.search.includes('repair=')) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
+                }
+              : undefined
+          }
+        />
+      </Suspense>
+    );
+  }
+
+  if (publicCheckinToken) {
+    return (
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <PublicQrCheckinPage
+          token={publicCheckinToken}
+          onExit={
+            isAuthenticated
+              ? () => {
+                  setPublicCheckinToken(null);
+                  if (window.location.search.includes('checkin=')) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
+                }
+              : undefined
+          }
+        />
+      </Suspense>
+    );
+  }
+
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-sm text-slate-500 dark:text-slate-400">
@@ -1413,6 +1477,58 @@ function KovaCRMWorkspace() {
             </nav>
 
             <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
+              {/* Mobile Quick Utilities Grid (declutters top header on narrow phones) */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWidgetOpen((v) => !v);
+                    setMobileMenuOpen(false);
+                  }}
+                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  <CheckSquare className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>{t.common.quickTasks}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDailyBriefOpen(true);
+                    setMobileMenuOpen(false);
+                  }}
+                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-xs font-medium text-emerald-700 dark:text-emerald-300 cursor-pointer"
+                >
+                  <FileBarChart2 className="w-3.5 h-3.5" />
+                  <span>{lang === 'vi' ? 'Chốt ngày' : 'Daily Brief'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPrivacyBlur((v) => !v);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium cursor-pointer ${
+                    privacyBlur
+                      ? 'border-amber-400 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                      : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  {privacyBlur ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  <span>{lang === 'vi' ? 'Ẩn số liệu' : 'Privacy'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScreenLocked(true);
+                    setMobileMenuOpen(false);
+                  }}
+                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{lang === 'vi' ? 'Khóa màn hình' : 'Lock Screen'}</span>
+                </button>
+              </div>
+
               {/* Quick Preferences Row (Language + Theme) */}
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -1538,7 +1654,7 @@ function KovaCRMWorkspace() {
 
             <button
               onClick={() => setWidgetOpen((v) => !v)}
-              className={`min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap active:scale-95 cursor-pointer ${
+              className={`hidden sm:inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap active:scale-95 cursor-pointer ${
                 widgetOpen
                   ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
                   : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -1546,8 +1662,8 @@ function KovaCRMWorkspace() {
               title={t.common.quickTasks}
               aria-label={t.common.quickTasks}
             >
-              <CheckSquare className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-              <span className="hidden sm:inline">{t.common.quickTasks}</span>
+              <CheckSquare className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">{t.common.quickTasks}</span>
             </button>
 
             <button
@@ -1563,7 +1679,7 @@ function KovaCRMWorkspace() {
             <button
               type="button"
               onClick={() => setPrivacyBlur((v) => !v)}
-              className={`min-w-[38px] min-h-[38px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center sm:p-2 rounded-xl sm:rounded-lg border transition-colors cursor-pointer ${
+              className={`hidden sm:inline-flex items-center justify-center p-2 rounded-lg border transition-colors cursor-pointer ${
                 privacyBlur
                   ? 'border-amber-400 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
                   : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -1575,17 +1691,17 @@ function KovaCRMWorkspace() {
               }
               aria-label="Ẩn nhanh số liệu nhạy cảm"
             >
-              {privacyBlur ? <EyeOff className="w-4 h-4 sm:w-3.5 sm:h-3.5" /> : <Eye className="w-4 h-4 sm:w-3.5 sm:h-3.5" />}
+              {privacyBlur ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             </button>
 
             <button
               type="button"
               onClick={() => setScreenLocked(true)}
-              className="min-w-[38px] min-h-[38px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center sm:p-2 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="hidden sm:inline-flex items-center justify-center p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               title="Khóa nhanh màn hình bằng mã số 4 chữ số (Alt+L)"
               aria-label="Khóa nhanh màn hình"
             >
-              <Lock className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <Lock className="w-3.5 h-3.5" />
             </button>
 
             <button
@@ -1666,7 +1782,7 @@ function KovaCRMWorkspace() {
         </header>
 
         {/* Main Viewport */}
-        <main className="flex-1 px-3.5 py-4 sm:p-4 md:p-6 lg:p-8 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-8 max-w-[1400px] w-full mx-auto overflow-x-hidden">
+        <main className="flex-1 px-3 py-4 sm:px-5 sm:py-5 md:px-6 lg:px-8 lg:py-7 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] lg:pb-8 max-w-[1480px] w-full mx-auto overflow-x-clip">
           <Suspense fallback={<ViewLoadingFallback />}>
             {activeTab === 'dashboard' && (
               <DashboardView
@@ -1780,6 +1896,7 @@ function KovaCRMWorkspace() {
                 onOpenB2BPreview={(code) => setPublicB2BCode(code)}
                 onOpenEContractPreview={(code) => setPublicEContractCode(code)}
                 onOpenClientHubPreview={(phone) => setPublicClientHubPhone(phone)}
+                onOpenRepairPreview={(code) => setPublicRepairCode(code)}
                 defaultCogsPercent={targetConfig.defaultCogsPercent}
               />
             )}
@@ -1803,6 +1920,7 @@ function KovaCRMWorkspace() {
                 leads={leads}
                 orders={orders}
                 targetConfig={targetConfig}
+                onOpenCheckinPreview={(token) => setPublicCheckinToken(token)}
               />
             )}
 
@@ -1878,7 +1996,7 @@ function KovaCRMWorkspace() {
         aria-label="Mobile Navigation"
         className="lg:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800"
       >
-        <div className="grid grid-cols-5 h-16">
+        <div className="grid grid-cols-5 h-14">
           {(
             [
               { id: 'dashboard' as NavTab, shortVi: 'Tổng quan', shortEn: 'Home' },

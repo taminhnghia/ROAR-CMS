@@ -46,6 +46,7 @@ import { ForecastCommissionPanel } from './ForecastCommissionPanel';
 import { OkrGoalTreePanel } from './OkrGoalTreePanel';
 import { CohortCrossSellPanel } from './CohortCrossSellPanel';
 import { AdSpendRoiPanel } from './AdSpendRoiPanel';
+import { TaxCompliancePanel } from './TaxCompliancePanel';
 
 interface ReportsViewProps {
   uid: string;
@@ -391,7 +392,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       </div>
 
       {/* Accounting Exports Bar */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
@@ -468,7 +469,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       </div>
 
       {/* Real Gross Profit Breakdown (Paid Revenue - COGS - Sales Commission) */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
@@ -563,12 +564,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         grossProfitVnd={profitSummary.netGrossProfitVnd}
       />
 
+      {/* Quarterly Tax Compliance Ledger (TT40 Household & Corporate VAT/CIT) */}
+      <TaxCompliancePanel
+        lang={lang}
+        orders={orders}
+        defaultCogsPercent={cogsPctInput}
+      />
+
       {/* Channel Attribution & Marketing ROI Analytics */}
       <ChannelAttributionPanel lang={lang} leads={leads} orders={orders} />
 
       {/* Team KPI Leaderboard & Commission Calculator */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-        <div className="p-6 border-b border-slate-200 dark:border-slate-800 space-y-4">
+        <div className="p-4 sm:p-6 border-b border-slate-200 dark:border-slate-800 space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
@@ -760,7 +768,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <form
           onSubmit={handleSaveSchedule}
-          className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4"
+          className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4"
         >
           <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
             {t.reports.weeklyEmail}
@@ -811,7 +819,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
         </form>
 
-        <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
               {lang === 'vi' ? 'Bản tóm tắt kinh doanh hàng tuần' : 'Weekly Executive Digest'}

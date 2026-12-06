@@ -110,7 +110,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-5 sm:space-y-6 max-w-5xl">
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
           {t.settings.title}

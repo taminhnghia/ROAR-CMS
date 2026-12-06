@@ -2231,3 +2231,70 @@ export interface CustomerDisplayPayload {
   receiptCode?: string;
   updatedAt: string;
 }
+
+export type RepairTicketStatus =
+  | 'received'
+  | 'diagnosing'
+  | 'waiting_approval'
+  | 'repairing'
+  | 'ready'
+  | 'delivered';
+
+export interface RepairTimelineEntry {
+  id: string;
+  status: RepairTicketStatus;
+  note: string;
+  actorName: string;
+  at: string;
+}
+
+export interface RepairTicketRecord {
+  id: string;
+  ticketCode: string;
+  customerName: string;
+  customerPhone: string;
+  deviceName: string;
+  serialOrModel: string;
+  issueDescription: string;
+  accessoriesIncluded: string;
+  diagnosisNote: string;
+  technicianName: string;
+  partsCostVnd: number;
+  laborCostVnd: number;
+  depositVnd: number;
+  promisedDate: string;
+  status: RepairTicketStatus;
+  customerApprovedQuote: boolean;
+  customerApprovedAt?: string;
+  timeline: RepairTimelineEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface QrAttendanceStaffStat {
+  staffName: string;
+  shiftCount: number;
+  totalMinutes: number;
+  lateCount: number;
+  totalLateMinutes: number;
+  overtimeMinutes: number;
+}
+
+export type TaxEntityType = 'household' | 'company';
+export type TaxBusinessSector =
+  | 'retail_goods'
+  | 'service_fnb'
+  | 'manufacturing_transport'
+  | 'other';
+
+export interface TaxComplianceSettings {
+  entityType: TaxEntityType;
+  businessSector: TaxBusinessSector;
+  businessName: string;
+  taxCode: string;
+  vatRatePct: number;
+  citRatePct: number;
+  annualThresholdVnd: number;
+  updatedAt: string;
+}
+

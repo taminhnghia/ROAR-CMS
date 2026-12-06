@@ -539,7 +539,7 @@ export const QuickTaskWidget: React.FC<{
   };
 
   return (
-    <aside className="fixed bottom-20 md:bottom-5 right-4 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg overflow-hidden">
+    <aside className="fixed bottom-[calc(7.5rem+env(safe-area-inset-bottom,0px))] lg:bottom-20 right-3.5 lg:right-6 z-40 w-80 max-w-[calc(100vw-1.75rem)] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
       <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
         <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
           <CalendarClock className="w-4 h-4 text-blue-600 dark:text-blue-400" />

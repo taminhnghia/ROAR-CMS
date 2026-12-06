@@ -24,6 +24,8 @@ import {
   notifyStaffPermissionsChanged,
 } from '../utils/staffPermissions';
 import { memberAuthFetch } from '../utils/memberAuth';
+import { auth } from '../firebase';
+import { fetchCloudAdminPolicy, saveCloudAdminPolicy } from '../services/memberCloudSync';
 
 interface TeamShiftsPermissionsPanelProps {
   lang: Language;
@@ -68,11 +70,18 @@ export const TeamShiftsPermissionsPanel: React.FC<TeamShiftsPermissionsPanelProp
       fetch('/api/staff/permissions').then((r) => r.json()),
       fetch('/api/staff/shifts').then((r) => r.json()),
       fetch('/api/admin/policy').then((r) => r.json()).catch(() => ({})),
+      auth.currentUser ? fetchCloudAdminPolicy().catch(() => null) : Promise.resolve(null),
     ])
-      .then(([permData, shiftData, policyData]) => {
+      .then(([permData, shiftData, policyData, cloudPolicy]) => {
         if (permData.config) setPerms(permData.config);
         if (Array.isArray(shiftData.items)) setShifts(shiftData.items);
-        if (policyData?.policy) setAdminPolicy(policyData.policy);
+        const serverPolicy = policyData?.policy;
+        if (cloudPolicy && (!serverPolicy?.updatedAt || cloudPolicy.updatedAt > serverPolicy.updatedAt)) {
+          setAdminPolicy(cloudPolicy);
+          notifyAdminPolicyChanged(cloudPolicy);
+        } else if (serverPolicy) {
+          setAdminPolicy(serverPolicy);
+        }
       })
       .finally(() => setLoading(false));
   }, []);
@@ -202,6 +211,9 @@ export const TeamShiftsPermissionsPanel: React.FC<TeamShiftsPermissionsPanelProp
       if (data.policy) {
         setAdminPolicy(data.policy);
         notifyAdminPolicyChanged(data.policy);
+        if (auth.currentUser) {
+          saveCloudAdminPolicy(data.policy).catch(() => {});
+        }
         setAdminPolicySaved(true);
         setTimeout(() => setAdminPolicySaved(false), 2400);
       }

@@ -202,6 +202,58 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidWorkspaceMember(data) {
+      return data.keys().hasAll([
+          'memberId', 'username', 'fullName', 'email', 'phone',
+          'role', 'isSuperAdmin', 'squadCode', 'active', 'updatedBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'memberId', 'username', 'fullName', 'email', 'phone',
+          'role', 'isSuperAdmin', 'squadCode', 'active', 'updatedBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.memberId) &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 64 &&
+        data.username.matches('^[a-z0-9._\\-]+$') &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.email is string && data.email.size() <= 180 &&
+        data.phone is string && data.phone.size() <= 32 &&
+        data.role in ['manager', 'staff'] &&
+        data.isSuperAdmin is bool &&
+        data.squadCode is string && data.squadCode.size() >= 1 && data.squadCode.size() <= 32 &&
+        data.active is bool &&
+        isValidId(data.updatedBy) &&
+        data.updatedBy == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceAdminPolicy(data) {
+      return data.keys().hasAll([
+          'managerCanManageAccounts', 'managerCanManagePermissions',
+          'managerCanBackupRestore', 'managerCanResetDemo',
+          'managerCanViewReports', 'managerCanApproveFinance',
+          'adminEmails', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'managerCanManageAccounts', 'managerCanManagePermissions',
+          'managerCanBackupRestore', 'managerCanResetDemo',
+          'managerCanViewReports', 'managerCanApproveFinance',
+          'adminEmails', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.managerCanManageAccounts is bool &&
+        data.managerCanManagePermissions is bool &&
+        data.managerCanBackupRestore is bool &&
+        data.managerCanResetDemo is bool &&
+        data.managerCanViewReports is bool &&
+        data.managerCanApproveFinance is bool &&
+        isValidBoundedStringList(data.adminEmails, 25, 180) &&
+        isValidId(data.updatedBy) &&
+        data.updatedBy == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     match /users/{userId} {
@@ -371,6 +423,56 @@ service cloud.firestore {
         (existing().ownerId == request.auth.uid || isAdmin()) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['read']);
       allow delete: if isVerified() && isValidId(notifId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Cloud-synced member directory (no password hashes stored here; admin-only)
+    match /workspace_members/{memberId} {
+      allow get: if isValidId(memberId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerified() &&
+        isAdmin() &&
+        isValidId(memberId) &&
+        isValidWorkspaceMember(incoming()) &&
+        incoming().memberId == memberId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (!incoming().isSuperAdmin || isBootstrappedAdmin());
+      allow update: if isVerified() &&
+        isAdmin() &&
+        isValidId(memberId) &&
+        isValidWorkspaceMember(incoming()) &&
+        incoming().memberId == existing().memberId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (incoming().isSuperAdmin == existing().isSuperAdmin || isBootstrappedAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'username', 'fullName', 'email', 'phone', 'role',
+          'isSuperAdmin', 'squadCode', 'active', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(memberId) && (
+        isBootstrappedAdmin() || (isAdmin() && !existing().isSuperAdmin)
+      );
+    }
+
+    // Cloud-synced admin delegation policy (super-admin write, admin read)
+    match /workspace_config/{configId} {
+      allow get: if isValidId(configId) && isAdmin();
+      allow list: if isBootstrappedAdmin();
+      allow create: if isBootstrappedAdmin() &&
+        isValidId(configId) &&
+        isValidWorkspaceAdminPolicy(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isBootstrappedAdmin() &&
+        isValidId(configId) &&
+        isValidWorkspaceAdminPolicy(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'managerCanManageAccounts', 'managerCanManagePermissions',
+          'managerCanBackupRestore', 'managerCanResetDemo',
+          'managerCanViewReports', 'managerCanApproveFinance',
+          'adminEmails', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isBootstrappedAdmin() && isValidId(configId);
     }
   }
 }

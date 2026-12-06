@@ -6,6 +6,7 @@ import {
   GitBranch,
   Megaphone,
   MonitorCog,
+  QrCode,
   Target,
   Users,
   Wallet,
@@ -25,6 +26,7 @@ import { PayrollEnginePanel } from './PayrollEnginePanel';
 import { SalesSquadsPanel } from './SalesSquadsPanel';
 import { FixedAssetsPanel } from './FixedAssetsPanel';
 import { StaffAdvancesPanel } from './StaffAdvancesPanel';
+import { QrAttendancePanel } from './QrAttendancePanel';
 
 interface OperationsWorkspaceViewProps {
   lang: Language;
@@ -33,6 +35,7 @@ interface OperationsWorkspaceViewProps {
   leads: Lead[];
   orders: Order[];
   targetConfig?: MonthlyTargetConfig;
+  onOpenCheckinPreview?: (token: string) => void;
 }
 
 type OpsSubTab =
@@ -44,6 +47,7 @@ type OpsSubTab =
   | 'inside_assets'
   | 'fixed_assets'
   | 'staff_advances'
+  | 'qr_attendance'
   | 'payroll';
 
 export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = ({
@@ -53,6 +57,7 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
   leads,
   orders,
   targetConfig,
+  onOpenCheckinPreview,
 }) => {
   const [subTab, setSubTab] = useState<OpsSubTab>('projects');
 
@@ -68,6 +73,7 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
         'inside_assets',
         'fixed_assets',
         'staff_advances',
+        'qr_attendance',
         'payroll',
       ]);
       if (valid.has(sub)) {
@@ -130,6 +136,11 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
       id: 'staff_advances',
       label: lang === 'vi' ? 'Tạm ứng & Hoàn ứng' : 'Staff Advances',
       icon: Banknote,
+    },
+    {
+      id: 'qr_attendance',
+      label: lang === 'vi' ? 'Chấm công QR động' : 'QR Attendance',
+      icon: QrCode,
     },
     {
       id: 'payroll',
@@ -223,6 +234,15 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
 
       {subTab === 'staff_advances' && (
         <StaffAdvancesPanel lang={lang} actorName={actorName} />
+      )}
+
+      {subTab === 'qr_attendance' && (
+        <QrAttendancePanel
+          lang={lang}
+          actorName={actorName}
+          onJumpToPayroll={() => setSubTab('payroll')}
+          onOpenCheckinPreview={onOpenCheckinPreview}
+        />
       )}
 
       {subTab === 'payroll' && (

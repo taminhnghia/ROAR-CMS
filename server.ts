@@ -155,6 +155,8 @@ const SERIAL_NUMBERS_FILE = path.join(UPLOADS_DIR, 'serial-numbers.json');
 const DEPOSITS_FILE = path.join(UPLOADS_DIR, 'deposits.json');
 const SUPPLIER_PAYABLES_FILE = path.join(UPLOADS_DIR, 'supplier-payables.json');
 const POS_EXCHANGES_FILE = path.join(UPLOADS_DIR, 'pos-exchanges.json');
+const REPAIR_TICKETS_FILE = path.join(UPLOADS_DIR, 'repair-tickets.json');
+const TAX_SETTINGS_FILE = path.join(UPLOADS_DIR, 'tax-settings.json');
 
 try {
   fs.mkdirSync(MEDIA_DIR, { recursive: true });
@@ -13472,6 +13474,16 @@ app.post('/api/pos/shifts/:id/close', (req, res) => {
     countedCashVnd,
     varianceVnd,
     denominations,
+    cashierSignatureDataUrl:
+      typeof body.cashierSignatureDataUrl === 'string' &&
+      body.cashierSignatureDataUrl.startsWith('data:image/png;base64,')
+        ? body.cashierSignatureDataUrl.slice(0, 120000)
+        : undefined,
+    managerSignatureDataUrl:
+      typeof body.managerSignatureDataUrl === 'string' &&
+      body.managerSignatureDataUrl.startsWith('data:image/png;base64,')
+        ? body.managerSignatureDataUrl.slice(0, 120000)
+        : undefined,
     note: String(body.note || target.note || '').trim().slice(0, 240),
     closedAt: now,
   };
@@ -16214,6 +16226,612 @@ app.post('/api/pos/exchanges', (req, res) => {
   }
 
   res.status(201).json({ item: rec, items: next });
+});
+
+// ============================================================================
+// 59. CLOUD MEMBER DIRECTORY RESTORE (VERCEL SERVERLESS CONTINUITY)
+// ============================================================================
+app.post('/api/members/restore-cloud', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  const incomingList = Array.isArray(req.body?.members) ? req.body.members : [];
+  if (incomingList.length === 0) {
+    res.json({ restored: 0, items: readMembers().map(sanitizeMember) });
+    return;
+  }
+
+  const current = readMembers();
+  const existingUsernames = new Set(current.map((m) => m.username.toLowerCase()));
+  const existingIds = new Set(current.map((m) => m.id));
+  const now = new Date().toISOString();
+  let restored = 0;
+
+  for (const raw of incomingList.slice(0, 100)) {
+    const item = raw as Record<string, unknown>;
+    const username = normalizeUsername(String(item.username || ''));
+    const id = String(item.id || '').trim() || `mem_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
+    if (!username || existingUsernames.has(username) || existingIds.has(id)) continue;
+
+    // Restored profiles require admin password reset before password login (random unguessable salt/hash)
+    const { salt, hash } = hashMemberPassword(crypto.randomBytes(24).toString('hex'));
+    const role: 'manager' | 'staff' = item.role === 'manager' ? 'manager' : 'staff';
+    const isSuperAdmin = Boolean(item.isSuperAdmin && session.payload.isSuperAdmin && role === 'manager');
+    current.push({
+      id,
+      username,
+      fullName: String(item.fullName || username).trim().slice(0, 120),
+      email: String(item.email || '').trim().toLowerCase().slice(0, 180),
+      phone: String(item.phone || '').trim().slice(0, 32),
+      role,
+      isSuperAdmin,
+      squadCode: String(item.squadCode || 'ONLINE').trim().slice(0, 32),
+      passwordSalt: salt,
+      passwordHash: hash,
+      active: item.active !== false,
+      language: 'vi',
+      theme: 'light',
+      voiceReminderEnabled: false,
+      createdAt: String(item.createdAt || now),
+      updatedAt: String(item.updatedAt || now),
+    });
+    existingUsernames.add(username);
+    existingIds.add(id);
+    restored += 1;
+  }
+
+  if (restored > 0) {
+    writeMembers(current);
+  }
+  res.json({ restored, items: current.map(sanitizeMember) });
+});
+
+// ============================================================================
+// 60. SERVICE / REPAIR TICKETS & PUBLIC QR TRACKING
+// ============================================================================
+type StoredRepairStatus =
+  | 'received'
+  | 'diagnosing'
+  | 'waiting_approval'
+  | 'repairing'
+  | 'ready'
+  | 'delivered';
+
+interface StoredRepairTicket {
+  id: string;
+  ticketCode: string;
+  customerName: string;
+  customerPhone: string;
+  deviceName: string;
+  serialOrModel: string;
+  issueDescription: string;
+  accessoriesIncluded: string;
+  diagnosisNote: string;
+  technicianName: string;
+  partsCostVnd: number;
+  laborCostVnd: number;
+  depositVnd: number;
+  promisedDate: string;
+  status: StoredRepairStatus;
+  customerApprovedQuote: boolean;
+  customerApprovedAt?: string;
+  timeline: Array<{ id: string; status: StoredRepairStatus; note: string; actorName: string; at: string }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const VALID_REPAIR_STATUSES = new Set<StoredRepairStatus>([
+  'received',
+  'diagnosing',
+  'waiting_approval',
+  'repairing',
+  'ready',
+  'delivered',
+]);
+
+function maskPhoneForPublic(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 7) return '***';
+  return `${digits.slice(0, 3)}****${digits.slice(-3)}`;
+}
+
+function readRepairTickets(): StoredRepairTicket[] {
+  const saved = readJsonFile<StoredRepairTicket[]>(REPAIR_TICKETS_FILE, []);
+  if (saved.length > 0) return saved;
+  const now = new Date().toISOString();
+  const tomorrow = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const seeded: StoredRepairTicket[] = [
+    {
+      id: 'rep_seed_1',
+      ticketCode: 'RP-240801',
+      customerName: 'Nguyễn Minh Quân',
+      customerPhone: '0909887766',
+      deviceName: 'Máy pha cà phê Espresso Breville 870',
+      serialOrModel: 'BRV-870-VN992',
+      issueDescription: 'Áp suất chiết xuất yếu, rò rỉ nước nhẹ ở gioăng cao su đầu group.',
+      accessoriesIncluded: 'Tay pha đôi, phin lọc đơn/đôi, dây nguồn',
+      diagnosisNote: 'Cần thay gioăng silicon 54mm và vệ sinh cặn vôi nồi hơi.',
+      technicianName: 'Kỹ thuật Hải',
+      partsCostVnd: 450000,
+      laborCostVnd: 350000,
+      depositVnd: 200000,
+      promisedDate: tomorrow,
+      status: 'waiting_approval',
+      customerApprovedQuote: false,
+      timeline: [
+        {
+          id: 'rtl_1',
+          status: 'received',
+          note: 'Tiếp nhận máy tại quầy, kiểm tra ngoại quan bình thường.',
+          actorName: 'Thu ngân',
+          at: new Date(Date.now() - 5 * 3600000).toISOString(),
+        },
+        {
+          id: 'rtl_2',
+          status: 'waiting_approval',
+          note: 'Đã kiểm tra lỗi và gửi báo giá thay gioăng + tẩy cặn 800.000đ.',
+          actorName: 'Kỹ thuật Hải',
+          at: now,
+        },
+      ],
+      createdAt: new Date(Date.now() - 5 * 3600000).toISOString(),
+      updatedAt: now,
+    },
+  ];
+  writeJsonFile(REPAIR_TICKETS_FILE, seeded);
+  return seeded;
+}
+
+app.get('/api/repairs', (_req, res) => {
+  res.json({ items: readRepairTickets() });
+});
+
+app.post('/api/repairs', (req, res) => {
+  const b = req.body || {};
+  const customerName = String(b.customerName || '').trim().slice(0, 120);
+  const deviceName = String(b.deviceName || '').trim().slice(0, 160);
+  if (!customerName || !deviceName) {
+    res.status(400).json({ error: 'Vui lòng nhập tên khách hàng và tên thiết bị/sản phẩm.' });
+    return;
+  }
+  const now = new Date().toISOString();
+  const code = `RP-${Math.floor(100000 + Math.random() * 900000)}`;
+  const actorName = String(b.actorName || 'Nhân viên tiếp nhận').trim().slice(0, 80);
+  const ticket: StoredRepairTicket = {
+    id: `rep_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    ticketCode: code,
+    customerName,
+    customerPhone: String(b.customerPhone || '').trim().slice(0, 32),
+    deviceName,
+    serialOrModel: String(b.serialOrModel || '').trim().slice(0, 80),
+    issueDescription: String(b.issueDescription || '').trim().slice(0, 600),
+    accessoriesIncluded: String(b.accessoriesIncluded || '').trim().slice(0, 240),
+    diagnosisNote: String(b.diagnosisNote || '').trim().slice(0, 600),
+    technicianName: String(b.technicianName || 'Kỹ thuật viên').trim().slice(0, 80),
+    partsCostVnd: Math.max(0, Math.round(Number(b.partsCostVnd) || 0)),
+    laborCostVnd: Math.max(0, Math.round(Number(b.laborCostVnd) || 0)),
+    depositVnd: Math.max(0, Math.round(Number(b.depositVnd) || 0)),
+    promisedDate: String(b.promisedDate || '').trim().slice(0, 20),
+    status: 'received',
+    customerApprovedQuote: false,
+    timeline: [
+      {
+        id: `rtl_${Date.now().toString(36)}`,
+        status: 'received',
+        note: `Tiếp nhận ${deviceName}. Tình trạng: ${String(b.issueDescription || 'Kiểm tra tổng quát').slice(0, 180)}`,
+        actorName,
+        at: now,
+      },
+    ],
+    createdAt: now,
+    updatedAt: now,
+  };
+  const next = [ticket, ...readRepairTickets()].slice(0, 500);
+  writeJsonFile(REPAIR_TICKETS_FILE, next);
+  res.status(201).json({ item: ticket, items: next });
+});
+
+app.patch('/api/repairs/:id', (req, res) => {
+  const { id } = req.params;
+  const b = req.body || {};
+  const list = readRepairTickets();
+  const idx = list.findIndex((t) => t.id === id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Không tìm thấy phiếu sửa chữa.' });
+    return;
+  }
+  const cur = list[idx];
+  const now = new Date().toISOString();
+  const nextStatus: StoredRepairStatus = VALID_REPAIR_STATUSES.has(b.status)
+    ? (b.status as StoredRepairStatus)
+    : cur.status;
+  const actorName = String(b.actorName || 'Kỹ thuật viên').trim().slice(0, 80);
+  const timelineNote = String(b.timelineNote || '').trim().slice(0, 300);
+
+  const updated: StoredRepairTicket = {
+    ...cur,
+    status: nextStatus,
+    diagnosisNote:
+      b.diagnosisNote !== undefined ? String(b.diagnosisNote).trim().slice(0, 600) : cur.diagnosisNote,
+    technicianName:
+      b.technicianName !== undefined
+        ? String(b.technicianName).trim().slice(0, 80)
+        : cur.technicianName,
+    partsCostVnd:
+      b.partsCostVnd !== undefined ? Math.max(0, Math.round(Number(b.partsCostVnd) || 0)) : cur.partsCostVnd,
+    laborCostVnd:
+      b.laborCostVnd !== undefined ? Math.max(0, Math.round(Number(b.laborCostVnd) || 0)) : cur.laborCostVnd,
+    depositVnd:
+      b.depositVnd !== undefined ? Math.max(0, Math.round(Number(b.depositVnd) || 0)) : cur.depositVnd,
+    promisedDate:
+      b.promisedDate !== undefined ? String(b.promisedDate).trim().slice(0, 20) : cur.promisedDate,
+    updatedAt: now,
+    timeline:
+      nextStatus !== cur.status || timelineNote
+        ? [
+            ...cur.timeline,
+            {
+              id: `rtl_${Date.now().toString(36)}`,
+              status: nextStatus,
+              note: timelineNote || `Cập nhật trạng thái phiếu sang "${nextStatus}".`,
+              actorName,
+              at: now,
+            },
+          ].slice(-30)
+        : cur.timeline,
+  };
+
+  // Record cashflow inflow when delivered for the first time
+  if (cur.status !== 'delivered' && nextStatus === 'delivered') {
+    const totalDue = Math.max(0, updated.partsCostVnd + updated.laborCostVnd);
+    if (totalDue > 0) {
+      const cf = readJsonFile<Array<Record<string, unknown>>>(CASHFLOW_FILE, []);
+      cf.unshift({
+        id: `cf_rep_${Date.now().toString(36)}`,
+        voucherCode: `PT-${updated.ticketCode}`,
+        type: 'inflow',
+        channel: 'cash',
+        category: 'sales_revenue',
+        title: `Thu phí sửa chữa ${updated.ticketCode} · ${updated.deviceName}`,
+        amountVnd: totalDue,
+        referenceCode: updated.ticketCode,
+        counterparty: updated.customerName,
+        actorName,
+        entryDate: now.slice(0, 10),
+        note: `Linh kiện ${updated.partsCostVnd.toLocaleString('vi-VN')}đ + Công thợ ${updated.laborCostVnd.toLocaleString('vi-VN')}đ`,
+        createdAt: now,
+      });
+      writeJsonFile(CASHFLOW_FILE, cf.slice(0, 600));
+    }
+  }
+
+  list[idx] = updated;
+  writeJsonFile(REPAIR_TICKETS_FILE, list);
+  res.json({ item: updated, items: list });
+});
+
+app.delete('/api/repairs/:id', (req, res) => {
+  const { id } = req.params;
+  const next = readRepairTickets().filter((t) => t.id !== id);
+  writeJsonFile(REPAIR_TICKETS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+app.get('/api/public/repairs/:code', (req, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase();
+  const found = readRepairTickets().find((t) => t.ticketCode.toUpperCase() === code);
+  if (!found) {
+    res.status(404).json({ error: 'Không tìm thấy mã phiếu sửa chữa này.' });
+    return;
+  }
+  res.json({
+    item: {
+      ticketCode: found.ticketCode,
+      customerName: found.customerName,
+      customerPhoneMasked: maskPhoneForPublic(found.customerPhone),
+      deviceName: found.deviceName,
+      serialOrModel: found.serialOrModel,
+      issueDescription: found.issueDescription,
+      accessoriesIncluded: found.accessoriesIncluded,
+      diagnosisNote: found.diagnosisNote,
+      technicianName: found.technicianName,
+      partsCostVnd: found.partsCostVnd,
+      laborCostVnd: found.laborCostVnd,
+      depositVnd: found.depositVnd,
+      promisedDate: found.promisedDate,
+      status: found.status,
+      customerApprovedQuote: found.customerApprovedQuote,
+      customerApprovedAt: found.customerApprovedAt,
+      timeline: found.timeline,
+      createdAt: found.createdAt,
+      updatedAt: found.updatedAt,
+    },
+  });
+});
+
+app.post('/api/public/repairs/:code/approve', (req, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase();
+  const list = readRepairTickets();
+  const idx = list.findIndex((t) => t.ticketCode.toUpperCase() === code);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Không tìm thấy phiếu sửa chữa.' });
+    return;
+  }
+  const cur = list[idx];
+  const now = new Date().toISOString();
+  const customerNote = String(req.body?.note || '').trim().slice(0, 200);
+  const nextStatus: StoredRepairStatus =
+    cur.status === 'waiting_approval' ? 'repairing' : cur.status;
+  const updated: StoredRepairTicket = {
+    ...cur,
+    customerApprovedQuote: true,
+    customerApprovedAt: now,
+    status: nextStatus,
+    updatedAt: now,
+    timeline: [
+      ...cur.timeline,
+      {
+        id: `rtl_ap_${Date.now().toString(36)}`,
+        status: nextStatus,
+        note: customerNote
+          ? `Khách hàng xác nhận duyệt báo giá online: "${customerNote}"`
+          : 'Khách hàng đã xác nhận duyệt báo giá qua trang QR theo dõi.',
+        actorName: cur.customerName,
+        at: now,
+      },
+    ].slice(-30),
+  };
+  list[idx] = updated;
+  writeJsonFile(REPAIR_TICKETS_FILE, list);
+  res.json({ ok: true, status: updated.status, customerApprovedAt: now });
+});
+
+// ============================================================================
+// 61. DYNAMIC DAILY QR SHIFT ATTENDANCE (AUTO-LINKED TO PAYROLL SHIFTS)
+// ============================================================================
+function buildDailyAttendanceToken(dateStr: string): string {
+  const digest = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(`kova-attendance:${dateStr}`)
+    .digest('hex')
+    .slice(0, 6)
+    .toUpperCase();
+  return `KOVA-${dateStr.replace(/-/g, '')}-${digest}`;
+}
+
+app.get('/api/attendance/qr-token', (req, res) => {
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const monthKey = String(req.query.month || todayStr.slice(0, 7)).slice(0, 7);
+  const token = buildDailyAttendanceToken(todayStr);
+  const shifts = readJsonFile<StoredShiftRecord[]>(SHIFTS_FILE, []);
+  const todayShifts = shifts.filter((s) => (s.clockInAt || '').startsWith(todayStr));
+
+  // Aggregate monthly attendance stats per staff (late if clock-in after 08:30 local/UTC+7, OT > 480m)
+  const statMap = new Map<
+    string,
+    {
+      staffName: string;
+      shiftCount: number;
+      totalMinutes: number;
+      lateCount: number;
+      totalLateMinutes: number;
+      overtimeMinutes: number;
+    }
+  >();
+
+  for (const s of shifts) {
+    if (!(s.clockInAt || '').startsWith(monthKey)) continue;
+    const key = s.staffName.trim();
+    const cur = statMap.get(key) || {
+      staffName: key,
+      shiftCount: 0,
+      totalMinutes: 0,
+      lateCount: 0,
+      totalLateMinutes: 0,
+      overtimeMinutes: 0,
+    };
+    cur.shiftCount += 1;
+    const dur = s.durationMinutes || (s.clockOutAt ? 480 : 0);
+    cur.totalMinutes += dur;
+    if (dur > 480) cur.overtimeMinutes += dur - 480;
+
+    // Convert clockInAt to Vietnam time (UTC+7) to check 08:30 threshold
+    const vnMs = new Date(s.clockInAt).getTime() + 7 * 3600 * 1000;
+    const vnDate = new Date(vnMs);
+    const minsFromMidnight = vnDate.getUTCHours() * 60 + vnDate.getUTCMinutes();
+    if (minsFromMidnight > 8 * 60 + 30 && minsFromMidnight < 12 * 60) {
+      cur.lateCount += 1;
+      cur.totalLateMinutes += minsFromMidnight - (8 * 60 + 30);
+    }
+    statMap.set(key, cur);
+  }
+
+  res.json({
+    date: todayStr,
+    month: monthKey,
+    token,
+    shortCode: token.slice(-6),
+    todayShifts,
+    monthlyStats: Array.from(statMap.values()),
+  });
+});
+
+app.post('/api/attendance/qr-checkin', (req, res) => {
+  const b = req.body || {};
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const expectedToken = buildDailyAttendanceToken(todayStr);
+  const submitted = String(b.token || b.code || '').trim().toUpperCase();
+  const isValidToken =
+    submitted === expectedToken ||
+    submitted === expectedToken.slice(-6);
+
+  if (!isValidToken) {
+    res.status(400).json({
+      error: 'Mã QR hoặc mã chấm công hôm nay không hợp lệ hoặc đã hết hạn. Vui lòng quét lại mã mới tại quầy.',
+    });
+    return;
+  }
+
+  const staffName = String(b.staffName || '').trim().slice(0, 100);
+  const staffEmail = String(b.staffEmail || '').trim().slice(0, 140);
+  const note = String(b.note || '').trim().slice(0, 200);
+  if (!staffName) {
+    res.status(400).json({ error: 'Vui lòng nhập họ tên nhân viên để chấm công.' });
+    return;
+  }
+
+  const existing = readJsonFile<StoredShiftRecord[]>(SHIFTS_FILE, []);
+  const openIdx = existing.findIndex(
+    (s) =>
+      !s.clockOutAt &&
+      s.staffName.trim().toLowerCase() === staffName.toLowerCase()
+  );
+  const nowIso = new Date().toISOString();
+
+  if (openIdx >= 0) {
+    // Clock out the open shift
+    const open = existing[openIdx];
+    const mins = Math.max(1, Math.round((Date.now() - new Date(open.clockInAt).getTime()) / 60000));
+    const updated: StoredShiftRecord = {
+      ...open,
+      clockOutAt: nowIso,
+      durationMinutes: mins,
+      note: note ? `${open.note ? `${open.note} · ` : ''}Ra ca QR: ${note}` : open.note || 'Chấm công ra ca qua QR',
+    };
+    existing[openIdx] = updated;
+    writeJsonFile(SHIFTS_FILE, existing);
+    res.json({ action: 'clock_out', item: updated, durationMinutes: mins });
+    return;
+  }
+
+  // Clock in a new shift
+  const vnDate = new Date(Date.now() + 7 * 3600 * 1000);
+  const minsFromMidnight = vnDate.getUTCHours() * 60 + vnDate.getUTCMinutes();
+  const lateMinutes =
+    minsFromMidnight > 8 * 60 + 30 && minsFromMidnight < 12 * 60
+      ? minsFromMidnight - (8 * 60 + 30)
+      : 0;
+
+  const record: StoredShiftRecord = {
+    id: `shf_qr_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    staffName,
+    staffEmail,
+    role: b.role === 'manager' ? 'manager' : 'staff',
+    clockInAt: nowIso,
+    note: note
+      ? `QR Check-in${lateMinutes > 0 ? ` (Muộn ${lateMinutes}p)` : ''}: ${note}`
+      : lateMinutes > 0
+        ? `QR Check-in (Đi muộn ${lateMinutes} phút)`
+        : 'QR Check-in đúng giờ',
+  };
+  const next = [record, ...existing].slice(0, 600);
+  writeJsonFile(SHIFTS_FILE, next);
+  res.status(201).json({ action: 'clock_in', item: record, lateMinutes });
+});
+
+// ============================================================================
+// 62. QUARTERLY TAX COMPLIANCE LEDGER (HOUSEHOLD BUSINESS & SME)
+// ============================================================================
+const DEFAULT_TAX_SETTINGS = {
+  entityType: 'household' as 'household' | 'company',
+  businessSector: 'retail_goods' as
+    | 'retail_goods'
+    | 'service_fnb'
+    | 'manufacturing_transport'
+    | 'other',
+  businessName: 'Hộ Kinh Doanh Kova Store',
+  taxCode: '',
+  vatRatePct: 8,
+  citRatePct: 20,
+  annualThresholdVnd: 100_000_000,
+  updatedAt: new Date().toISOString(),
+};
+
+app.get('/api/tax/summary', (req, res) => {
+  const year = Math.max(2020, Math.min(2100, Number(req.query.year) || new Date().getFullYear()));
+  const quarterParam = String(req.query.quarter || 'ALL').toUpperCase();
+  const settings = {
+    ...DEFAULT_TAX_SETTINGS,
+    ...readJsonFile<Record<string, unknown>>(TAX_SETTINGS_FILE, {}),
+  };
+
+  const inPeriod = (iso?: string): boolean => {
+    if (!iso) return false;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return false;
+    if (d.getFullYear() !== year) return false;
+    if (quarterParam === 'ALL') return true;
+    const q = Math.floor(d.getMonth() / 3) + 1;
+    return `Q${q}` === quarterParam;
+  };
+
+  const posReceipts = readJsonFile<Array<Record<string, unknown>>>(POS_RECEIPTS_FILE, []).filter((r) =>
+    inPeriod(String(r.createdAt || ''))
+  );
+  const cashflow = readJsonFile<Array<Record<string, unknown>>>(CASHFLOW_FILE, []).filter((c) =>
+    inPeriod(String(c.entryDate || c.createdAt || ''))
+  );
+  const expenses = readJsonFile<Array<Record<string, unknown>>>(EXPENSES_FILE, []).filter((e) =>
+    inPeriod(String(e.date || e.createdAt || ''))
+  );
+  const vatInvoices = readJsonFile<Array<Record<string, unknown>>>(VAT_INVOICES_FILE, []).filter((v) =>
+    inPeriod(String(v.issuedAt || v.createdAt || ''))
+  );
+
+  const posRevenueVnd = posReceipts.reduce((s, r) => s + (Number(r.totalVnd) || 0), 0);
+  const posCostVnd = posReceipts.reduce((s, r) => s + (Number(r.totalCostVnd) || 0), 0);
+  const cashflowOutflowVnd = cashflow
+    .filter((c) => c.type === 'outflow')
+    .reduce((s, c) => s + (Number(c.amountVnd || c.amount) || 0), 0);
+  const expenseLedgerVnd = expenses.reduce((s, e) => s + (Number(e.amount || e.amountVnd) || 0), 0);
+  const vatOutputVnd = vatInvoices.reduce((s, v) => s + (Number(v.vatAmountVnd) || 0), 0);
+
+  res.json({
+    year,
+    quarter: quarterParam,
+    settings,
+    posRevenueVnd,
+    posCostVnd,
+    posReceiptCount: posReceipts.length,
+    operatingExpensesVnd: expenseLedgerVnd + cashflowOutflowVnd,
+    expenseCount: expenses.length + cashflow.filter((c) => c.type === 'outflow').length,
+    vatInvoiceCount: vatInvoices.length,
+    vatOutputVnd,
+    expenseRows: [
+      ...expenses.map((e) => ({
+        date: String(e.date || e.createdAt || '').slice(0, 10),
+        category: String(e.category || 'Chi phí vận hành'),
+        title: String(e.title || e.note || 'Khoản chi'),
+        amountVnd: Number(e.amount || e.amountVnd) || 0,
+      })),
+      ...cashflow
+        .filter((c) => c.type === 'outflow')
+        .map((c) => ({
+          date: String(c.entryDate || c.createdAt || '').slice(0, 10),
+          category: String(c.category || 'Sổ quỹ chi'),
+          title: String(c.title || c.note || 'Phiếu chi'),
+          amountVnd: Number(c.amountVnd || c.amount) || 0,
+        })),
+    ].slice(0, 300),
+  });
+});
+
+app.put('/api/tax/settings', (req, res) => {
+  const b = req.body || {};
+  const validSectors = new Set(['retail_goods', 'service_fnb', 'manufacturing_transport', 'other']);
+  const next = {
+    entityType: b.entityType === 'company' ? 'company' : 'household',
+    businessSector: validSectors.has(String(b.businessSector))
+      ? String(b.businessSector)
+      : 'retail_goods',
+    businessName: String(b.businessName || DEFAULT_TAX_SETTINGS.businessName).trim().slice(0, 160),
+    taxCode: String(b.taxCode || '').trim().slice(0, 40),
+    vatRatePct: Math.min(20, Math.max(0, Number(b.vatRatePct) || 8)),
+    citRatePct: Math.min(35, Math.max(0, Number(b.citRatePct) || 20)),
+    annualThresholdVnd: Math.max(50_000_000, Math.round(Number(b.annualThresholdVnd) || 100_000_000)),
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonFile(TAX_SETTINGS_FILE, next);
+  res.json({ settings: next });
 });
 
 function startServer() {

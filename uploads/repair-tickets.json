@@ -1,0 +1,38 @@
+[
+  {
+    "id": "rep_seed_1",
+    "ticketCode": "RP-240801",
+    "customerName": "Nguyễn Minh Quân",
+    "customerPhone": "0909887766",
+    "deviceName": "Máy pha cà phê Espresso Breville 870",
+    "serialOrModel": "BRV-870-VN992",
+    "issueDescription": "Áp suất chiết xuất yếu, rò rỉ nước nhẹ ở gioăng cao su đầu group.",
+    "accessoriesIncluded": "Tay pha đôi, phin lọc đơn/đôi, dây nguồn",
+    "diagnosisNote": "Cần thay gioăng silicon 54mm và vệ sinh cặn vôi nồi hơi.",
+    "technicianName": "Kỹ thuật Hải",
+    "partsCostVnd": 450000,
+    "laborCostVnd": 350000,
+    "depositVnd": 200000,
+    "promisedDate": "2026-12-08",
+    "status": "waiting_approval",
+    "customerApprovedQuote": false,
+    "timeline": [
+      {
+        "id": "rtl_1",
+        "status": "received",
+        "note": "Tiếp nhận máy tại quầy, kiểm tra ngoại quan bình thường.",
+        "actorName": "Thu ngân",
+        "at": "2026-12-06T05:17:39.807Z"
+      },
+      {
+        "id": "rtl_2",
+        "status": "waiting_approval",
+        "note": "Đã kiểm tra lỗi và gửi báo giá thay gioăng + tẩy cặn 800.000đ.",
+        "actorName": "Kỹ thuật Hải",
+        "at": "2026-12-06T10:17:39.807Z"
+      }
+    ],
+    "createdAt": "2026-12-06T05:17:39.807Z",
+    "updatedAt": "2026-12-06T10:17:39.807Z"
+  }
+]

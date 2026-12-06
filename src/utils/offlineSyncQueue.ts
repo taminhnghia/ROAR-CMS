@@ -53,6 +53,14 @@ export function enqueueOfflineAction(input: {
   return entry;
 }
 
+export const OFFLINE_SYNCED_EVENT = 'kovacrm_offline_synced';
+
+export function removeOfflineAction(id: string): OfflineQueuedAction[] {
+  const next = getOfflineQueue().filter((item) => item.id !== id);
+  saveOfflineQueue(next);
+  return next;
+}
+
 export async function flushOfflineQueue(): Promise<{ synced: number; failed: number }> {
   const queue = getOfflineQueue();
   if (queue.length === 0) return { synced: 0, failed: 0 };
@@ -81,6 +89,9 @@ export async function flushOfflineQueue(): Promise<{ synced: number; failed: num
   }
 
   saveOfflineQueue(remaining);
+  if (synced > 0 && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(OFFLINE_SYNCED_EVENT, { detail: { synced, failed: remaining.length } }));
+  }
   return { synced, failed: remaining.length };
 }
 
@@ -92,6 +103,14 @@ export function useOfflineSyncQueue() {
   const refresh = useCallback(() => {
     setQueue(getOfflineQueue());
   }, []);
+
+  const removeItem = useCallback(
+    (id: string) => {
+      removeOfflineAction(id);
+      refresh();
+    },
+    [refresh]
+  );
 
   const syncNow = useCallback(async () => {
     if (getOfflineQueue().length === 0) return;
@@ -131,5 +150,6 @@ export function useOfflineSyncQueue() {
     syncing,
     lastSyncMsg,
     syncNow,
+    removeItem,
   };
 }

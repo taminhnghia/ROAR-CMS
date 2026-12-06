@@ -87,6 +87,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
   const [channelFilter, setChannelFilter] = useState<'all' | InboxChannel>('all');
   const [statusFilter, setStatusFilter] = useState<'open' | 'resolved' | 'all'>('open');
   const [search, setSearch] = useState('');
+  const [mobilePane, setMobilePane] = useState<'list' | 'chat' | 'info'>('list');
 
   const [replyText, setReplyText] = useState('');
   const [sendAsCustomer, setSendAsCustomer] = useState(false);
@@ -456,10 +457,38 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
         </div>
       </div>
 
+      {/* Mobile Inbox Pane Switcher */}
+      <div className="lg:hidden grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        {(
+          [
+            { id: 'list', label: lang === 'vi' ? `Hội thoại (${filteredThreads.length})` : `Threads (${filteredThreads.length})` },
+            { id: 'chat', label: lang === 'vi' ? 'Trò chuyện' : 'Chat' },
+            { id: 'info', label: lang === 'vi' ? 'Khách 360°' : 'Customer 360°' },
+          ] as const
+        ).map((pane) => (
+          <button
+            key={pane.id}
+            type="button"
+            onClick={() => setMobilePane(pane.id)}
+            className={`min-h-[38px] rounded-lg px-2 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+              mobilePane === pane.id
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            {pane.label}
+          </button>
+        ))}
+      </div>
+
       {/* 3-Column Unified Inbox Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch min-h-[620px]">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch lg:min-h-[620px]">
         {/* Left: Conversation Queue */}
-        <div className="lg:col-span-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col overflow-hidden">
+        <div
+          className={`lg:col-span-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex-col overflow-hidden ${
+            mobilePane === 'list' ? 'flex' : 'hidden lg:flex'
+          }`}
+        >
           <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -539,7 +568,10 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                   <button
                     key={th.id}
                     type="button"
-                    onClick={() => handleSelectThread(th)}
+                    onClick={() => {
+                      handleSelectThread(th);
+                      setMobilePane('chat');
+                    }}
                     className={`w-full text-left p-3.5 transition-colors cursor-pointer ${
                       isSelected
                         ? 'bg-blue-50/70 dark:bg-blue-950/30'
@@ -591,7 +623,11 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
         </div>
 
         {/* Center: Live Chat Stream & AI Composer */}
-        <div className="lg:col-span-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col overflow-hidden">
+        <div
+          className={`lg:col-span-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex-col overflow-hidden min-h-[480px] ${
+            mobilePane === 'chat' ? 'flex' : 'hidden lg:flex'
+          }`}
+        >
           {!activeThread ? (
             <div className="flex-1 flex items-center justify-center p-10 text-sm text-slate-500">
               {lang === 'vi' ? 'Chọn một hội thoại bên trái để bắt đầu trả lời.' : 'Select a thread to reply.'}
@@ -836,7 +872,11 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
         </div>
 
         {/* Right: Customer 360° & Live Inventory Context */}
-        <div className="lg:col-span-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4 overflow-y-auto max-h-[640px]">
+        <div
+          className={`lg:col-span-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4 overflow-y-auto lg:max-h-[640px] ${
+            mobilePane === 'info' ? 'block' : 'hidden lg:block'
+          }`}
+        >
           {!activeThread ? (
             <div className="text-xs text-slate-400">
               {lang === 'vi' ? 'Hồ sơ khách hàng sẽ hiển thị tại đây.' : 'Customer context appears here.'}

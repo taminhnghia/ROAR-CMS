@@ -129,6 +129,43 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "title", "message", "type", "read", "createdAt"]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Cloud-synced internal member account metadata (no secrets/passwords) persisted across serverless deployments",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9._\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["manager", "staff"] },
+        "isSuperAdmin": { "type": "boolean" },
+        "squadCode": { "type": "string", "maxLength": 32 },
+        "active": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "username", "fullName", "email", "phone", "role", "isSuperAdmin", "squadCode", "active", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "WorkspaceAdminPolicy": {
+      "title": "WorkspaceAdminPolicy",
+      "description": "Cloud-synced workspace role governance policy editable strictly by super admins",
+      "type": "object",
+      "properties": {
+        "managerCanManageAccounts": { "type": "boolean" },
+        "managerCanManagePermissions": { "type": "boolean" },
+        "managerCanBackupRestore": { "type": "boolean" },
+        "managerCanResetDemo": { "type": "boolean" },
+        "managerCanViewReports": { "type": "boolean" },
+        "managerCanApproveFinance": { "type": "boolean" },
+        "adminEmails": { "type": "array" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["managerCanManageAccounts", "managerCanManagePermissions", "managerCanBackupRestore", "managerCanResetDemo", "managerCanViewReports", "managerCanApproveFinance", "adminEmails", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -159,6 +196,14 @@
     "/notifications/{notifId}": {
       "schema": { "$ref": "#/entities/NotificationItem" },
       "description": "Real-time notifications for order changes and tasks"
+    },
+    "/workspace_members/{memberId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Cloud-persisted member directory synced for Vercel serverless continuity"
+    },
+    "/workspace_config/{configId}": {
+      "schema": { "$ref": "#/entities/WorkspaceAdminPolicy" },
+      "description": "Cloud-persisted admin delegation policy managed by super admins"
     }
   }
 }

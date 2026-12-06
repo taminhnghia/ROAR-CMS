@@ -98,6 +98,7 @@ import { LiveSessionHubPanel } from './LiveSessionHubPanel';
 import { CollaboratorCommissionPanel } from './CollaboratorCommissionPanel';
 import { DepositOrdersPanel } from './DepositOrdersPanel';
 import { SupplierPayablesPanel } from './SupplierPayablesPanel';
+import { ServiceRepairPanel } from './ServiceRepairPanel';
 import { exportSingleOrderInvoicePdf } from '../utils/quotePdfGenerator';
 import { recordAuditLog } from '../utils/operationsHelpers';
 import {
@@ -123,6 +124,7 @@ interface OrdersViewProps {
   onOpenB2BPreview?: (code: string) => void;
   onOpenEContractPreview?: (code: string) => void;
   onOpenClientHubPreview?: (phone: string) => void;
+  onOpenRepairPreview?: (code: string) => void;
   defaultCogsPercent?: number;
 }
 
@@ -172,6 +174,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   onOpenB2BPreview,
   onOpenEContractPreview,
   onOpenClientHubPreview,
+  onOpenRepairPreview,
   defaultCogsPercent = 45,
 }) => {
   const t = getT(lang);
@@ -199,6 +202,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     | 'contracts'
     | 'approvals'
     | 'warranty'
+    | 'repairs'
     | 'returns'
     | 'tickets'
     | 'csat';
@@ -663,6 +667,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             key: 'aftersales',
             label: lang === 'vi' ? 'Hậu mãi & Bảo hành' : 'After-Sales & Warranty',
             tabs: [
+              { id: 'repairs', label: lang === 'vi' ? 'Phiếu Sửa chữa & Bảo dưỡng' : 'Service & Repairs', icon: Wrench, accent: 'text-blue-600 dark:text-blue-400' },
               { id: 'returns', label: lang === 'vi' ? 'Đổi trả & Hoàn tiền' : 'Returns & Refunds', icon: Wallet, accent: 'text-rose-600 dark:text-rose-400' },
               { id: 'warranty', label: lang === 'vi' ? 'Bảo hành Điện tử QR' : 'e-Warranty & QR', icon: ShieldCheck, accent: 'text-emerald-600 dark:text-emerald-400' },
               { id: 'tickets', label: lang === 'vi' ? 'Phiếu hỗ trợ & Khiếu nại' : 'RMA Tickets', icon: Wrench },
@@ -944,6 +949,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           orders={orders}
           products={products}
           onOpenClientHubPreview={onOpenClientHubPreview}
+        />
+      )}
+
+      {orderTab === 'repairs' && (
+        <ServiceRepairPanel
+          lang={lang}
+          actorName={actorName}
+          onOpenRepairPreview={onOpenRepairPreview}
         />
       )}
 
