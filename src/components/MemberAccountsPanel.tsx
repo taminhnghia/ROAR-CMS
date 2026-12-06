@@ -55,19 +55,38 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
   const [resetTargetId, setResetTargetId] = useState<string | null>(null);
   const [resetPasswordVal, setResetPasswordVal] = useState('');
 
+  const parseJsonSafe = async (res: Response): Promise<Record<string, unknown> | null> => {
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return null;
+    try {
+      return (await res.json()) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  };
+
+  const backendMissingMsg =
+    'Máy chủ quản lý thành viên (/api/members) chưa được kích hoạt trên tên miền hiện tại. Nếu bạn đang chạy trên Vercel, hãy đẩy lại mã nguồn mới nhất (có tệp vercel.json và api/index.ts) rồi tải lại trang.';
+
   const loadMembers = useCallback(async () => {
     if (!canManageAccounts) return;
     setLoading(true);
     setError('');
     try {
       const res = await memberAuthFetch('/api/members');
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
+      if (!data) {
+        setError(backendMissingMsg);
+        return;
+      }
       if (!res.ok) {
         setError(
-          data.error ||
-            (lang === 'vi'
-              ? 'Chưa thể tải danh sách thành viên. Hãy đăng nhập bằng tài khoản Quản lý.'
-              : 'Unable to load member list. Sign in with a Manager account.')
+          String(
+            data.error ||
+              (lang === 'vi'
+                ? 'Chưa thể tải danh sách thành viên. Hãy đăng nhập bằng tài khoản Quản lý.'
+                : 'Unable to load member list. Sign in with a Manager account.')
+          )
         );
         return;
       }
@@ -131,9 +150,13 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
           squadCode,
         }),
       });
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
+      if (!data) {
+        setError(backendMissingMsg);
+        return;
+      }
       if (!res.ok) {
-        setError(data.error || 'Không thể tạo tài khoản.');
+        setError(String(data.error || 'Không thể tạo tài khoản.'));
         return;
       }
       setFullName('');
@@ -144,10 +167,11 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
       setRoleTier('staff');
       setSquadCode('ONLINE');
       setShowCreate(false);
+      const createdItem = data.item as { username?: string } | undefined;
       setFeedback(
         lang === 'vi'
-          ? `Đã tạo tài khoản @${data.item?.username} thành công.`
-          : `Account @${data.item?.username} created.`
+          ? `Đã tạo tài khoản @${createdItem?.username || ''} thành công.`
+          : `Account @${createdItem?.username || ''} created.`
       );
       await loadMembers();
     } catch {
@@ -172,9 +196,13 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
         method: 'PATCH',
         body: JSON.stringify(patch),
       });
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
+      if (!data) {
+        setError(backendMissingMsg);
+        return;
+      }
       if (!res.ok) {
-        setError(data.error || 'Không thể cập nhật tài khoản.');
+        setError(String(data.error || 'Không thể cập nhật tài khoản.'));
         return;
       }
       if (patch.newPassword) {
@@ -197,9 +225,13 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
       const res = await memberAuthFetch(`/api/members/${encodeURIComponent(id)}`, {
         method: 'DELETE',
       });
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
+      if (!data) {
+        setError(backendMissingMsg);
+        return;
+      }
       if (!res.ok) {
-        setError(data.error || 'Không thể xóa tài khoản.');
+        setError(String(data.error || 'Không thể xóa tài khoản.'));
         return;
       }
       setFeedback(lang === 'vi' ? 'Đã xóa tài khoản thành viên.' : 'Member deleted.');

@@ -1,9 +1,11 @@
 import type { MemberSessionUser } from '../types';
+import { auth } from '../firebase';
 
 // Session tokens are held strictly in JavaScript memory (never in localStorage/sessionStorage).
 let memberToken: string | null = null;
 let bridgeManagerToken: string | null = null;
 let currentMemberUser: MemberSessionUser | null = null;
+let pendingBridgePromise: Promise<boolean> | null = null;
 
 const workspaceRefreshListeners = new Set<() => void>();
 
@@ -41,7 +43,8 @@ export async function bridgeFirebaseManagerToken(idToken: string): Promise<boole
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ idToken }),
     });
-    if (!res.ok) {
+    const ct = res.headers.get('content-type') || '';
+    if (!res.ok || !ct.includes('application/json')) {
       bridgeManagerToken = null;
       return false;
     }
@@ -55,6 +58,24 @@ export async function bridgeFirebaseManagerToken(idToken: string): Promise<boole
     bridgeManagerToken = null;
     return false;
   }
+}
+
+async function ensureFirebaseBridgeToken(forceRefresh = false): Promise<boolean> {
+  if (isMemberOnlyMode()) return true;
+  if (!forceRefresh && bridgeManagerToken) return true;
+  const fbUser = auth.currentUser;
+  if (!fbUser) return false;
+
+  if (!pendingBridgePromise || forceRefresh) {
+    pendingBridgePromise = fbUser
+      .getIdToken(forceRefresh)
+      .then((idToken) => bridgeFirebaseManagerToken(idToken))
+      .catch(() => false)
+      .finally(() => {
+        pendingBridgePromise = null;
+      });
+  }
+  return pendingBridgePromise;
 }
 
 export async function clearMemberSession(): Promise<void> {
@@ -75,15 +96,30 @@ export async function clearMemberSession(): Promise<void> {
 }
 
 export async function memberAuthFetch(input: string, init: RequestInit = {}): Promise<Response> {
-  const token = getMemberToken();
-  const headers = new Headers(init.headers || {});
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
+  if (!getMemberToken() && auth.currentUser) {
+    await ensureFirebaseBridgeToken(false);
   }
-  if (init.body && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
+
+  const runFetch = () => {
+    const token = getMemberToken();
+    const headers = new Headers(init.headers || {});
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+    if (init.body && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    return fetch(input, { ...init, headers });
+  };
+
+  let res = await runFetch();
+  if (res.status === 401 && !isMemberOnlyMode() && auth.currentUser) {
+    const refreshed = await ensureFirebaseBridgeToken(true);
+    if (refreshed) {
+      res = await runFetch();
+    }
   }
-  return fetch(input, { ...init, headers });
+  return res;
 }
 
 export function notifyWorkspaceCrmChanged(): void {
