@@ -415,9 +415,9 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div>
+    <div className="space-y-6 min-w-0">
+      <div className="flex flex-col 2xl:flex-row 2xl:items-end justify-between gap-3 sm:gap-4">
+        <div className="min-w-0">
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
             {t.leads.title}
           </h1>
@@ -426,7 +426,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1 sm:flex-wrap sm:overflow-visible sm:pb-0 sm:mx-0 sm:px-0 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setShowAiIntake(true)}
             className="inline-flex items-center gap-2 rounded-lg bg-slate-900 dark:bg-white px-3.5 py-2 text-xs font-medium text-white dark:text-slate-900 hover:opacity-90 transition-opacity whitespace-nowrap cursor-pointer"

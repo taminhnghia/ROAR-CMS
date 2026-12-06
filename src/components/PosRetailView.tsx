@@ -4,6 +4,7 @@ import {
   Award,
   Banknote,
   Barcode,
+  Camera,
   Check,
   CheckCircle2,
   Copy,
@@ -52,6 +53,7 @@ import {
 } from '../utils/offlineSyncQueue';
 import { PosShiftCloseModal } from './PosShiftCloseModal';
 import { PosExchangeModal } from './PosExchangeModal';
+import { CameraBarcodeScannerModal } from './CameraBarcodeScannerModal';
 
 interface PosRetailViewProps {
   uid: string;
@@ -140,6 +142,7 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
   const [loyaltyMembers, setLoyaltyMembers] = useState<LoyaltyMemberRecord[]>([]);
   const [useLoyaltyPoints, setUseLoyaltyPoints] = useState(false);
   const [exchangeModalOpen, setExchangeModalOpen] = useState(false);
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
   const [displayLinkCopied, setDisplayLinkCopied] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine
@@ -805,12 +808,12 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-        <div>
+      <div className="flex flex-col 2xl:flex-row 2xl:items-end justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-            <ShoppingCart className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
+            <ShoppingCart className="w-6 h-6 text-indigo-600 dark:text-indigo-400 shrink-0" />
             <span>{lang === 'vi' ? 'Bán hàng tại Quầy & Quét mã vạch' : 'Retail POS & Barcode Checkout'}</span>
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
@@ -1074,6 +1077,15 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
                 className="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-2 text-xs font-semibold text-white cursor-pointer shrink-0"
               >
                 {lang === 'vi' ? 'Thêm' : 'Add'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCameraScannerOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 px-3 py-2 text-xs font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer shrink-0 whitespace-nowrap"
+                title="Mở Camera quét mã vạch & mã QR"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Quét Camera</span>
               </button>
             </form>
             <div className="relative sm:w-56">
@@ -1659,6 +1671,23 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
         actorName={actorName}
         onRefreshProducts={() => {
           void onRefreshProducts();
+        }}
+      />
+      <CameraBarcodeScannerModal
+        open={cameraScannerOpen}
+        onClose={() => setCameraScannerOpen(false)}
+        products={products}
+        title="Quét mã vạch Camera thêm nhanh vào giỏ POS"
+        subtitle="Hướng camera vào mã vạch sản phẩm hoặc mã QR SKU để thêm trực tiếp vào đơn bán hàng."
+        onDetected={(code, matched) => {
+          if (matched) {
+            addProductToCart(matched);
+            setNotice(`Đã quét camera & thêm ${matched.name} (${matched.sku}) vào giỏ`);
+            setTimeout(() => setNotice(null), 2500);
+          } else {
+            setBarcodeInput(code);
+            setErrorMsg(`Đã quét mã "${code}" nhưng chưa khớp SKU nào trong kho.`);
+          }
         }}
       />
     </div>

@@ -1,0 +1,38 @@
+{
+  "branches": [
+    {
+      "id": "br_main_hcm",
+      "code": "KHO-HCM",
+      "name": "Kho Tổng TP. Hồ Chí Minh",
+      "address": "128 Nguyễn Huệ, Quận 1, TP.HCM",
+      "managerName": "Minh Nghĩa",
+      "phone": "0904313192",
+      "isMainWarehouse": true,
+      "createdAt": "2026-12-06T13:54:34.989Z"
+    },
+    {
+      "id": "br_showroom_q1",
+      "code": "SR-Q1",
+      "name": "Showroom Trung tâm Quận 1",
+      "address": "45 Lê Lợi, Quận 1, TP.HCM",
+      "managerName": "Thu Hà",
+      "phone": "0909112288",
+      "createdAt": "2026-12-06T13:54:34.989Z"
+    },
+    {
+      "id": "br_hanoi",
+      "code": "CN-HN",
+      "name": "Chi nhánh Hà Nội",
+      "address": "88 Phố Huế, Hai Bà Trưng, Hà Nội",
+      "managerName": "Hoàng Nam",
+      "phone": "0988776655",
+      "createdAt": "2026-12-06T13:54:34.989Z"
+    }
+  ],
+  "stockByBranch": {
+    "br_main_hcm": {},
+    "br_showroom_q1": {},
+    "br_hanoi": {}
+  },
+  "transfers": []
+}

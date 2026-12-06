@@ -1,0 +1,14 @@
+[
+  {
+    "id": "clm_seed_1",
+    "claimCode": "PC-2601",
+    "requesterName": "Minh Tuấn",
+    "category": "delivery",
+    "title": "Phí giao hàng hỏa tốc Ahamove đơn gấp Q.7",
+    "amountVnd": 185000,
+    "expenseDate": "2026-12-06",
+    "note": "Giao máy thay thế cho khách VIP trong 1 giờ.",
+    "status": "pending",
+    "createdAt": "2026-12-06T13:54:34.927Z"
+  }
+]

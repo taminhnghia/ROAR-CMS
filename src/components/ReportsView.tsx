@@ -407,7 +407,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               onClick={() =>
                 exportAccountingPdf({
@@ -594,7 +594,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-2.5">
               <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
                 <span>{lang === 'vi' ? 'Tỷ lệ hoa hồng (%):' : 'Commission %:'}</span>
                 <input

@@ -139,13 +139,13 @@ export const MeetingToTasksPanel: React.FC<MeetingToTasksPanelProps> = ({ uid, l
   };
 
   return (
-    <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 overflow-hidden">
-      <div className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div className="flex items-start sm:items-center gap-2.5">
+    <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 overflow-hidden min-w-0">
+      <div className="px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
           <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
             <ClipboardList className="w-4 h-4" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="text-sm font-bold text-slate-900 dark:text-white">
               {isVi ? 'Tách đầu việc tự động từ Biên bản họp' : 'Meeting Notes to Tasks'}
             </div>
@@ -160,7 +160,7 @@ export const MeetingToTasksPanel: React.FC<MeetingToTasksPanelProps> = ({ uid, l
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 cursor-pointer shrink-0"
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 whitespace-nowrap cursor-pointer shrink-0 self-start md:self-center"
         >
           <Sparkles className="w-3.5 h-3.5" />
           <span>

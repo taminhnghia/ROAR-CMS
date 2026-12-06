@@ -7,6 +7,7 @@ import {
   Megaphone,
   MonitorCog,
   QrCode,
+  Receipt,
   Target,
   Users,
   Wallet,
@@ -27,6 +28,7 @@ import { SalesSquadsPanel } from './SalesSquadsPanel';
 import { FixedAssetsPanel } from './FixedAssetsPanel';
 import { StaffAdvancesPanel } from './StaffAdvancesPanel';
 import { QrAttendancePanel } from './QrAttendancePanel';
+import { PettyCashApprovalPanel } from './PettyCashApprovalPanel';
 
 interface OperationsWorkspaceViewProps {
   lang: Language;
@@ -47,6 +49,7 @@ type OpsSubTab =
   | 'inside_assets'
   | 'fixed_assets'
   | 'staff_advances'
+  | 'expense_claims'
   | 'qr_attendance'
   | 'payroll';
 
@@ -73,6 +76,7 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
         'inside_assets',
         'fixed_assets',
         'staff_advances',
+        'expense_claims',
         'qr_attendance',
         'payroll',
       ]);
@@ -136,6 +140,11 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
       id: 'staff_advances',
       label: lang === 'vi' ? 'Tạm ứng & Hoàn ứng' : 'Staff Advances',
       icon: Banknote,
+    },
+    {
+      id: 'expense_claims',
+      label: 'Duyệt chi & Chứng từ',
+      icon: Receipt,
     },
     {
       id: 'qr_attendance',
@@ -234,6 +243,10 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
 
       {subTab === 'staff_advances' && (
         <StaffAdvancesPanel lang={lang} actorName={actorName} />
+      )}
+
+      {subTab === 'expense_claims' && (
+        <PettyCashApprovalPanel actorName={actorName} effectiveRole={effectiveRole} />
       )}
 
       {subTab === 'qr_attendance' && (

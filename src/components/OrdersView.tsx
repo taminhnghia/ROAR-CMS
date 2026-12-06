@@ -5,6 +5,7 @@ import {
   Box,
   Briefcase,
   Building2,
+  CalendarClock,
   Check,
   CheckCircle2,
   ClipboardCheck,
@@ -99,6 +100,8 @@ import { CollaboratorCommissionPanel } from './CollaboratorCommissionPanel';
 import { DepositOrdersPanel } from './DepositOrdersPanel';
 import { SupplierPayablesPanel } from './SupplierPayablesPanel';
 import { ServiceRepairPanel } from './ServiceRepairPanel';
+import { ServicePackagesPanel } from './ServicePackagesPanel';
+import { PreventiveMaintenancePanel } from './PreventiveMaintenancePanel';
 import { exportSingleOrderInvoicePdf } from '../utils/quotePdfGenerator';
 import { recordAuditLog } from '../utils/operationsHelpers';
 import {
@@ -188,6 +191,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     | 'dealrooms'
     | 'b2b'
     | 'vouchers'
+    | 'service_packages'
     | 'loyalty'
     | 'ecommerce'
     | 'packing'
@@ -203,6 +207,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     | 'approvals'
     | 'warranty'
     | 'repairs'
+    | 'maintenance'
     | 'returns'
     | 'tickets'
     | 'csat';
@@ -566,9 +571,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       : `≈ ${formatCurrency(numericAmount * USD_VND_RATE, 'VND')}`;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div>
+    <div className="space-y-6 min-w-0">
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3 sm:gap-4">
+        <div className="min-w-0">
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
             {t.orders.title}
           </h1>
@@ -577,7 +582,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1 sm:flex-wrap sm:overflow-visible sm:pb-0 sm:mx-0 sm:px-0 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setShowSlipScanner(true)}
             className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 whitespace-nowrap cursor-pointer"
@@ -636,6 +641,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               { id: 'dealrooms', label: lang === 'vi' ? 'Phòng Giao dịch B2B' : 'Deal Rooms', icon: Briefcase },
               { id: 'b2b', label: lang === 'vi' ? 'Cổng Sỉ 24/7' : 'B2B Portal', icon: Store, accent: 'text-blue-600 dark:text-blue-400' },
               { id: 'vouchers', label: lang === 'vi' ? 'Mã ưu đãi & Ví trả trước' : 'Vouchers & Wallets', icon: Ticket, accent: 'text-indigo-600 dark:text-indigo-400' },
+              { id: 'service_packages', label: 'Thẻ gói & Liệu trình', icon: Ticket, accent: 'text-violet-600 dark:text-violet-400' },
               { id: 'loyalty', label: lang === 'vi' ? 'Hạng Thành viên & Điểm' : 'Loyalty Tiers', icon: Award, accent: 'text-amber-600 dark:text-amber-400' },
             ],
           },
@@ -668,6 +674,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             label: lang === 'vi' ? 'Hậu mãi & Bảo hành' : 'After-Sales & Warranty',
             tabs: [
               { id: 'repairs', label: lang === 'vi' ? 'Phiếu Sửa chữa & Bảo dưỡng' : 'Service & Repairs', icon: Wrench, accent: 'text-blue-600 dark:text-blue-400' },
+              { id: 'maintenance', label: 'Bảo dưỡng định kỳ', icon: CalendarClock, accent: 'text-indigo-600 dark:text-indigo-400' },
               { id: 'returns', label: lang === 'vi' ? 'Đổi trả & Hoàn tiền' : 'Returns & Refunds', icon: Wallet, accent: 'text-rose-600 dark:text-rose-400' },
               { id: 'warranty', label: lang === 'vi' ? 'Bảo hành Điện tử QR' : 'e-Warranty & QR', icon: ShieldCheck, accent: 'text-emerald-600 dark:text-emerald-400' },
               { id: 'tickets', label: lang === 'vi' ? 'Phiếu hỗ trợ & Khiếu nại' : 'RMA Tickets', icon: Wrench },
@@ -960,6 +967,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         />
       )}
 
+      {orderTab === 'maintenance' && (
+        <PreventiveMaintenancePanel actorName={actorName} />
+      )}
+
       {orderTab === 'returns' && (
         <ReturnsRefundsPanel
           actorName={actorName}
@@ -976,6 +987,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
       {orderTab === 'vouchers' && (
         <VouchersWalletsPanel lang={lang} actorName={actorName} />
+      )}
+
+      {orderTab === 'service_packages' && (
+        <ServicePackagesPanel actorName={actorName} />
       )}
 
       {orderTab === 'loyalty' && (

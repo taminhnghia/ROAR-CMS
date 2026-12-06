@@ -3,7 +3,9 @@ import {
   AlertTriangle,
   Barcode,
   Boxes,
+  Building2,
   CalendarClock,
+  Camera,
   Coins,
   Cpu,
   Edit3,
@@ -13,6 +15,7 @@ import {
   Plus,
   Save,
   ScanBarcode,
+  Search,
   Sparkles,
   Store,
   Trash2,
@@ -38,6 +41,8 @@ import { BatchExpiryPanel } from './BatchExpiryPanel';
 import { SlowStockCapitalPanel } from './SlowStockCapitalPanel';
 import { BarcodeLabelPrinterPanel } from './BarcodeLabelPrinterPanel';
 import { SerialNumberTrackerPanel } from './SerialNumberTrackerPanel';
+import { MultiBranchPanel } from './MultiBranchPanel';
+import { CameraBarcodeScannerModal } from './CameraBarcodeScannerModal';
 import { useStaffPermissions } from '../utils/staffPermissions';
 import {
   consumePendingSubTab,
@@ -74,6 +79,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     | 'ai_scan'
     | 'stocktake'
     | 'warehouses'
+    | 'branches'
   >('stock');
   const [expiringBatchesCount, setExpiringBatchesCount] = useState(0);
 
@@ -95,6 +101,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         'ai_scan',
         'stocktake',
         'warehouses',
+        'branches',
       ]);
       if (valid.has(sub)) {
         setInvTab(sub as typeof invTab);
@@ -140,6 +147,19 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [lowStockThreshold, setLowStockThreshold] = useState('10');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [stockSearch, setStockSearch] = useState('');
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
+
+  const filteredStockProducts = useMemo(() => {
+    const q = stockSearch.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter(
+      (p) =>
+        p.sku.toLowerCase().includes(q) ||
+        p.name.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q)
+    );
+  }, [products, stockSearch]);
 
   const lowStockItems = useMemo(
     () => products.filter((p) => p.stock <= p.lowStockThreshold),
@@ -256,9 +276,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div>
+    <div className="space-y-6 min-w-0">
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3 sm:gap-4">
+        <div className="min-w-0">
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
             {lang === 'vi'
               ? 'Kho Hàng, Giá Vốn & Biên Lợi Nhuận'
@@ -271,7 +291,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setCameraScannerOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 whitespace-nowrap cursor-pointer"
+          >
+            <Camera className="w-3.5 h-3.5" />
+            <span>Quét mã vạch Camera</span>
+          </button>
           <button
             onClick={handleSpeakLowStock}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
@@ -411,6 +439,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         </button>
         <button
           type="button"
+          onClick={() => setInvTab('branches')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            invTab === 'branches'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Building2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+          <span>Đa chi nhánh & Chuyển kho</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setInvTab('bundles')}
           className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
             invTab === 'bundles'
@@ -526,6 +566,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         <MultiWarehousePanel lang={lang} products={products} />
       )}
 
+      {invTab === 'branches' && (
+        <MultiBranchPanel
+          products={products}
+          actorName={effectiveRole === 'manager' ? 'Quản lý kho' : 'Thủ kho'}
+        />
+      )}
+
       {invTab === 'bundles' && (
         <ProductBundlesPanel
           lang={lang}
@@ -624,15 +671,42 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
       {/* Inventory Table */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-        {products.length === 0 ? (
+        <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={stockSearch}
+              onChange={(e) => setStockSearch(e.target.value)}
+              placeholder="Tìm mã SKU, tên sản phẩm hoặc danh mục..."
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-8 py-1.5 text-xs text-slate-900 dark:text-white"
+            />
+            {stockSearch && (
+              <button
+                type="button"
+                onClick={() => setStockSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                aria-label="Xóa lọc"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <span className="text-xs font-mono-num text-slate-500">
+            Hiển thị {filteredStockProducts.length}/{products.length} mã SKU
+          </span>
+        </div>
+        {filteredStockProducts.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
-            {lang === 'vi' ? 'Chưa có sản phẩm nào trong kho.' : 'No products in inventory yet.'}
+            {products.length === 0
+              ? 'Chưa có sản phẩm nào trong kho.'
+              : `Không tìm thấy sản phẩm khớp với "${stockSearch}".`}
           </div>
         ) : (
           <>
           {/* Mobile SKU Cards (< md) */}
           <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
-            {products.map((p) => {
+            {filteredStockProducts.map((p) => {
               const unitProfit = p.salePrice - p.costPrice;
               const marginPct = p.salePrice > 0 ? (unitProfit / p.salePrice) * 100 : 0;
               const isLow = p.stock <= p.lowStockThreshold;
@@ -745,7 +819,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {products.map((p) => {
+                {filteredStockProducts.map((p) => {
                   const unitProfit = p.salePrice - p.costPrice;
                   const marginPct = p.salePrice > 0 ? (unitProfit / p.salePrice) * 100 : 0;
                   const isLow = p.stock <= p.lowStockThreshold;
@@ -976,6 +1050,24 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </form>
         </div>
       )}
+      <CameraBarcodeScannerModal
+        open={cameraScannerOpen}
+        onClose={() => setCameraScannerOpen(false)}
+        products={products}
+        allowContinuous={false}
+        title="Quét mã vạch Camera tra cứu & kiểm tồn SKU"
+        subtitle="Quét tem mã vạch hoặc mã QR trên hộp hàng để lọc nhanh sản phẩm và điều chỉnh tồn kho."
+        onDetected={(code, matched) => {
+          setInvTab('stock');
+          setStockSearch(matched ? matched.sku : code);
+          setFeedback(
+            matched
+              ? `Đã tìm thấy ${matched.name} (${matched.sku}) · Tồn hiện tại: ${matched.stock} ${matched.unit}`
+              : `Đã quét mã "${code}" — đang lọc danh sách tồn kho.`
+          );
+          setTimeout(() => setFeedback(''), 3500);
+        }}
+      />
     </div>
   );
 };

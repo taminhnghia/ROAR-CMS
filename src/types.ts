@@ -2298,3 +2298,116 @@ export interface TaxComplianceSettings {
   updatedAt: string;
 }
 
+// ── Prepaid Service Packages / Session Punch Cards ──
+export interface ServicePackageUsageLog {
+  id: string;
+  usedAt: string;
+  staffName: string;
+  note: string;
+  sessionsDeducted: number;
+}
+
+export interface ServicePackageRecord {
+  id: string;
+  packageCode: string;
+  customerName: string;
+  customerPhone: string;
+  packageName: string;
+  totalSessions: number;
+  usedSessions: number;
+  priceVnd: number;
+  expiryDate: string;
+  note: string;
+  usageLogs: ServicePackageUsageLog[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ── Staff / Technician Time-Slot Dispatch Calendar ──
+export type DispatchSlotStatus = 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
+
+export interface ResourceDispatchSlot {
+  id: string;
+  date: string; // YYYY-MM-DD
+  startHour: number; // 8..19
+  durationHours: number; // 1..4
+  technicianName: string;
+  customerName: string;
+  customerPhone: string;
+  serviceTitle: string;
+  referenceCode?: string;
+  locationNote?: string;
+  status: DispatchSlotStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ── Preventive Maintenance & Periodic Replacement Schedules ──
+export interface MaintenanceCycleRecord {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  equipmentName: string;
+  serialNumber: string;
+  serviceType: string;
+  intervalMonths: number;
+  lastServicedDate: string; // YYYY-MM-DD
+  nextDueDate: string; // YYYY-MM-DD
+  estimatedFeeVnd: number;
+  assignedStaff: string;
+  notes: string;
+  history: Array<{ date: string; staffName: string; note: string }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ── Petty Cash & Expense Claims with Receipt Photo ──
+export type ExpenseClaimStatus = 'pending' | 'approved' | 'rejected';
+
+export interface ExpenseClaimRecord {
+  id: string;
+  claimCode: string;
+  requesterName: string;
+  category: 'delivery' | 'supplies' | 'hospitality' | 'travel' | 'utilities' | 'other';
+  title: string;
+  amountVnd: number;
+  expenseDate: string;
+  note: string;
+  receiptImageDataUrl?: string;
+  status: ExpenseClaimStatus;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  reviewNote?: string;
+  postedExpenseId?: string;
+  createdAt: string;
+}
+
+// ── Multi-Branch & Multi-Warehouse Transfers ──
+export interface StoreBranchRecord {
+  id: string;
+  code: string;
+  name: string;
+  address: string;
+  managerName: string;
+  phone: string;
+  isMainWarehouse?: boolean;
+  createdAt: string;
+}
+
+export type BranchTransferStatus = 'pending' | 'in_transit' | 'received' | 'cancelled';
+
+export interface BranchTransferRecord {
+  id: string;
+  transferCode: string;
+  fromBranchId: string;
+  toBranchId: string;
+  sku: string;
+  productName: string;
+  quantity: number;
+  status: BranchTransferStatus;
+  note: string;
+  createdBy: string;
+  receivedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}

@@ -1,0 +1,36 @@
+[
+  {
+    "id": "mnt_seed_1",
+    "customerName": "Quán Cà phê Mộc Nhiên",
+    "customerPhone": "0909334455",
+    "equipmentName": "Hệ thống lọc nước RO công suất lớn",
+    "serialNumber": "RO-2025-882",
+    "serviceType": "Thay lõi lọc thô & màng RO định kỳ",
+    "intervalMonths": 6,
+    "lastServicedDate": "2026-06-02",
+    "nextDueDate": "2026-12-02",
+    "estimatedFeeVnd": 1250000,
+    "assignedStaff": "Minh Tuấn",
+    "notes": "Cần mang thêm bộ test TDS nước đầu ra.",
+    "history": [],
+    "createdAt": "2026-12-06T13:54:34.540Z",
+    "updatedAt": "2026-12-06T13:54:34.540Z"
+  },
+  {
+    "id": "mnt_seed_2",
+    "customerName": "Anh Đức Thịnh",
+    "customerPhone": "0987665544",
+    "equipmentName": "Máy pha cà phê Breville 870XL",
+    "serialNumber": "BRV-870-119",
+    "serviceType": "Tẩy cặn canxi & thay gioăng silicon đầu group",
+    "intervalMonths": 3,
+    "lastServicedDate": "2026-09-12",
+    "nextDueDate": "2026-12-12",
+    "estimatedFeeVnd": 650000,
+    "assignedStaff": "Hoàng Nam",
+    "notes": "Nhắn Zalo trước 2 ngày để khách mang máy qua.",
+    "history": [],
+    "createdAt": "2026-12-06T13:54:34.540Z",
+    "updatedAt": "2026-12-06T13:54:34.540Z"
+  }
+]

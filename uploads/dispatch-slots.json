@@ -1,0 +1,31 @@
+[
+  {
+    "id": "dsp_seed_1",
+    "date": "2026-12-06",
+    "startHour": 9,
+    "durationHours": 2,
+    "technicianName": "Minh Tuấn",
+    "customerName": "Nguyễn Minh Quân",
+    "customerPhone": "0909887766",
+    "serviceTitle": "Kiểm tra & thay gioăng máy pha Espresso",
+    "referenceCode": "RP-240801",
+    "locationNote": "Tại Showroom Quận 1",
+    "status": "in_progress",
+    "createdAt": "2026-12-06T13:54:34.496Z",
+    "updatedAt": "2026-12-06T13:54:34.496Z"
+  },
+  {
+    "id": "dsp_seed_2",
+    "date": "2026-12-06",
+    "startHour": 14,
+    "durationHours": 2,
+    "technicianName": "Hoàng Nam",
+    "customerName": "Công ty Cà phê Ánh Dương",
+    "customerPhone": "0938556677",
+    "serviceTitle": "Lắp đặt máy xay & bàn giao định lượng",
+    "locationNote": "45 Lê Lợi, Q.1",
+    "status": "scheduled",
+    "createdAt": "2026-12-06T13:54:34.496Z",
+    "updatedAt": "2026-12-06T13:54:34.496Z"
+  }
+]

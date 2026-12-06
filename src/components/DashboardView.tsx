@@ -359,9 +359,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const isEmpty = leads.length === 0 && campaigns.length === 0 && orders.length === 0;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
+    <div className="space-y-6 min-w-0">
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3 sm:gap-4">
+        <div className="min-w-0">
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
             {t.dashboard.title}
           </h1>
@@ -370,7 +370,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           {isEmpty ? (
             <button
               onClick={onLoadSample}

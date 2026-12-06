@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
   CalendarClock,
+  CalendarDays,
   CheckSquare,
   ExternalLink,
   Plus,
@@ -25,6 +26,7 @@ import {
 } from '../utils/workspaceClient';
 import { ConfirmActionModal } from './ConfirmActionModal';
 import { MeetingToTasksPanel } from './MeetingToTasksPanel';
+import { ResourceDispatchPanel } from './ResourceDispatchPanel';
 
 const CATEGORIES: TaskCategory[] = ['followup', 'meeting', 'call', 'upsell', 'order'];
 const PRIORITIES: TaskPriority[] = ['high', 'medium', 'low'];
@@ -37,6 +39,7 @@ interface TasksViewProps {
 
 export const TasksView: React.FC<TasksViewProps> = ({ uid, lang, tasks }) => {
   const t = getT(lang);
+  const [viewMode, setViewMode] = useState<'reminders' | 'dispatch'>('reminders');
   const [categoryFilter, setCategoryFilter] = useState<'all' | TaskCategory>('all');
   const [showAdd, setShowAdd] = useState(false);
 
@@ -165,18 +168,18 @@ export const TasksView: React.FC<TasksViewProps> = ({ uid, lang, tasks }) => {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div>
+    <div className="space-y-6 min-w-0">
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3 sm:gap-4">
+        <div className="min-w-0">
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
             {t.tasks.title}
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-3xl">
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
             {t.tasks.subtitle}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           {!workspaceConnected && (
             <button
               onClick={handleConnectGoogle}
@@ -237,11 +240,43 @@ export const TasksView: React.FC<TasksViewProps> = ({ uid, lang, tasks }) => {
         </div>
       )}
 
-      {/* AI Meeting Transcript to Actionable Tasks */}
-      <MeetingToTasksPanel uid={uid} lang={lang} />
-
-      {/* Category Filter Tabs */}
+      {/* Sub-mode switcher: Voice Reminders vs Technician Dispatch Calendar */}
       <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto max-w-full">
+        <button
+          type="button"
+          onClick={() => setViewMode('reminders')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            viewMode === 'reminders'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <CalendarClock className="w-3.5 h-3.5" />
+          <span>Lịch nhắc & Giọng nói ({tasks.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('dispatch')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            viewMode === 'dispatch'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <CalendarDays className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+          <span>Lịch điều phối Nhân sự</span>
+        </button>
+      </div>
+
+      {viewMode === 'dispatch' ? (
+        <ResourceDispatchPanel />
+      ) : (
+        <>
+          {/* AI Meeting Transcript to Actionable Tasks */}
+          <MeetingToTasksPanel uid={uid} lang={lang} />
+
+          {/* Category Filter Tabs */}
+          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto max-w-full">
         <button
           onClick={() => setCategoryFilter('all')}
           className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
@@ -369,6 +404,8 @@ export const TasksView: React.FC<TasksViewProps> = ({ uid, lang, tasks }) => {
           ))
         )}
       </div>
+        </>
+      )}
 
       {/* Add Task Modal */}
       {showAdd && (

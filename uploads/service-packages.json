@@ -1,0 +1,48 @@
+[
+  {
+    "id": "pkg_seed_1",
+    "packageCode": "GOI-2601",
+    "customerName": "Chị Lan Hương",
+    "customerPhone": "0908112233",
+    "packageName": "Gói Chăm sóc & Bảo dưỡng Định kỳ 10 buổi",
+    "totalSessions": 10,
+    "usedSessions": 8,
+    "priceVnd": 4500000,
+    "expiryDate": "2027-06-04",
+    "note": "Ưu tiên kỹ thuật viên Minh Tuấn, khung giờ sáng T7.",
+    "usageLogs": [
+      {
+        "id": "ulog_1",
+        "usedAt": "2026-11-24T13:54:34.440Z",
+        "staffName": "Minh Tuấn",
+        "note": "Vệ sinh toàn diện & cân chỉnh áp suất buổi thứ 8",
+        "sessionsDeducted": 1
+      }
+    ],
+    "createdAt": "2026-09-07T13:54:34.440Z",
+    "updatedAt": "2026-12-06T13:54:34.440Z"
+  },
+  {
+    "id": "pkg_seed_2",
+    "packageCode": "GOI-2602",
+    "customerName": "Anh Quốc Bảo",
+    "customerPhone": "0919445566",
+    "packageName": "Thẻ Liệu trình Chuyên sâu 6 buổi",
+    "totalSessions": 6,
+    "usedSessions": 2,
+    "priceVnd": 2900000,
+    "expiryDate": "2027-06-04",
+    "note": "Tặng kèm 1 lần kiểm tra miễn phí.",
+    "usageLogs": [
+      {
+        "id": "ulog_2",
+        "usedAt": "2026-12-01T13:54:34.440Z",
+        "staffName": "Thu Hà",
+        "note": "Hoàn tất buổi thứ 2",
+        "sessionsDeducted": 1
+      }
+    ],
+    "createdAt": "2026-11-06T13:54:34.440Z",
+    "updatedAt": "2026-12-06T13:54:34.440Z"
+  }
+]

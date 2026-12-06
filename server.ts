@@ -157,6 +157,11 @@ const SUPPLIER_PAYABLES_FILE = path.join(UPLOADS_DIR, 'supplier-payables.json');
 const POS_EXCHANGES_FILE = path.join(UPLOADS_DIR, 'pos-exchanges.json');
 const REPAIR_TICKETS_FILE = path.join(UPLOADS_DIR, 'repair-tickets.json');
 const TAX_SETTINGS_FILE = path.join(UPLOADS_DIR, 'tax-settings.json');
+const SERVICE_PACKAGES_FILE = path.join(UPLOADS_DIR, 'service-packages.json');
+const DISPATCH_SLOTS_FILE = path.join(UPLOADS_DIR, 'dispatch-slots.json');
+const MAINTENANCE_CYCLES_FILE = path.join(UPLOADS_DIR, 'maintenance-cycles.json');
+const EXPENSE_CLAIMS_FILE = path.join(UPLOADS_DIR, 'expense-claims.json');
+const BRANCHES_STATE_FILE = path.join(UPLOADS_DIR, 'branches-state.json');
 
 try {
   fs.mkdirSync(MEDIA_DIR, { recursive: true });
@@ -16832,6 +16837,803 @@ app.put('/api/tax/settings', (req, res) => {
   };
   writeJsonFile(TAX_SETTINGS_FILE, next);
   res.json({ settings: next });
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// PREPAID SERVICE PACKAGES & SESSION PUNCH CARDS
+// ═══════════════════════════════════════════════════════════════════════
+interface StoredServicePackage {
+  id: string;
+  packageCode: string;
+  customerName: string;
+  customerPhone: string;
+  packageName: string;
+  totalSessions: number;
+  usedSessions: number;
+  priceVnd: number;
+  expiryDate: string;
+  note: string;
+  usageLogs: Array<{
+    id: string;
+    usedAt: string;
+    staffName: string;
+    note: string;
+    sessionsDeducted: number;
+  }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function getServicePackages(): StoredServicePackage[] {
+  const list = readJsonFile<StoredServicePackage[]>(SERVICE_PACKAGES_FILE, []);
+  if (list.length > 0) return list;
+  const now = new Date();
+  const exp = new Date(now.getTime() + 180 * 86_400_000).toISOString().slice(0, 10);
+  const seeded: StoredServicePackage[] = [
+    {
+      id: 'pkg_seed_1',
+      packageCode: 'GOI-2601',
+      customerName: 'Chị Lan Hương',
+      customerPhone: '0908112233',
+      packageName: 'Gói Chăm sóc & Bảo dưỡng Định kỳ 10 buổi',
+      totalSessions: 10,
+      usedSessions: 8,
+      priceVnd: 4_500_000,
+      expiryDate: exp,
+      note: 'Ưu tiên kỹ thuật viên Minh Tuấn, khung giờ sáng T7.',
+      usageLogs: [
+        {
+          id: 'ulog_1',
+          usedAt: new Date(now.getTime() - 12 * 86_400_000).toISOString(),
+          staffName: 'Minh Tuấn',
+          note: 'Vệ sinh toàn diện & cân chỉnh áp suất buổi thứ 8',
+          sessionsDeducted: 1,
+        },
+      ],
+      createdAt: new Date(now.getTime() - 90 * 86_400_000).toISOString(),
+      updatedAt: now.toISOString(),
+    },
+    {
+      id: 'pkg_seed_2',
+      packageCode: 'GOI-2602',
+      customerName: 'Anh Quốc Bảo',
+      customerPhone: '0919445566',
+      packageName: 'Thẻ Liệu trình Chuyên sâu 6 buổi',
+      totalSessions: 6,
+      usedSessions: 2,
+      priceVnd: 2_900_000,
+      expiryDate: exp,
+      note: 'Tặng kèm 1 lần kiểm tra miễn phí.',
+      usageLogs: [
+        {
+          id: 'ulog_2',
+          usedAt: new Date(now.getTime() - 5 * 86_400_000).toISOString(),
+          staffName: 'Thu Hà',
+          note: 'Hoàn tất buổi thứ 2',
+          sessionsDeducted: 1,
+        },
+      ],
+      createdAt: new Date(now.getTime() - 30 * 86_400_000).toISOString(),
+      updatedAt: now.toISOString(),
+    },
+  ];
+  writeJsonFile(SERVICE_PACKAGES_FILE, seeded);
+  return seeded;
+}
+
+app.get('/api/service-packages', (_req, res) => {
+  res.json({ items: getServicePackages() });
+});
+
+app.post('/api/service-packages', (req, res) => {
+  const b = (req.body || {}) as Record<string, unknown>;
+  const customerName = String(b.customerName || '').trim().slice(0, 120);
+  const packageName = String(b.packageName || '').trim().slice(0, 180);
+  if (!customerName || !packageName) {
+    res.status(400).json({ error: 'Vui lòng nhập tên khách hàng và tên gói dịch vụ.' });
+    return;
+  }
+  const now = new Date().toISOString();
+  const totalSessions = Math.max(1, Math.min(200, Math.round(Number(b.totalSessions) || 5)));
+  const item: StoredServicePackage = {
+    id: `pkg_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    packageCode: `GOI-${Math.floor(1000 + Math.random() * 8999)}`,
+    customerName,
+    customerPhone: String(b.customerPhone || '').trim().slice(0, 32),
+    packageName,
+    totalSessions,
+    usedSessions: 0,
+    priceVnd: Math.max(0, Math.round(Number(b.priceVnd) || 0)),
+    expiryDate: String(b.expiryDate || '').trim().slice(0, 20),
+    note: String(b.note || '').trim().slice(0, 300),
+    usageLogs: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  const next = [item, ...getServicePackages()].slice(0, 300);
+  writeJsonFile(SERVICE_PACKAGES_FILE, next);
+  res.status(201).json({ item, items: next });
+});
+
+app.post('/api/service-packages/:id/redeem', (req, res) => {
+  const b = (req.body || {}) as Record<string, unknown>;
+  const list = getServicePackages();
+  const idx = list.findIndex((p) => p.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Không tìm thấy thẻ gói dịch vụ.' });
+    return;
+  }
+  const cur = list[idx];
+  const deduct = Math.max(1, Math.min(10, Math.round(Number(b.sessionsDeducted) || 1)));
+  if (cur.usedSessions + deduct > cur.totalSessions) {
+    res.status(400).json({ error: 'Số buổi còn lại không đủ để trừ.' });
+    return;
+  }
+  const now = new Date().toISOString();
+  const updated: StoredServicePackage = {
+    ...cur,
+    usedSessions: cur.usedSessions + deduct,
+    usageLogs: [
+      {
+        id: `ulog_${Date.now().toString(36)}`,
+        usedAt: now,
+        staffName: String(b.staffName || 'Nhân viên').trim().slice(0, 80),
+        note: String(b.note || `Sử dụng ${deduct} buổi`).trim().slice(0, 240),
+        sessionsDeducted: deduct,
+      },
+      ...cur.usageLogs,
+    ].slice(0, 100),
+    updatedAt: now,
+  };
+  list[idx] = updated;
+  writeJsonFile(SERVICE_PACKAGES_FILE, list);
+  res.json({ item: updated, items: list });
+});
+
+app.post('/api/service-packages/:id/topup', (req, res) => {
+  const b = (req.body || {}) as Record<string, unknown>;
+  const list = getServicePackages();
+  const idx = list.findIndex((p) => p.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Không tìm thấy thẻ gói dịch vụ.' });
+    return;
+  }
+  const addSessions = Math.max(1, Math.min(100, Math.round(Number(b.addSessions) || 5)));
+  const addPrice = Math.max(0, Math.round(Number(b.addPriceVnd) || 0));
+  const now = new Date().toISOString();
+  const cur = list[idx];
+  const updated: StoredServicePackage = {
+    ...cur,
+    totalSessions: cur.totalSessions + addSessions,
+    priceVnd: cur.priceVnd + addPrice,
+    expiryDate: String(b.newExpiryDate || cur.expiryDate).trim().slice(0, 20),
+    usageLogs: [
+      {
+        id: `ulog_${Date.now().toString(36)}`,
+        usedAt: now,
+        staffName: String(b.staffName || 'Quản lý').trim().slice(0, 80),
+        note: `Gia hạn thêm +${addSessions} buổi${addPrice > 0 ? ` (${addPrice.toLocaleString('vi-VN')}đ)` : ''}`,
+        sessionsDeducted: 0,
+      },
+      ...cur.usageLogs,
+    ].slice(0, 100),
+    updatedAt: now,
+  };
+  list[idx] = updated;
+  writeJsonFile(SERVICE_PACKAGES_FILE, list);
+  res.json({ item: updated, items: list });
+});
+
+app.delete('/api/service-packages/:id', (req, res) => {
+  const next = getServicePackages().filter((p) => p.id !== req.params.id);
+  writeJsonFile(SERVICE_PACKAGES_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// STAFF / TECHNICIAN TIME-SLOT DISPATCH CALENDAR
+// ═══════════════════════════════════════════════════════════════════════
+interface StoredDispatchSlot {
+  id: string;
+  date: string;
+  startHour: number;
+  durationHours: number;
+  technicianName: string;
+  customerName: string;
+  customerPhone: string;
+  serviceTitle: string;
+  referenceCode?: string;
+  locationNote?: string;
+  status: 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
+  createdAt: string;
+  updatedAt: string;
+}
+
+function getDispatchSlots(): StoredDispatchSlot[] {
+  const list = readJsonFile<StoredDispatchSlot[]>(DISPATCH_SLOTS_FILE, []);
+  if (list.length > 0) return list;
+  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date().toISOString();
+  const seeded: StoredDispatchSlot[] = [
+    {
+      id: 'dsp_seed_1',
+      date: today,
+      startHour: 9,
+      durationHours: 2,
+      technicianName: 'Minh Tuấn',
+      customerName: 'Nguyễn Minh Quân',
+      customerPhone: '0909887766',
+      serviceTitle: 'Kiểm tra & thay gioăng máy pha Espresso',
+      referenceCode: 'RP-240801',
+      locationNote: 'Tại Showroom Quận 1',
+      status: 'in_progress',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'dsp_seed_2',
+      date: today,
+      startHour: 14,
+      durationHours: 2,
+      technicianName: 'Hoàng Nam',
+      customerName: 'Công ty Cà phê Ánh Dương',
+      customerPhone: '0938556677',
+      serviceTitle: 'Lắp đặt máy xay & bàn giao định lượng',
+      locationNote: '45 Lê Lợi, Q.1',
+      status: 'scheduled',
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+  writeJsonFile(DISPATCH_SLOTS_FILE, seeded);
+  return seeded;
+}
+
+app.get('/api/dispatch-slots', (_req, res) => {
+  res.json({ items: getDispatchSlots() });
+});
+
+app.post('/api/dispatch-slots', (req, res) => {
+  const b = (req.body || {}) as Record<string, unknown>;
+  const date = String(b.date || new Date().toISOString().slice(0, 10)).trim().slice(0, 10);
+  const startHour = Math.max(8, Math.min(20, Math.round(Number(b.startHour) || 9)));
+  const durationHours = Math.max(1, Math.min(6, Math.round(Number(b.durationHours) || 1)));
+  const technicianName = String(b.technicianName || '').trim().slice(0, 80);
+  const customerName = String(b.customerName || '').trim().slice(0, 120);
+  const serviceTitle = String(b.serviceTitle || '').trim().slice(0, 200);
+  if (!technicianName || !customerName || !serviceTitle) {
+    res.status(400).json({ error: 'Vui lòng nhập nhân sự phụ trách, tên khách hàng và nội dung lịch hẹn.' });
+    return;
+  }
+  const existing = getDispatchSlots();
+  const newEnd = startHour + durationHours;
+  const conflict = existing.find(
+    (s) =>
+      s.status !== 'cancelled' &&
+      s.date === date &&
+      s.technicianName.toLowerCase() === technicianName.toLowerCase() &&
+      startHour < s.startHour + s.durationHours &&
+      newEnd > s.startHour
+  );
+  if (conflict && !b.allowOverlap) {
+    res.status(409).json({
+      error: `${technicianName} bị trùng lịch khung ${conflict.startHour}:00–${conflict.startHour + conflict.durationHours}:00 (${conflict.customerName}). Vui lòng chọn giờ hoặc nhân sự khác.`,
+    });
+    return;
+  }
+  const now = new Date().toISOString();
+  const item: StoredDispatchSlot = {
+    id: `dsp_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    date,
+    startHour,
+    durationHours,
+    technicianName,
+    customerName,
+    customerPhone: String(b.customerPhone || '').trim().slice(0, 32),
+    serviceTitle,
+    referenceCode: String(b.referenceCode || '').trim().slice(0, 40) || undefined,
+    locationNote: String(b.locationNote || '').trim().slice(0, 160) || undefined,
+    status: 'scheduled',
+    createdAt: now,
+    updatedAt: now,
+  };
+  const next = [item, ...existing].slice(0, 400);
+  writeJsonFile(DISPATCH_SLOTS_FILE, next);
+  res.status(201).json({ item, items: next });
+});
+
+app.patch('/api/dispatch-slots/:id', (req, res) => {
+  const b = (req.body || {}) as Record<string, unknown>;
+  const list = getDispatchSlots();
+  const idx = list.findIndex((s) => s.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Không tìm thấy lịch điều phối.' });
+    return;
+  }
+  const validStatus = new Set(['scheduled', 'in_progress', 'completed', 'cancelled']);
+  const cur = list[idx];
+  const updated: StoredDispatchSlot = {
+    ...cur,
+    status: validStatus.has(String(b.status))
+      ? (String(b.status) as StoredDispatchSlot['status'])
+      : cur.status,
+    technicianName: b.technicianName ? String(b.technicianName).trim().slice(0, 80) : cur.technicianName,
+    startHour: b.startHour !== undefined ? Math.max(8, Math.min(20, Math.round(Number(b.startHour)))) : cur.startHour,
+    updatedAt: new Date().toISOString(),
+  };
+  list[idx] = updated;
+  writeJsonFile(DISPATCH_SLOTS_FILE, list);
+  res.json({ item: updated, items: list });
+});
+
+app.delete('/api/dispatch-slots/:id', (req, res) => {
+  const next = getDispatchSlots().filter((s) => s.id !== req.params.id);
+  writeJsonFile(DISPATCH_SLOTS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// PREVENTIVE MAINTENANCE & PERIODIC REPLACEMENT TRACKER
+// ═══════════════════════════════════════════════════════════════════════
+interface StoredMaintenanceCycle {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  equipmentName: string;
+  serialNumber: string;
+  serviceType: string;
+  intervalMonths: number;
+  lastServicedDate: string;
+  nextDueDate: string;
+  estimatedFeeVnd: number;
+  assignedStaff: string;
+  notes: string;
+  history: Array<{ date: string; staffName: string; note: string }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function addMonthsIsoDate(baseDateStr: string, months: number): string {
+  const d = new Date(`${baseDateStr}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return new Date(Date.now() + months * 30 * 86_400_000).toISOString().slice(0, 10);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return d.toISOString().slice(0, 10);
+}
+
+function getMaintenanceCycles(): StoredMaintenanceCycle[] {
+  const list = readJsonFile<StoredMaintenanceCycle[]>(MAINTENANCE_CYCLES_FILE, []);
+  if (list.length > 0) return list;
+  const now = new Date();
+  const overdueDue = new Date(now.getTime() - 4 * 86_400_000).toISOString().slice(0, 10);
+  const soonDue = new Date(now.getTime() + 6 * 86_400_000).toISOString().slice(0, 10);
+  const seeded: StoredMaintenanceCycle[] = [
+    {
+      id: 'mnt_seed_1',
+      customerName: 'Quán Cà phê Mộc Nhiên',
+      customerPhone: '0909334455',
+      equipmentName: 'Hệ thống lọc nước RO công suất lớn',
+      serialNumber: 'RO-2025-882',
+      serviceType: 'Thay lõi lọc thô & màng RO định kỳ',
+      intervalMonths: 6,
+      lastServicedDate: addMonthsIsoDate(overdueDue, -6),
+      nextDueDate: overdueDue,
+      estimatedFeeVnd: 1_250_000,
+      assignedStaff: 'Minh Tuấn',
+      notes: 'Cần mang thêm bộ test TDS nước đầu ra.',
+      history: [],
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    },
+    {
+      id: 'mnt_seed_2',
+      customerName: 'Anh Đức Thịnh',
+      customerPhone: '0987665544',
+      equipmentName: 'Máy pha cà phê Breville 870XL',
+      serialNumber: 'BRV-870-119',
+      serviceType: 'Tẩy cặn canxi & thay gioăng silicon đầu group',
+      intervalMonths: 3,
+      lastServicedDate: addMonthsIsoDate(soonDue, -3),
+      nextDueDate: soonDue,
+      estimatedFeeVnd: 650_000,
+      assignedStaff: 'Hoàng Nam',
+      notes: 'Nhắn Zalo trước 2 ngày để khách mang máy qua.',
+      history: [],
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    },
+  ];
+  writeJsonFile(MAINTENANCE_CYCLES_FILE, seeded);
+  return seeded;
+}
+
+app.get('/api/maintenance-cycles', (_req, res) => {
+  res.json({ items: getMaintenanceCycles() });
+});
+
+app.post('/api/maintenance-cycles', (req, res) => {
+  const b = (req.body || {}) as Record<string, unknown>;
+  const customerName = String(b.customerName || '').trim().slice(0, 120);
+  const equipmentName = String(b.equipmentName || '').trim().slice(0, 160);
+  if (!customerName || !equipmentName) {
+    res.status(400).json({ error: 'Vui lòng nhập tên khách hàng và tên thiết bị cần bảo dưỡng.' });
+    return;
+  }
+  const intervalMonths = Math.max(1, Math.min(36, Math.round(Number(b.intervalMonths) || 6)));
+  const lastServicedDate = String(b.lastServicedDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const nextDueDate = String(b.nextDueDate || addMonthsIsoDate(lastServicedDate, intervalMonths)).slice(0, 10);
+  const now = new Date().toISOString();
+  const item: StoredMaintenanceCycle = {
+    id: `mnt_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    customerName,
+    customerPhone: String(b.customerPhone || '').trim().slice(0, 32),
+    equipmentName,
+    serialNumber: String(b.serialNumber || '').trim().slice(0, 80),
+    serviceType: String(b.serviceType || 'Bảo dưỡng định kỳ').trim().slice(0, 180),
+    intervalMonths,
+    lastServicedDate,
+    nextDueDate,
+    estimatedFeeVnd: Math.max(0, Math.round(Number(b.estimatedFeeVnd) || 0)),
+    assignedStaff: String(b.assignedStaff || 'CSKH').trim().slice(0, 80),
+    notes: String(b.notes || '').trim().slice(0, 300),
+    history: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  const next = [item, ...getMaintenanceCycles()].slice(0, 300);
+  writeJsonFile(MAINTENANCE_CYCLES_FILE, next);
+  res.status(201).json({ item, items: next });
+});
+
+app.post('/api/maintenance-cycles/:id/complete', (req, res) => {
+  const b = (req.body || {}) as Record<string, unknown>;
+  const list = getMaintenanceCycles();
+  const idx = list.findIndex((m) => m.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Không tìm thấy lịch bảo dưỡng.' });
+    return;
+  }
+  const cur = list[idx];
+  const today = new Date().toISOString().slice(0, 10);
+  const nextDue = addMonthsIsoDate(today, cur.intervalMonths);
+  const updated: StoredMaintenanceCycle = {
+    ...cur,
+    lastServicedDate: today,
+    nextDueDate: nextDue,
+    history: [
+      {
+        date: today,
+        staffName: String(b.staffName || cur.assignedStaff || 'Kỹ thuật').trim().slice(0, 80),
+        note: String(b.note || `Hoàn tất bảo dưỡng định kỳ, hẹn kỳ tiếp theo ${nextDue}`).trim().slice(0, 240),
+      },
+      ...cur.history,
+    ].slice(0, 50),
+    updatedAt: new Date().toISOString(),
+  };
+  list[idx] = updated;
+  writeJsonFile(MAINTENANCE_CYCLES_FILE, list);
+  res.json({ item: updated, items: list });
+});
+
+app.delete('/api/maintenance-cycles/:id', (req, res) => {
+  const next = getMaintenanceCycles().filter((m) => m.id !== req.params.id);
+  writeJsonFile(MAINTENANCE_CYCLES_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// PETTY CASH & EXPENSE CLAIMS WITH RECEIPT PHOTO -> AUTO-POST TO EXPENSES
+// ═══════════════════════════════════════════════════════════════════════
+interface StoredExpenseClaim {
+  id: string;
+  claimCode: string;
+  requesterName: string;
+  category: 'delivery' | 'supplies' | 'hospitality' | 'travel' | 'utilities' | 'other';
+  title: string;
+  amountVnd: number;
+  expenseDate: string;
+  note: string;
+  receiptImageDataUrl?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewedBy?: string;
+  reviewedAt?: string;
+  reviewNote?: string;
+  postedExpenseId?: string;
+  createdAt: string;
+}
+
+function getExpenseClaims(): StoredExpenseClaim[] {
+  const list = readJsonFile<StoredExpenseClaim[]>(EXPENSE_CLAIMS_FILE, []);
+  if (list.length > 0) return list;
+  const today = new Date().toISOString().slice(0, 10);
+  const seeded: StoredExpenseClaim[] = [
+    {
+      id: 'clm_seed_1',
+      claimCode: 'PC-2601',
+      requesterName: 'Minh Tuấn',
+      category: 'delivery',
+      title: 'Phí giao hàng hỏa tốc Ahamove đơn gấp Q.7',
+      amountVnd: 185_000,
+      expenseDate: today,
+      note: 'Giao máy thay thế cho khách VIP trong 1 giờ.',
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    },
+  ];
+  writeJsonFile(EXPENSE_CLAIMS_FILE, seeded);
+  return seeded;
+}
+
+app.get('/api/expense-claims', (_req, res) => {
+  res.json({ items: getExpenseClaims() });
+});
+
+app.post('/api/expense-claims', (req, res) => {
+  const b = (req.body || {}) as Record<string, unknown>;
+  const title = String(b.title || '').trim().slice(0, 180);
+  const amountVnd = Math.round(Number(b.amountVnd) || 0);
+  if (!title || amountVnd <= 0) {
+    res.status(400).json({ error: 'Vui lòng nhập nội dung khoản chi và số tiền hợp lệ.' });
+    return;
+  }
+  const receiptRaw = typeof b.receiptImageDataUrl === 'string' ? b.receiptImageDataUrl : '';
+  const validReceipt =
+    receiptRaw.startsWith('data:image/') && receiptRaw.length <= 2_600_000 ? receiptRaw : undefined;
+  const validCats = new Set(['delivery', 'supplies', 'hospitality', 'travel', 'utilities', 'other']);
+  const item: StoredExpenseClaim = {
+    id: `clm_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    claimCode: `PC-${Math.floor(1000 + Math.random() * 8999)}`,
+    requesterName: String(b.requesterName || 'Nhân viên').trim().slice(0, 80),
+    category: validCats.has(String(b.category))
+      ? (String(b.category) as StoredExpenseClaim['category'])
+      : 'other',
+    title,
+    amountVnd,
+    expenseDate: String(b.expenseDate || new Date().toISOString().slice(0, 10)).slice(0, 10),
+    note: String(b.note || '').trim().slice(0, 300),
+    receiptImageDataUrl: validReceipt,
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  };
+  const next = [item, ...getExpenseClaims()].slice(0, 300);
+  writeJsonFile(EXPENSE_CLAIMS_FILE, next);
+  res.status(201).json({ item, items: next });
+});
+
+app.patch('/api/expense-claims/:id/review', (req, res) => {
+  const b = (req.body || {}) as Record<string, unknown>;
+  const decision = b.decision === 'approved' ? 'approved' : b.decision === 'rejected' ? 'rejected' : null;
+  if (!decision) {
+    res.status(400).json({ error: 'Trạng thái duyệt không hợp lệ.' });
+    return;
+  }
+  const list = getExpenseClaims();
+  const idx = list.findIndex((c) => c.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Không tìm thấy phiếu đề nghị chi.' });
+    return;
+  }
+  const cur = list[idx];
+  let postedExpenseId = cur.postedExpenseId;
+  if (decision === 'approved' && cur.status !== 'approved') {
+    const existingExpenses = readJsonFile<Array<Record<string, unknown>>>(EXPENSES_FILE, []);
+    const expId = `exp_clm_${Date.now().toString(36)}`;
+    const mappedCat =
+      cur.category === 'delivery'
+        ? 'shipping'
+        : cur.category === 'utilities'
+          ? 'rent'
+          : 'other';
+    existingExpenses.unshift({
+      id: expId,
+      date: cur.expenseDate,
+      category: mappedCat,
+      title: `[${cur.claimCode}] ${cur.title} (${cur.requesterName})`,
+      amountVnd: cur.amountVnd,
+      note: cur.note || `Duyệt chi bởi ${String(b.reviewerName || 'Quản lý')}`,
+      createdAt: new Date().toISOString(),
+    });
+    writeJsonFile(EXPENSES_FILE, existingExpenses.slice(0, 500));
+    postedExpenseId = expId;
+  }
+  const updated: StoredExpenseClaim = {
+    ...cur,
+    status: decision,
+    reviewedBy: String(b.reviewerName || 'Quản lý').trim().slice(0, 80),
+    reviewedAt: new Date().toISOString(),
+    reviewNote: String(b.reviewNote || '').trim().slice(0, 240),
+    postedExpenseId,
+  };
+  list[idx] = updated;
+  writeJsonFile(EXPENSE_CLAIMS_FILE, list);
+  res.json({ item: updated, items: list });
+});
+
+app.delete('/api/expense-claims/:id', (req, res) => {
+  const next = getExpenseClaims().filter((c) => c.id !== req.params.id);
+  writeJsonFile(EXPENSE_CLAIMS_FILE, next);
+  res.json({ ok: true, items: next });
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// MULTI-BRANCH & MULTI-WAREHOUSE TRANSFER HUB
+// ═══════════════════════════════════════════════════════════════════════
+interface StoredBranchState {
+  branches: Array<{
+    id: string;
+    code: string;
+    name: string;
+    address: string;
+    managerName: string;
+    phone: string;
+    isMainWarehouse?: boolean;
+    createdAt: string;
+  }>;
+  stockByBranch: Record<string, Record<string, number>>; // branchId -> { sku: qty }
+  transfers: Array<{
+    id: string;
+    transferCode: string;
+    fromBranchId: string;
+    toBranchId: string;
+    sku: string;
+    productName: string;
+    quantity: number;
+    status: 'pending' | 'in_transit' | 'received' | 'cancelled';
+    note: string;
+    createdBy: string;
+    receivedBy?: string;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+}
+
+function getBranchState(): StoredBranchState {
+  const saved = readJsonFile<StoredBranchState | null>(BRANCHES_STATE_FILE, null);
+  if (saved && Array.isArray(saved.branches) && saved.branches.length > 0) {
+    return saved;
+  }
+  const now = new Date().toISOString();
+  const inv = readJsonFile<Array<{ sku: string; stock: number }>>(INVENTORY_FILE, []);
+  const mainStock: Record<string, number> = {};
+  const q1Stock: Record<string, number> = {};
+  const hnStock: Record<string, number> = {};
+  for (const p of inv) {
+    const total = Math.max(0, Number(p.stock) || 0);
+    mainStock[p.sku] = Math.max(0, Math.round(total * 0.55));
+    q1Stock[p.sku] = Math.max(0, Math.round(total * 0.25));
+    hnStock[p.sku] = Math.max(0, total - mainStock[p.sku] - q1Stock[p.sku]);
+  }
+  const seeded: StoredBranchState = {
+    branches: [
+      {
+        id: 'br_main_hcm',
+        code: 'KHO-HCM',
+        name: 'Kho Tổng TP. Hồ Chí Minh',
+        address: '128 Nguyễn Huệ, Quận 1, TP.HCM',
+        managerName: 'Minh Nghĩa',
+        phone: '0904313192',
+        isMainWarehouse: true,
+        createdAt: now,
+      },
+      {
+        id: 'br_showroom_q1',
+        code: 'SR-Q1',
+        name: 'Showroom Trung tâm Quận 1',
+        address: '45 Lê Lợi, Quận 1, TP.HCM',
+        managerName: 'Thu Hà',
+        phone: '0909112288',
+        createdAt: now,
+      },
+      {
+        id: 'br_hanoi',
+        code: 'CN-HN',
+        name: 'Chi nhánh Hà Nội',
+        address: '88 Phố Huế, Hai Bà Trưng, Hà Nội',
+        managerName: 'Hoàng Nam',
+        phone: '0988776655',
+        createdAt: now,
+      },
+    ],
+    stockByBranch: {
+      br_main_hcm: mainStock,
+      br_showroom_q1: q1Stock,
+      br_hanoi: hnStock,
+    },
+    transfers: [],
+  };
+  writeJsonFile(BRANCHES_STATE_FILE, seeded);
+  return seeded;
+}
+
+app.get('/api/branches/overview', (_req, res) => {
+  res.json(getBranchState());
+});
+
+app.post('/api/branches', (req, res) => {
+  const b = (req.body || {}) as Record<string, unknown>;
+  const name = String(b.name || '').trim().slice(0, 120);
+  const code = String(b.code || '').trim().toUpperCase().slice(0, 20);
+  if (!name || !code) {
+    res.status(400).json({ error: 'Vui lòng nhập mã và tên chi nhánh/kho.' });
+    return;
+  }
+  const state = getBranchState();
+  const id = `br_${Date.now().toString(36)}`;
+  state.branches.push({
+    id,
+    code,
+    name,
+    address: String(b.address || '').trim().slice(0, 200),
+    managerName: String(b.managerName || '').trim().slice(0, 80),
+    phone: String(b.phone || '').trim().slice(0, 32),
+    createdAt: new Date().toISOString(),
+  });
+  state.stockByBranch[id] = {};
+  writeJsonFile(BRANCHES_STATE_FILE, state);
+  res.status(201).json(state);
+});
+
+app.post('/api/branches/transfers', (req, res) => {
+  const b = (req.body || {}) as Record<string, unknown>;
+  const fromBranchId = String(b.fromBranchId || '').trim();
+  const toBranchId = String(b.toBranchId || '').trim();
+  const sku = String(b.sku || '').trim();
+  const productName = String(b.productName || sku).trim().slice(0, 160);
+  const quantity = Math.max(1, Math.round(Number(b.quantity) || 0));
+  if (!fromBranchId || !toBranchId || fromBranchId === toBranchId || !sku) {
+    res.status(400).json({ error: 'Vui lòng chọn kho xuất, kho nhận khác nhau và sản phẩm chuyển.' });
+    return;
+  }
+  const state = getBranchState();
+  const now = new Date().toISOString();
+  const transfer = {
+    id: `trf_${Date.now().toString(36)}`,
+    transferCode: `CK-${Math.floor(10000 + Math.random() * 89999)}`,
+    fromBranchId,
+    toBranchId,
+    sku,
+    productName,
+    quantity,
+    status: 'in_transit' as const,
+    note: String(b.note || '').trim().slice(0, 240),
+    createdBy: String(b.createdBy || 'Quản kho').trim().slice(0, 80),
+    createdAt: now,
+    updatedAt: now,
+  };
+  state.transfers = [transfer, ...state.transfers].slice(0, 300);
+  writeJsonFile(BRANCHES_STATE_FILE, state);
+  res.status(201).json({ transfer, ...state });
+});
+
+app.patch('/api/branches/transfers/:id', (req, res) => {
+  const b = (req.body || {}) as Record<string, unknown>;
+  const nextStatus = String(b.status || '');
+  if (!['in_transit', 'received', 'cancelled'].includes(nextStatus)) {
+    res.status(400).json({ error: 'Trạng thái phiếu chuyển kho không hợp lệ.' });
+    return;
+  }
+  const state = getBranchState();
+  const idx = state.transfers.findIndex((t) => t.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Không tìm thấy phiếu chuyển kho.' });
+    return;
+  }
+  const cur = state.transfers[idx];
+  if (nextStatus === 'received' && cur.status !== 'received') {
+    if (!state.stockByBranch[cur.fromBranchId]) state.stockByBranch[cur.fromBranchId] = {};
+    if (!state.stockByBranch[cur.toBranchId]) state.stockByBranch[cur.toBranchId] = {};
+    const fromCur = Number(state.stockByBranch[cur.fromBranchId][cur.sku] || 0);
+    const toCur = Number(state.stockByBranch[cur.toBranchId][cur.sku] || 0);
+    state.stockByBranch[cur.fromBranchId][cur.sku] = Math.max(0, fromCur - cur.quantity);
+    state.stockByBranch[cur.toBranchId][cur.sku] = toCur + cur.quantity;
+  }
+  state.transfers[idx] = {
+    ...cur,
+    status: nextStatus as StoredBranchState['transfers'][number]['status'],
+    receivedBy: nextStatus === 'received' ? String(b.actorName || 'Thủ kho').trim().slice(0, 80) : cur.receivedBy,
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonFile(BRANCHES_STATE_FILE, state);
+  res.json(state);
 });
 
 function startServer() {
