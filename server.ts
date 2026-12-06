@@ -12,11 +12,50 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = 3000;
 
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '10mb' }));
+
+// Baseline browser protection headers (iframe-safe: no X-Frame-Options)
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self)');
+  next();
+});
+
+// Sliding-window API rate limiter (protects against floods & brute-force)
+const apiRateBuckets = new Map<string, number[]>();
+app.use('/api', (req, res, next) => {
+  const ip = String(req.ip || req.socket.remoteAddress || 'unknown');
+  const isStrict =
+    req.path.startsWith('/auth/login') ||
+    req.path.startsWith('/auth/bootstrap') ||
+    req.path.startsWith('/admin/');
+  const bucketKey = `${isStrict ? 'strict' : 'std'}:${ip}`;
+  const limit = isStrict ? 40 : 400;
+  const windowMs = 60_000;
+  const now = Date.now();
+  const recent = (apiRateBuckets.get(bucketKey) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= limit) {
+    res.status(429).json({
+      error: 'Bạn đang gửi quá nhiều yêu cầu trong thời gian ngắn. Vui lòng thử lại sau 1 phút.',
+    });
+    return;
+  }
+  recent.push(now);
+  apiRateBuckets.set(bucketKey, recent);
+  if (apiRateBuckets.size > 2000) {
+    for (const [k, list] of apiRateBuckets.entries()) {
+      if (list.every((ts) => now - ts >= windowMs)) apiRateBuckets.delete(k);
+    }
+  }
+  next();
+});
 
 // Persistent local storage directory for uploaded media and backend data
 const UPLOADS_DIR = path.resolve(__dirname, 'uploads');
 const MEDIA_DIR = path.join(UPLOADS_DIR, 'media');
+const SNAPSHOTS_DIR = path.join(UPLOADS_DIR, 'snapshots');
 const MEDIA_INDEX_FILE = path.join(UPLOADS_DIR, 'media-index.json');
 const WEBHOOK_QUEUE_FILE = path.join(UPLOADS_DIR, 'webhook-events.json');
 const PLAYBOOKS_FILE = path.join(UPLOADS_DIR, 'playbooks.json');
@@ -103,8 +142,14 @@ const COLLABORATORS_FILE = path.join(UPLOADS_DIR, 'collaborator-commissions.json
 const AD_SPEND_FILE = path.join(UPLOADS_DIR, 'ad-spend-records.json');
 const FIXED_ASSETS_FILE = path.join(UPLOADS_DIR, 'fixed-assets-maintenance.json');
 const STAFF_ADVANCES_FILE = path.join(UPLOADS_DIR, 'staff-advances.json');
+const ADMIN_POLICY_FILE = path.join(UPLOADS_DIR, 'admin-policy.json');
+const SERIAL_NUMBERS_FILE = path.join(UPLOADS_DIR, 'serial-numbers.json');
+const DEPOSITS_FILE = path.join(UPLOADS_DIR, 'deposits.json');
+const SUPPLIER_PAYABLES_FILE = path.join(UPLOADS_DIR, 'supplier-payables.json');
+const POS_EXCHANGES_FILE = path.join(UPLOADS_DIR, 'pos-exchanges.json');
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
+fs.mkdirSync(SNAPSHOTS_DIR, { recursive: true });
 
 interface StoredMediaItem {
   id: string;
@@ -284,7 +329,22 @@ function readJsonFile<T>(filePath: string, fallback: T): T {
 }
 
 function writeJsonFile(filePath: string, data: unknown) {
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  try {
+    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {
+      // ignore cleanup error
+    }
+    throw err;
+  }
 }
 
 // Keep webhook token strictly in server memory (or process.env.WEBHOOK_TOKEN) — never inside a web-served directory
@@ -3145,6 +3205,8 @@ app.get('/api/staff/permissions', (_req, res) => {
 });
 
 app.post('/api/staff/permissions', (req, res) => {
+  const session = requireAdminCapability(req, res, 'manage_permissions');
+  if (!session) return;
   const body = req.body || {};
   const current = {
     ...DEFAULT_PERMISSIONS,
@@ -8858,11 +8920,20 @@ app.post('/api/winback-actions', (req, res) => {
 });
 
 // ============================================================================
-// FULL WORKSPACE JSON BACKUP & RESTORE (ADMIN)
+// FULL WORKSPACE JSON BACKUP, AUTO-SNAPSHOTS, RELEASE HEALTH & DEMO RESET
 // ============================================================================
 
-app.get('/api/admin/backup', (_req, res) => {
-  const snapshot = {
+const SERVER_STARTED_AT = Date.now();
+interface ClientErrorIncident {
+  code: string;
+  message: string;
+  route: string;
+  at: string;
+}
+const recentClientIncidents: ClientErrorIncident[] = [];
+
+function buildFullWorkspaceSnapshot() {
+  return {
     schemaVersion: 1,
     app: 'KovaCRM',
     exportedAt: new Date().toISOString(),
@@ -8954,17 +9025,53 @@ app.get('/api/admin/backup', (_req, res) => {
       adSpend: readJsonFile(AD_SPEND_FILE, []),
       fixedAssets: readJsonFile(FIXED_ASSETS_FILE, []),
       staffAdvances: readJsonFile(STAFF_ADVANCES_FILE, []),
+      serialNumbers: readJsonFile(SERIAL_NUMBERS_FILE, []),
+      deposits: readJsonFile(DEPOSITS_FILE, []),
+      supplierPayables: readJsonFile(SUPPLIER_PAYABLES_FILE, []),
+      posExchanges: readJsonFile(POS_EXCHANGES_FILE, []),
     },
   };
-  res.json(snapshot);
-});
+}
 
-app.post('/api/admin/restore', (req, res) => {
-  const body = req.body || {};
-  if (body.schemaVersion !== 1 || !body.stores || typeof body.stores !== 'object') {
-    res.status(400).json({ error: 'Tệp sao lưu KovaCRM không hợp lệ (sai schemaVersion).' });
-    return;
+function listServerSnapshots(): Array<{ filename: string; sizeBytes: number; createdAt: string }> {
+  try {
+    if (!fs.existsSync(SNAPSHOTS_DIR)) return [];
+    const files = fs
+      .readdirSync(SNAPSHOTS_DIR)
+      .filter((f) => f.endsWith('.json') && /^[a-zA-Z0-9._-]+$/.test(f))
+      .map((filename) => {
+        const full = path.join(SNAPSHOTS_DIR, filename);
+        const st = fs.statSync(full);
+        return { filename, sizeBytes: st.size, createdAt: st.mtime.toISOString() };
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return files;
+  } catch {
+    return [];
   }
+}
+
+function createServerSnapshot(reason: string): { filename: string; sizeBytes: number; createdAt: string } {
+  const safeReason = reason.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'manual';
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const filename = `kova-snapshot-${stamp}-${safeReason}.json`;
+  const target = path.join(SNAPSHOTS_DIR, filename);
+  const payload = buildFullWorkspaceSnapshot();
+  writeJsonFile(target, payload);
+  // Rotate: keep latest 10 snapshots
+  const all = listServerSnapshots();
+  for (const old of all.slice(10)) {
+    try {
+      fs.unlinkSync(path.join(SNAPSHOTS_DIR, old.filename));
+    } catch {
+      // ignore rotation errors
+    }
+  }
+  const st = fs.statSync(target);
+  return { filename, sizeBytes: st.size, createdAt: st.mtime.toISOString() };
+}
+
+function restoreWorkspaceFromSnapshot(body: Record<string, unknown>): string[] {
   const stores = body.stores as Record<string, unknown>;
   const restoredKeys: string[] = [];
 
@@ -9040,6 +9147,10 @@ app.post('/api/admin/restore', (req, res) => {
     ['adSpend', AD_SPEND_FILE, 500],
     ['fixedAssets', FIXED_ASSETS_FILE, 300],
     ['staffAdvances', STAFF_ADVANCES_FILE, 400],
+    ['serialNumbers', SERIAL_NUMBERS_FILE, 2000],
+    ['deposits', DEPOSITS_FILE, 500],
+    ['supplierPayables', SUPPLIER_PAYABLES_FILE, 500],
+    ['posExchanges', POS_EXCHANGES_FILE, 400],
   ];
 
   for (const [key, filePath, maxLen] of arrayStoreMap) {
@@ -9070,7 +9181,292 @@ app.post('/api/admin/restore', (req, res) => {
     }
   }
 
-  res.json({ ok: true, restoredKeys });
+  return restoredKeys;
+}
+
+app.get('/api/admin/backup', (req, res) => {
+  const session = requireAdminCapability(req, res, 'backup_restore');
+  if (!session) return;
+  res.json(buildFullWorkspaceSnapshot());
+});
+
+app.post('/api/admin/restore', (req, res) => {
+  const session = requireAdminCapability(req, res, 'backup_restore');
+  if (!session) return;
+  const body = req.body || {};
+  if (body.schemaVersion !== 1 || !body.stores || typeof body.stores !== 'object') {
+    res.status(400).json({ error: 'Tệp sao lưu Kova không hợp lệ (sai phiên bản dữ liệu).' });
+    return;
+  }
+  const safetySnapshot = createServerSnapshot('pre-restore');
+  const restoredKeys = restoreWorkspaceFromSnapshot(body);
+  res.json({ ok: true, restoredKeys, safetySnapshot });
+});
+
+app.get('/api/admin/snapshots', (req, res) => {
+  const session = requireAdminCapability(req, res, 'backup_restore');
+  if (!session) return;
+  res.json({ items: listServerSnapshots() });
+});
+
+app.post('/api/admin/snapshots', (req, res) => {
+  const session = requireAdminCapability(req, res, 'backup_restore');
+  if (!session) return;
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason : 'manual';
+  const created = createServerSnapshot(reason);
+  res.json({ ok: true, snapshot: created, items: listServerSnapshots() });
+});
+
+app.post('/api/admin/snapshots/:filename/restore', (req, res) => {
+  const session = requireAdminCapability(req, res, 'backup_restore');
+  if (!session) return;
+  const rawName = String(req.params.filename || '').trim();
+  if (!rawName || !/^[a-zA-Z0-9._-]+\.json$/.test(rawName)) {
+    res.status(400).json({ error: 'Tên bản sao lưu không hợp lệ.' });
+    return;
+  }
+  const resolved = path.resolve(SNAPSHOTS_DIR, rawName);
+  if (!resolved.startsWith(SNAPSHOTS_DIR + path.sep) || !fs.existsSync(resolved)) {
+    res.status(404).json({ error: 'Không tìm thấy bản sao lưu trên máy chủ.' });
+    return;
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8')) as Record<string, unknown>;
+    if (parsed.schemaVersion !== 1 || !parsed.stores || typeof parsed.stores !== 'object') {
+      res.status(400).json({ error: 'Nội dung bản sao lưu không hợp lệ.' });
+      return;
+    }
+    createServerSnapshot('pre-rollback');
+    const restoredKeys = restoreWorkspaceFromSnapshot(parsed);
+    res.json({ ok: true, restoredKeys, restoredFrom: rawName });
+  } catch {
+    res.status(500).json({ error: 'Không thể đọc bản sao lưu trên máy chủ.' });
+  }
+});
+
+app.post('/api/admin/reset-demo', (req, res) => {
+  const session = requireAdminCapability(req, res, 'reset_demo');
+  if (!session) return;
+  const confirmPhrase = String(req.body?.confirmPhrase || '').trim().toUpperCase();
+  if (confirmPhrase !== 'XOA DU LIEU MAU') {
+    res.status(400).json({ error: 'Vui lòng nhập chính xác cụm từ xác nhận: XOA DU LIEU MAU' });
+    return;
+  }
+  // Always create an automatic safety snapshot before wiping demo data
+  const safetySnapshot = createServerSnapshot('pre-reset-demo');
+
+  const filesToClearArray: string[] = [
+    INVENTORY_FILE,
+    EXPENSES_FILE,
+    AFFILIATES_FILE,
+    TICKETS_FILE,
+    QUOTES_FILE,
+    MILESTONES_FILE,
+    CONTRACTS_FILE,
+    BOOKINGS_FILE,
+    CSAT_FILE,
+    SUPPLIERS_FILE,
+    PURCHASE_ORDERS_FILE,
+    SHIFTS_FILE,
+    INBOX_FILE,
+    APPROVALS_FILE,
+    BATCHES_FILE,
+    STOCKTAKES_FILE,
+    PROJECTS_FILE,
+    INTERNAL_REQUESTS_FILE,
+    OKRS_FILE,
+    INSIDE_POSTS_FILE,
+    VAT_INVOICES_FILE,
+    STOCK_TRANSFERS_FILE,
+    FIELD_VISITS_FILE,
+    DEAL_ROOMS_FILE,
+    PAYROLL_RUNS_FILE,
+    ROLEPLAY_SESSIONS_FILE,
+    B2B_PARTNERS_FILE,
+    VISION_SCANS_FILE,
+    WINBACK_ACTIONS_FILE,
+    CALL_LOGS_FILE,
+    ZALO_META_LOGS_FILE,
+    VOIP_QA_FILE,
+    ECOMMERCE_ORDERS_FILE,
+    CARRIER_WAYBILLS_FILE,
+    COD_BATCHES_FILE,
+    EINVOICES_FILE,
+    ECONTRACTS_FILE,
+    POS_RECEIPTS_FILE,
+    CASHFLOW_FILE,
+    WARRANTIES_FILE,
+    CREDIT_LIMITS_FILE,
+    VIETQR_LOGS_FILE,
+    RETURNS_FILE,
+    PROMOTIONS_FILE,
+    REORDER_REMINDERS_FILE,
+    POS_SHIFTS_FILE,
+    VOUCHERS_FILE,
+    PREPAID_WALLETS_FILE,
+    LOYALTY_MEMBERS_FILE,
+    CONSIGNMENTS_FILE,
+    PACKING_SESSIONS_FILE,
+    HANDOVER_MANIFESTS_FILE,
+    PRODUCT_BUNDLES_FILE,
+    LOT_EXPIRY_FILE,
+    SLOW_STOCK_PLANS_FILE,
+    LIVE_SESSIONS_FILE,
+    COLLABORATORS_FILE,
+    AD_SPEND_FILE,
+    FIXED_ASSETS_FILE,
+    STAFF_ADVANCES_FILE,
+  ];
+
+  for (const fp of filesToClearArray) {
+    writeJsonFile(fp, []);
+  }
+  writeJsonFile(SHIPMENTS_FILE, {});
+  writeJsonFile(DELIVERY_ADDRESSES_FILE, {});
+  writeJsonFile(WORKSPACE_CRM_FILE, {
+    leads: [],
+    campaigns: [],
+    orders: [],
+    tasks: [],
+    notifications: [],
+  });
+
+  res.json({
+    ok: true,
+    clearedCount: filesToClearArray.length + 3,
+    safetySnapshot,
+  });
+});
+
+app.get('/api/admin/release-status', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+
+  let totalStorageBytes = 0;
+  let storedFileCount = 0;
+  try {
+    const walkSize = (dir: string) => {
+      if (!fs.existsSync(dir)) return;
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walkSize(full);
+        } else {
+          storedFileCount += 1;
+          totalStorageBytes += fs.statSync(full).size;
+        }
+      }
+    };
+    walkSize(UPLOADS_DIR);
+  } catch {
+    // ignore fs read errors
+  }
+
+  const firebaseConfigured = fs.existsSync(path.resolve(__dirname, 'firebase-applet-config.json'));
+  const members = readMembers();
+  const snapshot = buildFullWorkspaceSnapshot();
+  const totalRecords = Object.values(snapshot.stores).reduce<number>((sum, val) => {
+    if (Array.isArray(val)) return sum + val.length;
+    if (val && typeof val === 'object') return sum + Object.keys(val as Record<string, unknown>).length;
+    return sum;
+  }, 0);
+
+  res.json({
+    version: '2.0.0-release',
+    uptimeSeconds: Math.floor((Date.now() - SERVER_STARTED_AT) / 1000),
+    atomicStorage: true,
+    managerAuthGuard: true,
+    rateLimiting: true,
+    storageBytes: totalStorageBytes,
+    storedFileCount,
+    storeGroupCount: Object.keys(snapshot.stores).length,
+    totalRecords,
+    memberCount: members.length,
+    snapshots: listServerSnapshots(),
+    recentIncidents: recentClientIncidents.slice(0, 15),
+    integrations: [
+      {
+        key: 'firebase',
+        label: 'Cơ sở dữ liệu & Đăng nhập đám mây',
+        configured: firebaseConfigured,
+        mode: firebaseConfigured ? 'live' : 'missing',
+      },
+      {
+        key: 'gemini',
+        label: 'Trí tuệ nhân tạo hỗ trợ bán hàng & đọc phiếu',
+        configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+        mode: process.env.GEMINI_API_KEY?.trim() ? 'live' : 'missing',
+      },
+      {
+        key: 'admin_passcode',
+        label: 'Khóa quản trị độc lập trên máy chủ',
+        configured: Boolean(process.env.KOVACRM_ADMIN_PASSCODE?.trim()) || members.length > 0,
+        mode: process.env.KOVACRM_ADMIN_PASSCODE?.trim()
+          ? 'live'
+          : members.length > 0
+            ? 'claimed'
+            : 'missing',
+      },
+      {
+        key: 'zalo_oa',
+        label: 'Kết nối tin nhắn Zalo chính thức',
+        configured: Boolean(process.env.ZALO_OA_ACCESS_TOKEN?.trim()),
+        mode: process.env.ZALO_OA_ACCESS_TOKEN?.trim() ? 'live' : 'sandbox',
+      },
+      {
+        key: 'meta_page',
+        label: 'Kết nối trang Facebook & Instagram',
+        configured: Boolean(process.env.META_PAGE_ACCESS_TOKEN?.trim()),
+        mode: process.env.META_PAGE_ACCESS_TOKEN?.trim() ? 'live' : 'sandbox',
+      },
+      {
+        key: 'shipping',
+        label: 'Cổng vận chuyển tự động (GHN / GHTK / Viettel Post)',
+        configured: Boolean(
+          process.env.GHN_API_TOKEN?.trim() ||
+            process.env.GHTK_API_TOKEN?.trim() ||
+            process.env.VTP_API_TOKEN?.trim()
+        ),
+        mode:
+          process.env.GHN_API_TOKEN?.trim() ||
+          process.env.GHTK_API_TOKEN?.trim() ||
+          process.env.VTP_API_TOKEN?.trim()
+            ? 'live'
+            : 'sandbox',
+      },
+      {
+        key: 'einvoice',
+        label: 'Cổng phát hành hóa đơn điện tử',
+        configured: Boolean(process.env.EINVOICE_API_KEY?.trim()),
+        mode: process.env.EINVOICE_API_KEY?.trim() ? 'live' : 'sandbox',
+      },
+      {
+        key: 'voip',
+        label: 'Tổng đài gọi điện ghi âm',
+        configured: Boolean(process.env.VOIP_API_KEY?.trim()),
+        mode: process.env.VOIP_API_KEY?.trim() ? 'live' : 'sandbox',
+      },
+    ],
+  });
+});
+
+app.post('/api/system/client-error', (req, res) => {
+  const rawMessage = String(req.body?.message || 'Lỗi giao diện không xác định').slice(0, 260);
+  const rawRoute = String(req.body?.route || '/').slice(0, 120);
+  const code = `KV-${Date.now().toString(36).toUpperCase().slice(-5)}-${crypto
+    .randomBytes(2)
+    .toString('hex')
+    .toUpperCase()}`;
+  recentClientIncidents.unshift({
+    code,
+    message: rawMessage,
+    route: rawRoute,
+    at: new Date().toISOString(),
+  });
+  if (recentClientIncidents.length > 50) {
+    recentClientIncidents.length = 50;
+  }
+  res.json({ ok: true, code });
 });
 
 // =============================================================================
@@ -9084,6 +9480,7 @@ interface StoredMemberRecord {
   email: string;
   phone: string;
   role: 'manager' | 'staff';
+  isSuperAdmin?: boolean;
   squadCode: string;
   active: boolean;
   language: 'vi' | 'en';
@@ -9094,6 +9491,17 @@ interface StoredMemberRecord {
   createdAt: string;
   updatedAt: string;
   lastLoginAt?: string;
+}
+
+interface StoredAdminPolicyConfig {
+  managerCanManageAccounts: boolean;
+  managerCanManagePermissions: boolean;
+  managerCanBackupRestore: boolean;
+  managerCanResetDemo: boolean;
+  managerCanViewReports: boolean;
+  managerCanApproveFinance: boolean;
+  adminEmails: string[];
+  updatedAt: string;
 }
 
 interface WorkspaceCrmState {
@@ -9109,6 +9517,7 @@ interface AuthTokenPayload {
   sub: string;
   username: string;
   role: 'manager' | 'staff';
+  isSuperAdmin?: boolean;
   fullName: string;
   email: string;
   exp: number;
@@ -9118,6 +9527,34 @@ const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toSt
 const revokedTokenJtis = new Set<string>();
 const authRateMap = new Map<string, number[]>();
 const BOOTSTRAPPED_FIREBASE_ADMINS = ['taminhnghia.com@gmail.com', 'roarcoffee.vn@gmail.com'];
+
+const DEFAULT_ADMIN_POLICY: StoredAdminPolicyConfig = {
+  managerCanManageAccounts: true,
+  managerCanManagePermissions: false,
+  managerCanBackupRestore: false,
+  managerCanResetDemo: false,
+  managerCanViewReports: true,
+  managerCanApproveFinance: true,
+  adminEmails: [...BOOTSTRAPPED_FIREBASE_ADMINS],
+  updatedAt: new Date().toISOString(),
+};
+
+function readAdminPolicy(): StoredAdminPolicyConfig {
+  const saved = readJsonFile<Partial<StoredAdminPolicyConfig>>(ADMIN_POLICY_FILE, DEFAULT_ADMIN_POLICY);
+  const emails = Array.isArray(saved.adminEmails)
+    ? Array.from(
+        new Set([
+          ...BOOTSTRAPPED_FIREBASE_ADMINS,
+          ...saved.adminEmails.map((e) => String(e || '').trim().toLowerCase()).filter(Boolean),
+        ])
+      )
+    : [...BOOTSTRAPPED_FIREBASE_ADMINS];
+  return {
+    ...DEFAULT_ADMIN_POLICY,
+    ...saved,
+    adminEmails: emails,
+  };
+}
 
 function checkAuthRateLimit(req: express.Request, res: express.Response, maxAttempts = 25): boolean {
   const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'local')
@@ -9205,6 +9642,7 @@ function sanitizeMember(m: StoredMemberRecord) {
     email: m.email,
     phone: m.phone,
     role: m.role,
+    isSuperAdmin: Boolean(m.isSuperAdmin),
     squadCode: m.squadCode,
     active: m.active,
     language: m.language,
@@ -9269,7 +9707,9 @@ function requireMemberSession(
     return null;
   }
   if (payload.sub.startsWith('fb_admin_')) {
-    return { payload };
+    const policy = readAdminPolicy();
+    const isAdminEmail = policy.adminEmails.includes((payload.email || '').toLowerCase());
+    return { payload: { ...payload, isSuperAdmin: isAdminEmail } };
   }
   const members = readMembers();
   const member = members.find((m) => m.id === payload.sub);
@@ -9277,8 +9717,121 @@ function requireMemberSession(
     res.status(401).json({ error: 'Tài khoản không tồn tại hoặc đã bị khóa.' });
     return null;
   }
-  return { payload: { ...payload, role: member.role, fullName: member.fullName, email: member.email }, member };
+  const hasAnySuperAdmin = members.some((m) => m.isSuperAdmin && m.active);
+  // Automatically treat the earliest active manager as Super Admin if upgrading an older database
+  const inferredSuperAdmin =
+    Boolean(member.isSuperAdmin) ||
+    (!hasAnySuperAdmin && member.role === 'manager' && members.find((m) => m.role === 'manager' && m.active)?.id === member.id);
+  return {
+    payload: {
+      ...payload,
+      role: member.role,
+      isSuperAdmin: inferredSuperAdmin,
+      fullName: member.fullName,
+      email: member.email,
+    },
+    member,
+  };
 }
+
+function requireManagerSession(
+  req: express.Request,
+  res: express.Response
+): { payload: AuthTokenPayload; member?: StoredMemberRecord } | null {
+  const session = requireMemberSession(req, res);
+  if (!session) return null;
+  if (session.payload.role !== 'manager' && !session.payload.isSuperAdmin) {
+    res.status(403).json({ error: 'Chỉ tài khoản Quản lý hoặc Quản trị viên mới có quyền thực hiện thao tác này.' });
+    return null;
+  }
+  return session;
+}
+
+type AdminCapabilityKey =
+  | 'super_admin_only'
+  | 'manage_accounts'
+  | 'manage_permissions'
+  | 'backup_restore'
+  | 'reset_demo';
+
+function requireAdminCapability(
+  req: express.Request,
+  res: express.Response,
+  capability: AdminCapabilityKey
+): { payload: AuthTokenPayload; member?: StoredMemberRecord } | null {
+  const session = requireManagerSession(req, res);
+  if (!session) return null;
+  if (session.payload.isSuperAdmin) return session;
+  const policy = readAdminPolicy();
+  const allowed =
+    capability === 'manage_accounts'
+      ? policy.managerCanManageAccounts
+      : capability === 'manage_permissions'
+        ? policy.managerCanManagePermissions
+        : capability === 'backup_restore'
+          ? policy.managerCanBackupRestore
+          : capability === 'reset_demo'
+            ? policy.managerCanResetDemo
+            : false;
+  if (!allowed) {
+    res.status(403).json({
+      error: 'Thao tác này chỉ dành cho Quản trị viên cấp cao (Admin) hoặc cần được Quản trị viên cấp quyền.',
+    });
+    return null;
+  }
+  return session;
+}
+
+app.get('/api/admin/policy', (_req, res) => {
+  res.json({ policy: readAdminPolicy() });
+});
+
+app.post('/api/admin/policy', (req, res) => {
+  const session = requireAdminCapability(req, res, 'super_admin_only');
+  if (!session) return;
+  const body = req.body || {};
+  const current = readAdminPolicy();
+  const rawEmails = Array.isArray(body.adminEmails) ? body.adminEmails : current.adminEmails;
+  const normalizedEmails = Array.from(
+    new Set([
+      ...BOOTSTRAPPED_FIREBASE_ADMINS,
+      ...rawEmails
+        .map((e: unknown) => String(e || '').trim().toLowerCase())
+        .filter((e: string) => e.includes('@') && e.length <= 180),
+    ])
+  ).slice(0, 30);
+
+  const next: StoredAdminPolicyConfig = {
+    managerCanManageAccounts:
+      typeof body.managerCanManageAccounts === 'boolean'
+        ? body.managerCanManageAccounts
+        : current.managerCanManageAccounts,
+    managerCanManagePermissions:
+      typeof body.managerCanManagePermissions === 'boolean'
+        ? body.managerCanManagePermissions
+        : current.managerCanManagePermissions,
+    managerCanBackupRestore:
+      typeof body.managerCanBackupRestore === 'boolean'
+        ? body.managerCanBackupRestore
+        : current.managerCanBackupRestore,
+    managerCanResetDemo:
+      typeof body.managerCanResetDemo === 'boolean'
+        ? body.managerCanResetDemo
+        : current.managerCanResetDemo,
+    managerCanViewReports:
+      typeof body.managerCanViewReports === 'boolean'
+        ? body.managerCanViewReports
+        : current.managerCanViewReports,
+    managerCanApproveFinance:
+      typeof body.managerCanApproveFinance === 'boolean'
+        ? body.managerCanApproveFinance
+        : current.managerCanApproveFinance,
+    adminEmails: normalizedEmails,
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonFile(ADMIN_POLICY_FILE, next);
+  res.json({ policy: next });
+});
 
 // 1. Check whether initial admin setup is needed
 app.get('/api/auth/status', (_req, res) => {
@@ -9328,6 +9881,7 @@ app.post('/api/auth/bootstrap', (req, res) => {
     email,
     phone,
     role: 'manager',
+    isSuperAdmin: true,
     squadCode: 'ALL',
     active: true,
     language: 'vi',
@@ -9345,6 +9899,7 @@ app.post('/api/auth/bootstrap', (req, res) => {
     sub: admin.id,
     username: admin.username,
     role: admin.role,
+    isSuperAdmin: true,
     fullName: admin.fullName,
     email: admin.email,
   });
@@ -9396,6 +9951,7 @@ app.post('/api/auth/register', (req, res) => {
     email,
     phone,
     role: 'staff',
+    isSuperAdmin: false,
     squadCode: 'ONLINE',
     active: true,
     language: 'vi',
@@ -9413,6 +9969,7 @@ app.post('/api/auth/register', (req, res) => {
     sub: created.id,
     username: created.username,
     role: 'staff',
+    isSuperAdmin: false,
     fullName: created.fullName,
     email: created.email,
   });
@@ -9440,16 +9997,25 @@ app.post('/api/auth/login', (req, res) => {
       (cleanDigits.length >= 8 && m.phone.replace(/\D/g, '') === cleanDigits)
   );
 
+  const hasAnySuperAdmin = members.some((m) => m.isSuperAdmin && m.active);
+  const firstActiveManagerId = members.find((m) => m.role === 'manager' && m.active)?.id;
+
   // Support optional env-configured admin passcode (KOVACRM_ADMIN_PASSCODE)
   const envPasscode = process.env.KOVACRM_ADMIN_PASSCODE?.trim();
   if (envPasscode && safeCompareSecret(password, envPasscode)) {
     if (matched && matched.role === 'manager' && matched.active) {
+      const matchedIsSuperAdmin =
+        Boolean(matched.isSuperAdmin) || (!hasAnySuperAdmin && matched.id === firstActiveManagerId);
+      if (matchedIsSuperAdmin && !matched.isSuperAdmin) {
+        matched.isSuperAdmin = true;
+      }
       matched.lastLoginAt = new Date().toISOString();
       writeMembers(members);
       const token = signAuthToken({
         sub: matched.id,
         username: matched.username,
         role: matched.role,
+        isSuperAdmin: matchedIsSuperAdmin,
         fullName: matched.fullName,
         email: matched.email,
       });
@@ -9462,10 +10028,11 @@ app.post('/api/auth/login', (req, res) => {
       const bootstrapped: StoredMemberRecord = {
         id: `mem_${crypto.randomBytes(8).toString('hex')}`,
         username: 'admin',
-        fullName: 'Quản trị viên KovaCRM',
-        email: 'admin@kovacrm.local',
+        fullName: 'Quản trị viên Kova',
+        email: 'admin@kova.local',
         phone: '',
         role: 'manager',
+        isSuperAdmin: true,
         squadCode: 'ALL',
         active: true,
         language: 'vi',
@@ -9482,6 +10049,7 @@ app.post('/api/auth/login', (req, res) => {
         sub: bootstrapped.id,
         username: bootstrapped.username,
         role: bootstrapped.role,
+        isSuperAdmin: true,
         fullName: bootstrapped.fullName,
         email: bootstrapped.email,
       });
@@ -9496,10 +10064,16 @@ app.post('/api/auth/login', (req, res) => {
   }
 
   if (!matched.active) {
-    res.status(403).json({ error: 'Tài khoản này đang bị tạm khóa. Vui lòng liên hệ Quản lý.' });
+    res.status(403).json({ error: 'Tài khoản này đang bị tạm khóa. Vui lòng liên hệ Quản trị viên.' });
     return;
   }
 
+  const isSuperAdmin =
+    Boolean(matched.isSuperAdmin) ||
+    (!hasAnySuperAdmin && matched.role === 'manager' && matched.id === firstActiveManagerId);
+  if (isSuperAdmin && !matched.isSuperAdmin) {
+    matched.isSuperAdmin = true;
+  }
   matched.lastLoginAt = new Date().toISOString();
   writeMembers(members);
 
@@ -9507,29 +10081,30 @@ app.post('/api/auth/login', (req, res) => {
     sub: matched.id,
     username: matched.username,
     role: matched.role,
+    isSuperAdmin,
     fullName: matched.fullName,
     email: matched.email,
   });
   res.json({ token, member: sanitizeMember(matched) });
 });
 
-// 5. Verified Firebase Google Admin -> Manager Bearer Token bridge (for managing Member Accounts from Google login)
+// 5. Verified Firebase Google Admin -> Super Admin Bearer Token bridge
 app.post('/api/auth/firebase-bridge', async (req, res) => {
   if (!checkAuthRateLimit(req, res, 25)) return;
   const idToken = String(req.body?.idToken || '').trim();
   if (!idToken || idToken.length > 8192) {
-    res.status(400).json({ error: 'Missing idToken' });
+    res.status(400).json({ error: 'Thiếu mã xác thực phiên đăng nhập.' });
     return;
   }
   try {
     const fbCfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
     if (!fs.existsSync(fbCfgPath)) {
-      res.status(503).json({ error: 'Firebase config unavailable' });
+      res.status(503).json({ error: 'Chưa cấu hình kết nối tài khoản Google.' });
       return;
     }
     const fbCfg = JSON.parse(fs.readFileSync(fbCfgPath, 'utf8')) as { apiKey?: string };
     if (!fbCfg.apiKey) {
-      res.status(503).json({ error: 'Firebase apiKey missing' });
+      res.status(503).json({ error: 'Thiếu khóa kết nối xác thực.' });
       return;
     }
     const lookupRes = await fetch(
@@ -9541,7 +10116,7 @@ app.post('/api/auth/firebase-bridge', async (req, res) => {
       }
     );
     if (!lookupRes.ok) {
-      res.status(401).json({ error: 'Invalid Firebase ID token' });
+      res.status(401).json({ error: 'Phiên xác thực Google không hợp lệ.' });
       return;
     }
     const data = (await lookupRes.json()) as {
@@ -9549,18 +10124,20 @@ app.post('/api/auth/firebase-bridge', async (req, res) => {
     };
     const fbUser = data.users?.[0];
     const email = (fbUser?.email || '').toLowerCase();
-    if (!fbUser?.localId || !fbUser.emailVerified || !BOOTSTRAPPED_FIREBASE_ADMINS.includes(email)) {
-      res.status(403).json({ error: 'Tài khoản Google này không có quyền quản trị thành viên.' });
+    const policy = readAdminPolicy();
+    if (!fbUser?.localId || !fbUser.emailVerified || !policy.adminEmails.includes(email)) {
+      res.status(403).json({ error: 'Tài khoản Google này chưa nằm trong danh sách Quản trị viên được cấp phép.' });
       return;
     }
     const token = signAuthToken({
       sub: `fb_admin_${fbUser.localId}`,
       username: email.split('@')[0],
       role: 'manager',
+      isSuperAdmin: true,
       fullName: fbUser.displayName || email,
       email,
     });
-    res.json({ token, role: 'manager' });
+    res.json({ token, role: 'manager', isSuperAdmin: true });
   } catch {
     res.status(500).json({ error: 'Không thể xác thực phiên Google.' });
   }
@@ -9571,7 +10148,13 @@ app.get('/api/auth/me', (req, res) => {
   const session = requireMemberSession(req, res);
   if (!session) return;
   if (session.member) {
-    res.json({ member: sanitizeMember(session.member) });
+    const sanitized = sanitizeMember(session.member);
+    res.json({
+      member: {
+        ...sanitized,
+        isSuperAdmin: Boolean(session.payload.isSuperAdmin),
+      },
+    });
   } else {
     res.json({
       member: {
@@ -9581,6 +10164,7 @@ app.get('/api/auth/me', (req, res) => {
         email: session.payload.email,
         phone: '',
         role: session.payload.role,
+        isSuperAdmin: Boolean(session.payload.isSuperAdmin),
         squadCode: 'ALL',
         active: true,
         language: 'vi',
@@ -9608,7 +10192,7 @@ app.patch('/api/auth/preferences', (req, res) => {
   const members = readMembers();
   const idx = members.findIndex((m) => m.id === session.member!.id);
   if (idx === -1) {
-    res.status(404).json({ error: 'Not found' });
+    res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
     return;
   }
   const body = req.body || {};
@@ -9624,34 +10208,41 @@ app.patch('/api/auth/preferences', (req, res) => {
   res.json({ member: sanitizeMember(m) });
 });
 
-// 7. Manager-only Member Account Management CRUD
+// 7. Admin / Delegated Manager Member Account Management CRUD
 app.get('/api/members', (req, res) => {
-  const session = requireMemberSession(req, res);
+  const session = requireAdminCapability(req, res, 'manage_accounts');
   if (!session) return;
-  if (session.payload.role !== 'manager') {
-    res.status(403).json({ error: 'Chỉ Quản lý mới có quyền xem danh sách tài khoản thành viên.' });
-    return;
-  }
   const members = readMembers();
-  res.json({ items: members.map(sanitizeMember) });
+  const hasExplicitSuper = members.some((m) => m.isSuperAdmin && m.active);
+  const firstActiveMgrId = members.find((m) => m.role === 'manager' && m.active)?.id;
+  res.json({
+    items: members.map((m) => {
+      const sanitized = sanitizeMember(m);
+      if (!hasExplicitSuper && m.id === firstActiveMgrId) {
+        return { ...sanitized, isSuperAdmin: true };
+      }
+      return sanitized;
+    }),
+  });
 });
 
 app.post('/api/members', (req, res) => {
-  const session = requireMemberSession(req, res);
+  const session = requireAdminCapability(req, res, 'manage_accounts');
   if (!session) return;
-  if (session.payload.role !== 'manager') {
-    res.status(403).json({ error: 'Chỉ Quản lý mới có quyền tạo tài khoản thành viên.' });
-    return;
-  }
   const body = req.body || {};
   const fullName = String(body.fullName || '').trim().slice(0, 120);
   const username = normalizeUsername(String(body.username || ''));
   const email = String(body.email || '').trim().toLowerCase().slice(0, 180);
   const phone = String(body.phone || '').trim().slice(0, 32);
   const password = String(body.password || '');
-  const role: 'manager' | 'staff' = body.role === 'manager' ? 'manager' : 'staff';
+  const wantSuperAdmin = Boolean(body.isSuperAdmin);
+  const role: 'manager' | 'staff' = wantSuperAdmin || body.role === 'manager' ? 'manager' : 'staff';
   const squadCode = String(body.squadCode || 'ONLINE').trim().toUpperCase().slice(0, 24);
 
+  if (wantSuperAdmin && !session.payload.isSuperAdmin) {
+    res.status(403).json({ error: 'Chỉ Quản trị viên cấp cao (Admin) mới được cấp quyền Quản trị viên.' });
+    return;
+  }
   if (fullName.length < 2) {
     res.status(400).json({ error: 'Vui lòng nhập họ tên nhân sự.' });
     return;
@@ -9684,6 +10275,7 @@ app.post('/api/members', (req, res) => {
     email,
     phone,
     role,
+    isSuperAdmin: wantSuperAdmin,
     squadCode,
     active: true,
     language: 'vi',
@@ -9699,12 +10291,8 @@ app.post('/api/members', (req, res) => {
 });
 
 app.patch('/api/members/:id', (req, res) => {
-  const session = requireMemberSession(req, res);
+  const session = requireAdminCapability(req, res, 'manage_accounts');
   if (!session) return;
-  if (session.payload.role !== 'manager') {
-    res.status(403).json({ error: 'Chỉ Quản lý mới có quyền cập nhật tài khoản.' });
-    return;
-  }
   const members = readMembers();
   const idx = members.findIndex((m) => m.id === req.params.id);
   if (idx === -1) {
@@ -9713,6 +10301,36 @@ app.patch('/api/members/:id', (req, res) => {
   }
   const target = members[idx];
   const body = req.body || {};
+
+  const hasExplicitSuper = members.some((m) => m.isSuperAdmin && m.active);
+  const firstActiveMgrId = members.find((m) => m.role === 'manager' && m.active)?.id;
+  const targetIsSuper =
+    Boolean(target.isSuperAdmin) || (!hasExplicitSuper && target.id === firstActiveMgrId);
+
+  // Regular Managers cannot edit Super Admin accounts or grant/revoke Super Admin
+  if (!session.payload.isSuperAdmin) {
+    if (targetIsSuper) {
+      res.status(403).json({ error: 'Quản lý thường không thể chỉnh sửa tài khoản Quản trị viên cấp cao.' });
+      return;
+    }
+    if (typeof body.isSuperAdmin === 'boolean' && body.isSuperAdmin) {
+      res.status(403).json({ error: 'Chỉ Quản trị viên cấp cao mới có quyền nâng cấp lên Quản trị viên.' });
+      return;
+    }
+  }
+
+  // Prevent locking or demoting the last active Super Admin
+  const activeSuperAdmins = members.filter(
+    (m) => m.active && (Boolean(m.isSuperAdmin) || (!hasExplicitSuper && m.id === firstActiveMgrId))
+  );
+  const isLastActiveSuper = targetIsSuper && target.active && activeSuperAdmins.length <= 1;
+  if (
+    isLastActiveSuper &&
+    (body.active === false || body.role === 'staff' || body.isSuperAdmin === false)
+  ) {
+    res.status(400).json({ error: 'Không thể khóa hoặc hạ quyền Quản trị viên duy nhất còn hoạt động.' });
+    return;
+  }
 
   // Prevent locking or demoting the last active manager
   const activeManagers = members.filter((m) => m.role === 'manager' && m.active);
@@ -9728,7 +10346,18 @@ app.patch('/api/members/:id', (req, res) => {
   }
   if (typeof body.email === 'string') target.email = body.email.trim().toLowerCase().slice(0, 180);
   if (typeof body.phone === 'string') target.phone = body.phone.trim().slice(0, 32);
-  if (body.role === 'manager' || body.role === 'staff') target.role = body.role;
+  if (body.role === 'manager' || body.role === 'staff') {
+    target.role = body.role;
+    if (body.role === 'staff') {
+      target.isSuperAdmin = false;
+    }
+  }
+  if (typeof body.isSuperAdmin === 'boolean' && session.payload.isSuperAdmin) {
+    target.isSuperAdmin = body.isSuperAdmin;
+    if (body.isSuperAdmin) {
+      target.role = 'manager';
+    }
+  }
   if (typeof body.squadCode === 'string' && body.squadCode.trim()) {
     target.squadCode = body.squadCode.trim().toUpperCase().slice(0, 24);
   }
@@ -9748,12 +10377,8 @@ app.patch('/api/members/:id', (req, res) => {
 });
 
 app.delete('/api/members/:id', (req, res) => {
-  const session = requireMemberSession(req, res);
+  const session = requireAdminCapability(req, res, 'manage_accounts');
   if (!session) return;
-  if (session.payload.role !== 'manager') {
-    res.status(403).json({ error: 'Chỉ Quản lý mới có quyền xóa tài khoản.' });
-    return;
-  }
   if (session.payload.sub === req.params.id) {
     res.status(400).json({ error: 'Không thể tự xóa tài khoản đang đăng nhập.' });
     return;
@@ -9762,6 +10387,21 @@ app.delete('/api/members/:id', (req, res) => {
   const target = members.find((m) => m.id === req.params.id);
   if (!target) {
     res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+    return;
+  }
+  const hasExplicitSuper = members.some((m) => m.isSuperAdmin && m.active);
+  const firstActiveMgrId = members.find((m) => m.role === 'manager' && m.active)?.id;
+  const targetIsSuper =
+    Boolean(target.isSuperAdmin) || (!hasExplicitSuper && target.id === firstActiveMgrId);
+  if (targetIsSuper && !session.payload.isSuperAdmin) {
+    res.status(403).json({ error: 'Quản lý thường không thể xóa tài khoản Quản trị viên cấp cao.' });
+    return;
+  }
+  const activeSuperAdmins = members.filter(
+    (m) => m.active && (Boolean(m.isSuperAdmin) || (!hasExplicitSuper && m.id === firstActiveMgrId))
+  );
+  if (targetIsSuper && target.active && activeSuperAdmins.length <= 1) {
+    res.status(400).json({ error: 'Không thể xóa Quản trị viên duy nhất còn hoạt động.' });
     return;
   }
   const activeManagers = members.filter((m) => m.role === 'manager' && m.active);
@@ -15047,6 +15687,512 @@ app.post('/api/staff-advances/:id/reconcile', (req, res) => {
 
   writeJsonFile(STAFF_ADVANCES_FILE, list);
   res.json({ deltaVnd, items: list });
+});
+
+// =========================================================================
+// TIER-13 RETAIL & OPERATIONS PACK:
+// 1) Serial / IMEI Tracker  2) Deposit & Pre-Order Ledger
+// 3) Supplier Payables      4) POS Quick Exchange & Stock Netting
+// 5) Live Customer Counter Display State
+// =========================================================================
+
+let latestCustomerDisplayState: Record<string, unknown> = {
+  storeName: 'Cửa hàng Kova',
+  cashierName: '',
+  status: 'idle',
+  items: [],
+  subtotalVnd: 0,
+  discountVnd: 0,
+  grandTotalVnd: 0,
+  paymentMethod: 'cash',
+  updatedAt: new Date().toISOString(),
+};
+
+app.get('/api/pos/customer-display', (_req, res) => {
+  res.json({ display: latestCustomerDisplayState });
+});
+
+app.post('/api/pos/customer-display', (req, res) => {
+  const b = req.body || {};
+  latestCustomerDisplayState = {
+    storeName: String(b.storeName || 'Cửa hàng Kova').slice(0, 100),
+    cashierName: String(b.cashierName || '').slice(0, 80),
+    status: b.status === 'checkout' || b.status === 'paid' ? b.status : 'idle',
+    items: Array.isArray(b.items) ? b.items.slice(0, 60) : [],
+    subtotalVnd: Number(b.subtotalVnd) || 0,
+    discountVnd: Number(b.discountVnd) || 0,
+    grandTotalVnd: Number(b.grandTotalVnd) || 0,
+    paymentMethod: b.paymentMethod === 'vietqr' || b.paymentMethod === 'card' ? b.paymentMethod : 'cash',
+    qrImageUrl: typeof b.qrImageUrl === 'string' ? b.qrImageUrl.slice(0, 1200) : '',
+    bankInfo: typeof b.bankInfo === 'string' ? b.bankInfo.slice(0, 200) : '',
+    receiptCode: typeof b.receiptCode === 'string' ? b.receiptCode.slice(0, 60) : '',
+    updatedAt: new Date().toISOString(),
+  };
+  res.json({ ok: true, display: latestCustomerDisplayState });
+});
+
+// --- 1) Serial / IMEI Tracker ---
+app.get('/api/inventory/serials', (_req, res) => {
+  const items = readJsonFile<Array<Record<string, unknown>>>(SERIAL_NUMBERS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/inventory/serials', (req, res) => {
+  const b = req.body || {};
+  const rawCodes: string[] = Array.isArray(b.serialCodes)
+    ? b.serialCodes.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+    : String(b.serialCode || '')
+        .split(/[\r\n,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+  const uniqueCodes = Array.from(new Set(rawCodes.map((c) => c.toUpperCase()))).slice(0, 200);
+  if (uniqueCodes.length === 0) {
+    res.status(400).json({ error: 'Vui lòng nhập ít nhất 1 mã số sê-ri hoặc IMEI.' });
+    return;
+  }
+
+  const productName = String(b.productName || '').trim().slice(0, 140);
+  const sku = String(b.sku || '').trim().toUpperCase().slice(0, 40);
+  if (!productName) {
+    res.status(400).json({ error: 'Vui lòng chọn hoặc nhập tên sản phẩm.' });
+    return;
+  }
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(SERIAL_NUMBERS_FILE, []);
+  const existingSet = new Set(list.map((it) => String(it.serialCode || '').toUpperCase()));
+  const now = new Date().toISOString();
+  const warrantyMonths = Math.max(0, Math.min(120, Number(b.warrantyMonths) || 12));
+  const created: Array<Record<string, unknown>> = [];
+
+  for (const code of uniqueCodes) {
+    if (existingSet.has(code)) continue;
+    existingSet.add(code);
+    created.push({
+      id: `sn_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      serialCode: code,
+      productId: b.productId ? String(b.productId) : undefined,
+      sku: sku || 'KHAC',
+      productName,
+      batchCode: String(b.batchCode || '').trim().slice(0, 40),
+      costPriceVnd: Math.max(0, Number(b.costPriceVnd) || 0),
+      status: 'in_stock',
+      warrantyMonths,
+      notes: String(b.notes || '').trim().slice(0, 240),
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  const next = [...created, ...list].slice(0, 2000);
+  writeJsonFile(SERIAL_NUMBERS_FILE, next);
+  res.status(201).json({ addedCount: created.length, skippedCount: uniqueCodes.length - created.length, items: next });
+});
+
+app.patch('/api/inventory/serials/:id', (req, res) => {
+  const list = readJsonFile<Array<Record<string, unknown>>>(SERIAL_NUMBERS_FILE, []);
+  const idx = list.findIndex((it) => it.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Không tìm thấy mã số sê-ri.' });
+    return;
+  }
+  const b = req.body || {};
+  const item = list[idx];
+  const now = new Date().toISOString();
+
+  if (b.status && ['in_stock', 'sold', 'warranty', 'returned'].includes(String(b.status))) {
+    item.status = String(b.status);
+    if (item.status === 'sold' && !item.soldAt) {
+      item.soldAt = now;
+      const months = Number(item.warrantyMonths) || 12;
+      if (months > 0) {
+        const until = new Date();
+        until.setMonth(until.getMonth() + months);
+        item.warrantyUntil = until.toISOString().slice(0, 10);
+      }
+    }
+  }
+  if (typeof b.customerName === 'string') item.customerName = b.customerName.trim().slice(0, 120);
+  if (typeof b.customerPhone === 'string') item.customerPhone = b.customerPhone.trim().slice(0, 32);
+  if (typeof b.orderCode === 'string') item.orderCode = b.orderCode.trim().slice(0, 60);
+  if (typeof b.warrantyUntil === 'string' && b.warrantyUntil.trim()) {
+    item.warrantyUntil = b.warrantyUntil.trim().slice(0, 20);
+  }
+  if (typeof b.notes === 'string') item.notes = b.notes.trim().slice(0, 240);
+  item.updatedAt = now;
+
+  writeJsonFile(SERIAL_NUMBERS_FILE, list);
+  res.json({ item, items: list });
+});
+
+app.delete('/api/inventory/serials/:id', (req, res) => {
+  const list = readJsonFile<Array<Record<string, unknown>>>(SERIAL_NUMBERS_FILE, []);
+  const next = list.filter((it) => it.id !== req.params.id);
+  writeJsonFile(SERIAL_NUMBERS_FILE, next);
+  res.json({ items: next });
+});
+
+// --- 2) Deposit & Pre-Order Ledger ---
+app.get('/api/deposits', (_req, res) => {
+  const items = readJsonFile<Array<Record<string, unknown>>>(DEPOSITS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/deposits', (req, res) => {
+  const b = req.body || {};
+  const customerName = String(b.customerName || '').trim().slice(0, 120);
+  const customerPhone = String(b.customerPhone || '').trim().slice(0, 32);
+  const itemsSummary = String(b.itemsSummary || '').trim().slice(0, 240);
+  const totalValueVnd = Math.max(0, Number(b.totalValueVnd) || 0);
+  const depositPaidVnd = Math.max(0, Number(b.depositPaidVnd) || 0);
+
+  if (!customerName || !itemsSummary || totalValueVnd <= 0) {
+    res.status(400).json({ error: 'Vui lòng nhập tên khách, sản phẩm đặt giữ và tổng giá trị đơn.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const code = `DC-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(100 + Math.random() * 900)}`;
+  const method = b.method === 'transfer' ? 'transfer' : 'cash';
+  const actorName = String(b.createdBy || 'Thu ngân').slice(0, 80);
+
+  const rec = {
+    id: `dep_${Date.now().toString(36)}`,
+    depositCode: code,
+    customerName,
+    customerPhone,
+    itemsSummary,
+    totalValueVnd,
+    depositPaidVnd: Math.min(totalValueVnd, depositPaidVnd),
+    expectedPickupDate: String(b.expectedPickupDate || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)),
+    status: 'holding',
+    notes: String(b.notes || '').trim().slice(0, 240),
+    payments:
+      depositPaidVnd > 0
+        ? [
+            {
+              id: `dp_${Date.now().toString(36)}`,
+              amountVnd: Math.min(totalValueVnd, depositPaidVnd),
+              method,
+              note: 'Đặt cọc giữ hàng đợt đầu',
+              paidAt: now,
+              actorName,
+            },
+          ]
+        : [],
+    createdBy: actorName,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(DEPOSITS_FILE, []);
+  const next = [rec, ...list].slice(0, 500);
+  writeJsonFile(DEPOSITS_FILE, next);
+
+  if (depositPaidVnd > 0) {
+    const cf = readJsonFile<Array<Record<string, unknown>>>(CASHFLOW_FILE, []);
+    cf.unshift({
+      id: `cf_dep_${Date.now().toString(36)}`,
+      type: 'inflow',
+      category: 'Thu tiền đặt cọc giữ hàng',
+      channel: method === 'transfer' ? 'bank' : 'cash',
+      amount: Math.min(totalValueVnd, depositPaidVnd),
+      note: `Phiếu cọc ${code} · ${customerName} · ${itemsSummary}`,
+      actorName,
+      createdAt: now,
+    });
+    writeJsonFile(CASHFLOW_FILE, cf.slice(0, 600));
+  }
+
+  res.status(201).json({ item: rec, items: next });
+});
+
+app.patch('/api/deposits/:id', (req, res) => {
+  const list = readJsonFile<Array<Record<string, unknown>>>(DEPOSITS_FILE, []);
+  const idx = list.findIndex((it) => it.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Không tìm thấy phiếu đặt cọc.' });
+    return;
+  }
+  const b = req.body || {};
+  const rec = list[idx];
+  const now = new Date().toISOString();
+  const actorName = String(b.actorName || 'Thu ngân').slice(0, 80);
+  const method = b.method === 'transfer' ? 'transfer' : 'cash';
+
+  const addPaymentVnd = Math.max(0, Number(b.addPaymentVnd) || 0);
+  if (addPaymentVnd > 0) {
+    const prevPaid = Number(rec.depositPaidVnd) || 0;
+    const total = Number(rec.totalValueVnd) || 0;
+    const applied = Math.min(Math.max(0, total - prevPaid), addPaymentVnd);
+    if (applied > 0) {
+      rec.depositPaidVnd = prevPaid + applied;
+      const payments = Array.isArray(rec.payments) ? rec.payments : [];
+      payments.unshift({
+        id: `dp_${Date.now().toString(36)}`,
+        amountVnd: applied,
+        method,
+        note: String(b.note || 'Thu thêm tiền cọc / thanh toán bàn giao').slice(0, 160),
+        paidAt: now,
+        actorName,
+      });
+      rec.payments = payments;
+      const cf = readJsonFile<Array<Record<string, unknown>>>(CASHFLOW_FILE, []);
+      cf.unshift({
+        id: `cf_dep_${Date.now().toString(36)}`,
+        type: 'inflow',
+        category: 'Thu tiền đặt cọc / bàn giao hàng',
+        channel: method === 'transfer' ? 'bank' : 'cash',
+        amount: applied,
+        note: `Phiếu cọc ${String(rec.depositCode)} · ${String(rec.customerName)}`,
+        actorName,
+        createdAt: now,
+      });
+      writeJsonFile(CASHFLOW_FILE, cf.slice(0, 600));
+    }
+  }
+
+  if (b.status && ['holding', 'completed', 'cancelled'].includes(String(b.status))) {
+    const prevStatus = String(rec.status);
+    rec.status = String(b.status);
+    if (rec.status === 'cancelled' && prevStatus !== 'cancelled' && Boolean(b.refundDeposit)) {
+      const paid = Number(rec.depositPaidVnd) || 0;
+      if (paid > 0) {
+        const cf = readJsonFile<Array<Record<string, unknown>>>(CASHFLOW_FILE, []);
+        cf.unshift({
+          id: `cf_dep_ref_${Date.now().toString(36)}`,
+          type: 'outflow',
+          category: 'Hoàn cọc hủy đơn giữ hàng',
+          channel: method === 'transfer' ? 'bank' : 'cash',
+          amount: paid,
+          note: `Hoàn cọc phiếu ${String(rec.depositCode)} · ${String(rec.customerName)}`,
+          actorName,
+          createdAt: now,
+        });
+        writeJsonFile(CASHFLOW_FILE, cf.slice(0, 600));
+      }
+    }
+  }
+
+  rec.updatedAt = now;
+  writeJsonFile(DEPOSITS_FILE, list);
+  res.json({ item: rec, items: list });
+});
+
+app.delete('/api/deposits/:id', (req, res) => {
+  const list = readJsonFile<Array<Record<string, unknown>>>(DEPOSITS_FILE, []);
+  const next = list.filter((it) => it.id !== req.params.id);
+  writeJsonFile(DEPOSITS_FILE, next);
+  res.json({ items: next });
+});
+
+// --- 3) Supplier Payables Ledger ---
+app.get('/api/supplier-payables', (_req, res) => {
+  const items = readJsonFile<Array<Record<string, unknown>>>(SUPPLIER_PAYABLES_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/supplier-payables', (req, res) => {
+  const b = req.body || {};
+  const supplierName = String(b.supplierName || '').trim().slice(0, 140);
+  const totalAmountVnd = Math.max(0, Number(b.totalAmountVnd) || 0);
+  const paidAmountVnd = Math.min(totalAmountVnd, Math.max(0, Number(b.paidAmountVnd) || 0));
+
+  if (!supplierName || totalAmountVnd <= 0) {
+    res.status(400).json({ error: 'Vui lòng nhập tên nhà cung cấp và số tiền công nợ.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const code = `CN-NCC-${Math.floor(1000 + Math.random() * 9000)}`;
+  const status = paidAmountVnd >= totalAmountVnd ? 'paid' : paidAmountVnd > 0 ? 'partial' : 'unpaid';
+  const rec = {
+    id: `sp_${Date.now().toString(36)}`,
+    payableCode: code,
+    supplierName,
+    supplierPhone: String(b.supplierPhone || '').trim().slice(0, 32),
+    invoiceRef: String(b.invoiceRef || `PN-${now.slice(0, 10)}`).trim().slice(0, 60),
+    totalAmountVnd,
+    paidAmountVnd,
+    dueDate: String(b.dueDate || new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10)),
+    notes: String(b.notes || '').trim().slice(0, 240),
+    status,
+    payments:
+      paidAmountVnd > 0
+        ? [
+            {
+              id: `spp_${Date.now().toString(36)}`,
+              amountVnd: paidAmountVnd,
+              channel: b.channel === 'cash' ? 'cash' : 'bank',
+              note: 'Thanh toán đợt đầu khi nhập hàng',
+              paidAt: now,
+              actorName: String(b.actorName || 'Kế toán').slice(0, 80),
+            },
+          ]
+        : [],
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(SUPPLIER_PAYABLES_FILE, []);
+  const next = [rec, ...list].slice(0, 500);
+  writeJsonFile(SUPPLIER_PAYABLES_FILE, next);
+  res.status(201).json({ item: rec, items: next });
+});
+
+app.post('/api/supplier-payables/:id/pay', (req, res) => {
+  const list = readJsonFile<Array<Record<string, unknown>>>(SUPPLIER_PAYABLES_FILE, []);
+  const idx = list.findIndex((it) => it.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Không tìm thấy khoản công nợ nhà cung cấp.' });
+    return;
+  }
+  const b = req.body || {};
+  const rec = list[idx];
+  const amountVnd = Math.max(0, Number(b.amountVnd) || 0);
+  if (amountVnd <= 0) {
+    res.status(400).json({ error: 'Số tiền thanh toán phải lớn hơn 0.' });
+    return;
+  }
+
+  const total = Number(rec.totalAmountVnd) || 0;
+  const prevPaid = Number(rec.paidAmountVnd) || 0;
+  const applied = Math.min(Math.max(0, total - prevPaid), amountVnd);
+  if (applied <= 0) {
+    res.status(400).json({ error: 'Khoản công nợ này đã thanh toán đủ.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const channel = b.channel === 'cash' ? 'cash' : 'bank';
+  const actorName = String(b.actorName || 'Kế toán').slice(0, 80);
+  rec.paidAmountVnd = prevPaid + applied;
+  rec.status = Number(rec.paidAmountVnd) >= total ? 'paid' : 'partial';
+  const payments = Array.isArray(rec.payments) ? rec.payments : [];
+  payments.unshift({
+    id: `spp_${Date.now().toString(36)}`,
+    amountVnd: applied,
+    channel,
+    note: String(b.note || 'Thanh toán công nợ nhà cung cấp').slice(0, 160),
+    paidAt: now,
+    actorName,
+  });
+  rec.payments = payments;
+  rec.updatedAt = now;
+  writeJsonFile(SUPPLIER_PAYABLES_FILE, list);
+
+  const cf = readJsonFile<Array<Record<string, unknown>>>(CASHFLOW_FILE, []);
+  cf.unshift({
+    id: `cf_sp_${Date.now().toString(36)}`,
+    type: 'outflow',
+    category: 'Chi thanh toán công nợ nhà cung cấp',
+    channel,
+    amount: applied,
+    note: `Trả nợ ${String(rec.supplierName)} (${String(rec.invoiceRef)})`,
+    actorName,
+    createdAt: now,
+  });
+  writeJsonFile(CASHFLOW_FILE, cf.slice(0, 600));
+
+  res.json({ item: rec, items: list });
+});
+
+app.delete('/api/supplier-payables/:id', (req, res) => {
+  const list = readJsonFile<Array<Record<string, unknown>>>(SUPPLIER_PAYABLES_FILE, []);
+  const next = list.filter((it) => it.id !== req.params.id);
+  writeJsonFile(SUPPLIER_PAYABLES_FILE, next);
+  res.json({ items: next });
+});
+
+// --- 4) POS Quick Exchange & Two-Way Inventory Netting ---
+app.get('/api/pos/exchanges', (_req, res) => {
+  const items = readJsonFile<Array<Record<string, unknown>>>(POS_EXCHANGES_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/pos/exchanges', (req, res) => {
+  const b = req.body || {};
+  const returnedItems = Array.isArray(b.returnedItems) ? b.returnedItems : [];
+  const replacementItems = Array.isArray(b.replacementItems) ? b.replacementItems : [];
+
+  if (returnedItems.length === 0 && replacementItems.length === 0) {
+    res.status(400).json({ error: 'Vui lòng chọn ít nhất 1 sản phẩm đổi hoặc trả.' });
+    return;
+  }
+
+  const inventory = readJsonFile<Array<Record<string, unknown>>>(INVENTORY_FILE, []);
+  const adjustStock = (productId: string | undefined, sku: string | undefined, delta: number) => {
+    const found = inventory.find(
+      (p) =>
+        (productId && String(p.id) === String(productId)) ||
+        (sku && String(p.sku || '').toUpperCase() === String(sku).toUpperCase())
+    );
+    if (found) {
+      found.stock = Math.max(0, (Number(found.stock) || 0) + delta);
+    }
+  };
+
+  let returnedTotalVnd = 0;
+  for (const r of returnedItems) {
+    const qty = Math.max(1, Number(r.qty) || 1);
+    const price = Math.max(0, Number(r.unitPriceVnd) || 0);
+    returnedTotalVnd += qty * price;
+    adjustStock(r.productId, r.sku, +qty); // Restock returned goods
+  }
+
+  let replacementTotalVnd = 0;
+  for (const n of replacementItems) {
+    const qty = Math.max(1, Number(n.qty) || 1);
+    const price = Math.max(0, Number(n.unitPriceVnd) || 0);
+    replacementTotalVnd += qty * price;
+    adjustStock(n.productId, n.sku, -qty); // Deduct replacement goods
+  }
+
+  writeJsonFile(INVENTORY_FILE, inventory);
+
+  const netDifferenceVnd = replacementTotalVnd - returnedTotalVnd;
+  const now = new Date().toISOString();
+  const code = `DH-${Math.floor(100000 + Math.random() * 900000)}`;
+  const paymentMethod = b.paymentMethod === 'transfer' ? 'transfer' : 'cash';
+  const actorName = String(b.actorName || 'Thu ngân').slice(0, 80);
+
+  const rec = {
+    id: `ex_${Date.now().toString(36)}`,
+    exchangeCode: code,
+    originalReceiptCode: String(b.originalReceiptCode || 'KHONG-MA').trim().slice(0, 60),
+    customerName: String(b.customerName || 'Khách lẻ tại quầy').trim().slice(0, 120),
+    customerPhone: String(b.customerPhone || '').trim().slice(0, 32),
+    returnedItems,
+    replacementItems,
+    returnedTotalVnd,
+    replacementTotalVnd,
+    netDifferenceVnd,
+    paymentMethod,
+    reason: String(b.reason || 'Khách đổi mẫu / kích cỡ tại quầy').trim().slice(0, 200),
+    actorName,
+    createdAt: now,
+  };
+
+  const list = readJsonFile<Array<Record<string, unknown>>>(POS_EXCHANGES_FILE, []);
+  const next = [rec, ...list].slice(0, 400);
+  writeJsonFile(POS_EXCHANGES_FILE, next);
+
+  if (netDifferenceVnd !== 0) {
+    const cf = readJsonFile<Array<Record<string, unknown>>>(CASHFLOW_FILE, []);
+    cf.unshift({
+      id: `cf_ex_${Date.now().toString(36)}`,
+      type: netDifferenceVnd > 0 ? 'inflow' : 'outflow',
+      category: netDifferenceVnd > 0 ? 'Thu bù chênh lệch đổi hàng' : 'Chi hoàn chênh lệch đổi hàng',
+      channel: paymentMethod === 'transfer' ? 'bank' : 'cash',
+      amount: Math.abs(netDifferenceVnd),
+      note: `Phiếu đổi hàng ${code} (HĐ gốc ${rec.originalReceiptCode}) · ${rec.customerName}`,
+      actorName,
+      createdAt: now,
+    });
+    writeJsonFile(CASHFLOW_FILE, cf.slice(0, 600));
+  }
+
+  res.status(201).json({ item: rec, items: next });
 });
 
 function startServer() {

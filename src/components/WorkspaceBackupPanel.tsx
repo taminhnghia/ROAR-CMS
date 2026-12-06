@@ -9,10 +9,13 @@ import {
 } from 'lucide-react';
 import type { Language, UserRole } from '../types';
 import { ConfirmActionModal } from './ConfirmActionModal';
+import { memberAuthFetch } from '../utils/memberAuth';
+import { useAdminPolicy } from '../utils/staffPermissions';
 
 interface WorkspaceBackupPanelProps {
   lang: Language;
   effectiveRole: UserRole;
+  isSuperAdmin?: boolean;
 }
 
 interface BackupSnapshot {
@@ -71,7 +74,11 @@ const STORE_LABELS: Record<string, { vi: string; en: string }> = {
 export const WorkspaceBackupPanel: React.FC<WorkspaceBackupPanelProps> = ({
   lang,
   effectiveRole,
+  isSuperAdmin = false,
 }) => {
+  const adminPolicy = useAdminPolicy();
+  const canBackupRestore =
+    isSuperAdmin || (effectiveRole === 'manager' && adminPolicy.managerCanBackupRestore);
   const [downloading, setDownloading] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [parsedSnapshot, setParsedSnapshot] = useState<BackupSnapshot | null>(null);
@@ -87,8 +94,11 @@ export const WorkspaceBackupPanel: React.FC<WorkspaceBackupPanelProps> = ({
     setStatusMessage('');
     setDownloading(true);
     try {
-      const res = await fetch('/api/admin/backup');
-      if (!res.ok) throw new Error('Backup download failed');
+      const res = await memberAuthFetch('/api/admin/backup');
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Backup download failed');
+      }
       const data = await res.json();
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -158,16 +168,15 @@ export const WorkspaceBackupPanel: React.FC<WorkspaceBackupPanelProps> = ({
     setRestoring(true);
     setErrorMsg('');
     try {
-      const res = await fetch('/api/admin/restore', {
+      const res = await memberAuthFetch('/api/admin/restore', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(parsedSnapshot),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Restore failed');
       setStatusMessage(
         lang === 'vi'
-          ? `Khôi phục thành công ${(data.restoredKeys || []).length} phân hệ dữ liệu! Hãy làm mới các tab để xem dữ liệu vừa nạp.`
+          ? `Khôi phục thành công ${(data.restoredKeys || []).length} nhóm dữ liệu (máy chủ đã tự động giữ 1 bản sao dự phòng trước khi ghi đè).`
           : `Successfully restored ${(data.restoredKeys || []).length} data stores!`
       );
       setParsedSnapshot(null);
@@ -187,36 +196,36 @@ export const WorkspaceBackupPanel: React.FC<WorkspaceBackupPanelProps> = ({
         <div>
           <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
             {lang === 'vi'
-              ? 'Sao lưu & Khôi phục Toàn bộ Dữ liệu (Workspace JSON Backup)'
+              ? 'Sao lưu & Khôi phục Toàn bộ Dữ liệu Cửa hàng'
               : 'Full Workspace JSON Backup & Restore'}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
             {lang === 'vi'
-              ? 'Tải bản sao lưu trọn bộ 43 phân hệ (Hóa đơn VAT, Đa kho & Điều chuyển, Đi tuyến GPS, Phòng Deal B2B, Bảng lương, Dự án Gantt, Quy trình SOP, Đề xuất nội bộ, OKR/KPI, Opt-in Form & Drip, Bảng tin, Tài sản, Kho SKU...) và phục hồi an toàn chỉ với 1 chạm.'
-              : 'Download a complete JSON snapshot of all 43 workspace stores (VAT E-Invoices, Multi-Warehouse Transfers, Field GPS Visits, B2B Deal Rooms, Payroll, Projects/Gantt, SOP Workflows, Internal Requests, OKRs, Opt-in Forms, Assets, Inventory, and more) and safely restore anytime.'}
+              ? 'Tải bản sao lưu trọn bộ hơn 80 phân hệ dữ liệu (Kho hàng, Đơn hàng, Sổ quỹ, Công nợ, Lô hạn sử dụng, Phiên bán trực tiếp, Hoa hồng, Bảng lương...) và phục hồi an toàn chỉ với 1 chạm.'
+              : 'Download a complete snapshot of all workspace stores and safely restore anytime.'}
           </p>
         </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 pt-1">
-        <button
-          type="button"
-          disabled={downloading}
-          onClick={handleDownloadBackup}
-          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
-        >
-          {downloading ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Download className="w-3.5 h-3.5" />
-          )}
-          <span>
-            {lang === 'vi' ? 'Tải tệp Sao lưu JSON' : 'Download JSON Backup'}
-          </span>
-        </button>
-
-        {effectiveRole === 'manager' ? (
+        {canBackupRestore ? (
           <>
+            <button
+              type="button"
+              disabled={downloading}
+              onClick={handleDownloadBackup}
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+            >
+              {downloading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {lang === 'vi' ? 'Tải tệp sao lưu về máy' : 'Download Backup File'}
+              </span>
+            </button>
+
             <input
               ref={fileInputRef}
               type="file"
@@ -231,7 +240,7 @@ export const WorkspaceBackupPanel: React.FC<WorkspaceBackupPanelProps> = ({
             >
               <Upload className="w-3.5 h-3.5" />
               <span>
-                {lang === 'vi' ? 'Chọn tệp JSON để Khôi phục' : 'Load JSON to Restore'}
+                {lang === 'vi' ? 'Chọn tệp để Khôi phục' : 'Load Backup to Restore'}
               </span>
             </button>
           </>
@@ -239,8 +248,8 @@ export const WorkspaceBackupPanel: React.FC<WorkspaceBackupPanelProps> = ({
           <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
             <ShieldAlert className="w-3.5 h-3.5" />
             {lang === 'vi'
-              ? 'Chỉ Quản lý (Manager) mới có quyền khôi phục dữ liệu.'
-              : 'Only Managers can perform workspace restore.'}
+              ? 'Chỉ Quản lý mới có quyền tải sao lưu và khôi phục toàn bộ dữ liệu.'
+              : 'Only Managers can download backups or perform workspace restore.'}
           </span>
         )}
       </div>

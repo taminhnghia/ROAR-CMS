@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Crown,
   KeyRound,
   Lock,
   Plus,
@@ -12,20 +13,29 @@ import {
 } from 'lucide-react';
 import type { Language, MemberAccountRecord, UserRole } from '../types';
 import { memberAuthFetch } from '../utils/memberAuth';
+import { useAdminPolicy } from '../utils/staffPermissions';
 
 interface MemberAccountsPanelProps {
   lang: Language;
   effectiveRole: UserRole;
+  isSuperAdmin?: boolean;
   currentMemberId: string;
 }
+
+type RoleTier = 'staff' | 'manager' | 'super_admin';
 
 const SQUAD_OPTIONS = ['ALL', 'ONLINE', 'SHOWROOM', 'B2B', 'FIELD', 'CSKH'];
 
 export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
   lang,
   effectiveRole,
+  isSuperAdmin = false,
   currentMemberId,
 }) => {
+  const adminPolicy = useAdminPolicy();
+  const canManageAccounts =
+    isSuperAdmin || (effectiveRole === 'manager' && adminPolicy.managerCanManageAccounts);
+
   const [members, setMembers] = useState<MemberAccountRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -38,7 +48,7 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState<UserRole>('staff');
+  const [roleTier, setRoleTier] = useState<RoleTier>('staff');
   const [squadCode, setSquadCode] = useState('ONLINE');
 
   // Password reset inline state
@@ -46,7 +56,7 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
   const [resetPasswordVal, setResetPasswordVal] = useState('');
 
   const loadMembers = useCallback(async () => {
-    if (effectiveRole !== 'manager') return;
+    if (!canManageAccounts) return;
     setLoading(true);
     setError('');
     try {
@@ -71,14 +81,36 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [effectiveRole, lang]);
+  }, [canManageAccounts, lang]);
 
   useEffect(() => {
     loadMembers();
   }, [loadMembers]);
 
-  if (effectiveRole !== 'manager') {
+  if (effectiveRole !== 'manager' && !isSuperAdmin) {
     return null;
+  }
+
+  if (!canManageAccounts) {
+    return (
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+        <div className="flex items-start gap-3">
+          <Users className="w-5 h-5 text-slate-400 mt-0.5 shrink-0" />
+          <div>
+            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+              {lang === 'vi'
+                ? 'Hệ thống Tài khoản Thành viên & Phân quyền'
+                : 'Member Accounts & Role Management'}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              {lang === 'vi'
+                ? 'Quyền tạo, sửa và khóa tài khoản thành viên hiện đang được Quản trị viên cấp cao giới hạn.'
+                : 'Account management is currently restricted to Super Admins.'}
+            </p>
+          </div>
+        </div>
+      </section>
+    );
   }
 
   const handleCreateMember = async (e: React.FormEvent) => {
@@ -94,7 +126,8 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
           email: email.trim(),
           phone: phone.trim(),
           password,
-          role,
+          role: roleTier === 'staff' ? 'staff' : 'manager',
+          isSuperAdmin: roleTier === 'super_admin',
           squadCode,
         }),
       });
@@ -108,7 +141,7 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
       setEmail('');
       setPhone('');
       setPassword('');
-      setRole('staff');
+      setRoleTier('staff');
       setSquadCode('ONLINE');
       setShowCreate(false);
       setFeedback(
@@ -124,7 +157,13 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
 
   const handleUpdateMember = async (
     id: string,
-    patch: Partial<{ role: UserRole; squadCode: string; active: boolean; newPassword: string }>
+    patch: Partial<{
+      role: UserRole;
+      isSuperAdmin: boolean;
+      squadCode: string;
+      active: boolean;
+      newPassword: string;
+    }>
   ) => {
     setError('');
     setFeedback('');
@@ -272,12 +311,17 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
             />
             <div className="grid grid-cols-2 gap-2">
               <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as UserRole)}
+                value={roleTier}
+                onChange={(e) => setRoleTier(e.target.value as RoleTier)}
                 className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-white"
               >
                 <option value="staff">{lang === 'vi' ? 'Nhân viên' : 'Staff'}</option>
-                <option value="manager">{lang === 'vi' ? 'Quản lý' : 'Manager'}</option>
+                <option value="manager">{lang === 'vi' ? 'Quản lý vận hành' : 'Operations Manager'}</option>
+                {isSuperAdmin && (
+                  <option value="super_admin">
+                    {lang === 'vi' ? 'Quản trị viên (Admin)' : 'Super Admin'}
+                  </option>
+                )}
               </select>
               <select
                 value={squadCode}
@@ -318,7 +362,14 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
         </div>
       ) : (
         <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-          {members.map((m) => (
+          {members.map((m) => {
+            const memberTier: RoleTier = m.isSuperAdmin
+              ? 'super_admin'
+              : m.role === 'manager'
+                ? 'manager'
+                : 'staff';
+            const lockedForNonSuper = Boolean(m.isSuperAdmin) && !isSuperAdmin;
+            return (
             <div
               key={m.id}
               className="p-3.5 sm:p-4 flex flex-col gap-3 bg-white dark:bg-slate-900 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
@@ -334,19 +385,25 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
                     </span>
                     <span
                       className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                        m.role === 'manager'
-                          ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                          : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                        m.isSuperAdmin
+                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                          : m.role === 'manager'
+                            ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                            : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                       }`}
                     >
-                      <Shield className="w-2.5 h-2.5" />
-                      {m.role === 'manager'
+                      {m.isSuperAdmin ? <Crown className="w-2.5 h-2.5" /> : <Shield className="w-2.5 h-2.5" />}
+                      {m.isSuperAdmin
                         ? lang === 'vi'
-                          ? 'Quản lý'
-                          : 'Manager'
-                        : lang === 'vi'
-                          ? 'Nhân viên'
-                          : 'Staff'}
+                          ? 'Quản trị viên'
+                          : 'Super Admin'
+                        : m.role === 'manager'
+                          ? lang === 'vi'
+                            ? 'Quản lý'
+                            : 'Manager'
+                          : lang === 'vi'
+                            ? 'Nhân viên'
+                            : 'Staff'}
                     </span>
                     {!m.active && (
                       <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300">
@@ -371,20 +428,33 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <select
-                    value={m.role}
-                    onChange={(e) => handleUpdateMember(m.id, { role: e.target.value as UserRole })}
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs text-slate-700 dark:text-slate-200"
-                    aria-label="Role"
+                    value={memberTier}
+                    disabled={lockedForNonSuper}
+                    onChange={(e) => {
+                      const nextTier = e.target.value as RoleTier;
+                      handleUpdateMember(m.id, {
+                        role: nextTier === 'staff' ? 'staff' : 'manager',
+                        isSuperAdmin: nextTier === 'super_admin',
+                      });
+                    }}
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs text-slate-700 dark:text-slate-200 disabled:opacity-50"
+                    aria-label="Vai trò"
                   >
                     <option value="staff">{lang === 'vi' ? 'Nhân viên' : 'Staff'}</option>
-                    <option value="manager">{lang === 'vi' ? 'Quản lý' : 'Manager'}</option>
+                    <option value="manager">{lang === 'vi' ? 'Quản lý vận hành' : 'Manager'}</option>
+                    {(isSuperAdmin || m.isSuperAdmin) && (
+                      <option value="super_admin">
+                        {lang === 'vi' ? 'Quản trị viên (Admin)' : 'Super Admin'}
+                      </option>
+                    )}
                   </select>
 
                   <select
                     value={m.squadCode}
+                    disabled={lockedForNonSuper}
                     onChange={(e) => handleUpdateMember(m.id, { squadCode: e.target.value })}
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs text-slate-700 dark:text-slate-200"
-                    aria-label="Squad"
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs text-slate-700 dark:text-slate-200 disabled:opacity-50"
+                    aria-label="Đội nhóm"
                   >
                     {SQUAD_OPTIONS.map((sq) => (
                       <option key={sq} value={sq}>
@@ -393,35 +463,39 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
                     ))}
                   </select>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResetTargetId(resetTargetId === m.id ? null : m.id);
-                      setResetPasswordVal('');
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                    title={lang === 'vi' ? 'Đặt lại mật khẩu' : 'Reset password'}
-                  >
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">{lang === 'vi' ? 'Đổi MK' : 'Reset'}</span>
-                  </button>
+                  {!lockedForNonSuper && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetTargetId(resetTargetId === m.id ? null : m.id);
+                        setResetPasswordVal('');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      title={lang === 'vi' ? 'Đặt lại mật khẩu' : 'Reset password'}
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">{lang === 'vi' ? 'Đổi MK' : 'Reset'}</span>
+                    </button>
+                  )}
 
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateMember(m.id, { active: !m.active })}
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
-                      m.active
-                        ? 'border-amber-200 dark:border-amber-900/60 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30'
-                        : 'border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
-                    }`}
-                  >
-                    {m.active ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                    <span className="hidden sm:inline">
-                      {m.active ? (lang === 'vi' ? 'Khóa' : 'Lock') : lang === 'vi' ? 'Mở' : 'Unlock'}
-                    </span>
-                  </button>
+                  {!lockedForNonSuper && (
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateMember(m.id, { active: !m.active })}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
+                        m.active
+                          ? 'border-amber-200 dark:border-amber-900/60 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30'
+                          : 'border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                      }`}
+                    >
+                      {m.active ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                      <span className="hidden sm:inline">
+                        {m.active ? (lang === 'vi' ? 'Khóa' : 'Lock') : lang === 'vi' ? 'Mở' : 'Unlock'}
+                      </span>
+                    </button>
+                  )}
 
-                  {m.id !== currentMemberId && (
+                  {m.id !== currentMemberId && !lockedForNonSuper && (
                     <button
                       type="button"
                       onClick={() => handleDeleteMember(m.id)}
@@ -457,7 +531,8 @@ export const MemberAccountsPanel: React.FC<MemberAccountsPanelProps> = ({
                 </div>
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>

@@ -22,6 +22,7 @@ import {
 import { requestBrowserNotificationPermission } from '../utils/voiceAndPush';
 import { PWAInstallButton } from './PWAControls';
 import { WorkspaceBackupPanel } from './WorkspaceBackupPanel';
+import { ReleaseReadinessPanel } from './ReleaseReadinessPanel';
 import { TeamShiftsPermissionsPanel } from './TeamShiftsPermissionsPanel';
 import { MemberAccountsPanel } from './MemberAccountsPanel';
 import { isMemberOnlyMode } from '../utils/memberAuth';
@@ -32,9 +33,11 @@ interface SettingsViewProps {
   theme: ThemeMode;
   profile: UserProfile;
   security: UserPrivateSecurity;
+  isSuperAdmin?: boolean;
   onChangeLang: (lang: Language) => void;
   onChangeTheme: (theme: ThemeMode) => void;
   onTwoFactorStateChanged: (enabled: boolean, secret: string) => void;
+  onAfterDemoReset?: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -43,9 +46,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   theme,
   profile,
   security,
+  isSuperAdmin = false,
   onChangeLang,
   onChangeTheme,
   onTwoFactorStateChanged,
+  onAfterDemoReset,
 }) => {
   const t = getT(lang);
 
@@ -111,7 +116,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {t.settings.title}
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          {security.email} · {profile.role === 'manager' ? t.roles.manager : t.roles.staff}
+          {security.email} ·{' '}
+          {isSuperAdmin
+            ? lang === 'vi'
+              ? 'Quản trị viên cấp cao (Admin)'
+              : 'Super Admin'
+            : profile.role === 'manager'
+              ? t.roles.manager
+              : t.roles.staff}
         </p>
       </div>
 
@@ -344,23 +356,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </section>
 
-      {/* Section 4: Member Account Management (Manager Only) */}
+      {/* Section 4: Member Account Management */}
       <MemberAccountsPanel
         lang={lang}
         effectiveRole={profile.role}
+        isSuperAdmin={isSuperAdmin}
         currentMemberId={uid}
       />
 
-      {/* Section 5: Team Shifts Check-in & Granular Staff Permissions */}
+      {/* Section 5: Team Shifts Check-in & Granular Admin/Staff Permissions */}
       <TeamShiftsPermissionsPanel
         lang={lang}
         effectiveRole={profile.role}
-        staffName={profile.displayName || 'Sales'}
+        isSuperAdmin={isSuperAdmin}
+        staffName={profile.displayName || 'Nhân viên kinh doanh'}
         staffEmail={security.email || ''}
       />
 
-      {/* Section 6: Full Workspace JSON Backup & Restore */}
-      <WorkspaceBackupPanel lang={lang} effectiveRole={profile.role} />
+      {/* Section 6: Release Readiness, Auto Snapshots, Demo Reset & Staff Handbook */}
+      <ReleaseReadinessPanel
+        lang={lang}
+        effectiveRole={profile.role}
+        isSuperAdmin={isSuperAdmin}
+        onAfterDemoReset={onAfterDemoReset}
+      />
+
+      {/* Section 7: Full Workspace Backup & Restore */}
+      <WorkspaceBackupPanel
+        lang={lang}
+        effectiveRole={profile.role}
+        isSuperAdmin={isSuperAdmin}
+      />
     </div>
   );
 };

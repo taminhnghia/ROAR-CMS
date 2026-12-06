@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
+  BookmarkCheck,
   Box,
   Briefcase,
   Building2,
@@ -95,8 +96,15 @@ import { LoyaltyMembersPanel } from './LoyaltyMembersPanel';
 import { PackingHandoverPanel } from './PackingHandoverPanel';
 import { LiveSessionHubPanel } from './LiveSessionHubPanel';
 import { CollaboratorCommissionPanel } from './CollaboratorCommissionPanel';
+import { DepositOrdersPanel } from './DepositOrdersPanel';
+import { SupplierPayablesPanel } from './SupplierPayablesPanel';
 import { exportSingleOrderInvoicePdf } from '../utils/quotePdfGenerator';
 import { recordAuditLog } from '../utils/operationsHelpers';
+import {
+  consumePendingSubTab,
+  QUICK_JUMP_EVENT,
+  type QuickJumpTarget,
+} from '../utils/quickJump';
 
 interface OrdersViewProps {
   uid: string;
@@ -170,6 +178,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
   type OrderSubTab =
     | 'ledger'
+    | 'deposits'
     | 'live_sessions'
     | 'quotes'
     | 'reorders'
@@ -181,6 +190,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     | 'packing'
     | 'routes'
     | 'cashflow'
+    | 'supplier_payables'
     | 'collaborators'
     | 'aging'
     | 'statement'
@@ -217,6 +227,24 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const [busy, setBusy] = useState(false);
   const [creditLimits, setCreditLimits] = useState<B2BCreditLimitRecord[]>([]);
   const [overrideCreditBlock, setOverrideCreditBlock] = useState(false);
+
+  useEffect(() => {
+    const applyOrderJump = (target?: QuickJumpTarget | null) => {
+      if (!target || target.tab !== 'orders') return;
+      if (target.orderGroup) {
+        setOrderGroup(target.orderGroup as OrderGroupKey);
+      }
+      if (target.subTab) {
+        setOrderTab(target.subTab as OrderSubTab);
+      }
+    };
+    applyOrderJump(consumePendingSubTab('orders'));
+    const onJump = (e: Event) => {
+      applyOrderJump((e as CustomEvent<QuickJumpTarget>).detail);
+    };
+    window.addEventListener(QUICK_JUMP_EVENT, onJump);
+    return () => window.removeEventListener(QUICK_JUMP_EVENT, onJump);
+  }, []);
 
   useEffect(() => {
     fetch('/api/shipments')
@@ -597,6 +625,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             label: lang === 'vi' ? 'Giao dịch & B2B' : 'Sales & B2B',
             tabs: [
               { id: 'ledger', label: lang === 'vi' ? `Sổ Đơn (${orders.length})` : `Ledger (${orders.length})`, icon: ShoppingBag },
+              { id: 'deposits', label: 'Sổ đặt cọc & giữ hàng', icon: BookmarkCheck, accent: 'text-indigo-600 dark:text-indigo-400' },
               { id: 'live_sessions', label: lang === 'vi' ? 'Phiên bán trực tiếp' : 'Live Selling Hub', icon: Radio, accent: 'text-rose-600 dark:text-rose-400' },
               { id: 'quotes', label: lang === 'vi' ? 'Báo giá Ký trực tuyến' : 'Proposals', icon: FileSignature },
               { id: 'reorders', label: lang === 'vi' ? 'Nhắc tái mua định kỳ' : 'Reorder Cycles', icon: Repeat, accent: 'text-blue-600 dark:text-blue-400' },
@@ -620,6 +649,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             label: lang === 'vi' ? 'Tài chính & Pháp lý' : 'Finance & Legal',
             tabs: [
               { id: 'cashflow', label: lang === 'vi' ? 'Sổ quỹ & Lãi/Lỗ' : 'Cashflow & P&L', icon: Wallet, accent: 'text-emerald-600 dark:text-emerald-400' },
+              { id: 'supplier_payables', label: 'Công nợ Nhà cung cấp', icon: Building2, accent: 'text-rose-600 dark:text-rose-400' },
               { id: 'collaborators', label: lang === 'vi' ? 'Hoa hồng Cộng tác viên' : 'Collaborators', icon: HandCoins, accent: 'text-amber-600 dark:text-amber-400' },
               { id: 'aging', label: lang === 'vi' ? `Công nợ (${unpaidCount})` : `AR Aging (${unpaidCount})`, icon: Clock },
               { id: 'statement', label: lang === 'vi' ? 'Đối chiếu Công nợ' : 'Debt Statement', icon: FileSpreadsheet, accent: 'text-indigo-600 dark:text-indigo-400' },
@@ -955,6 +985,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       {orderTab === 'live_sessions' && (
         <LiveSessionHubPanel lang={lang} actorName={actorName} products={products} />
       )}
+
+      {orderTab === 'deposits' && <DepositOrdersPanel actorName={actorName} />}
+
+      {orderTab === 'supplier_payables' && <SupplierPayablesPanel actorName={actorName} />}
 
       {orderTab === 'collaborators' && (
         <CollaboratorCommissionPanel lang={lang} actorName={actorName} />

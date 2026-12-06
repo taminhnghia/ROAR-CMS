@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import {
@@ -8,10 +8,15 @@ import {
   Briefcase,
   CalendarClock,
   CheckSquare,
+  Eye,
+  EyeOff,
+  FileBarChart2,
   Globe,
   Inbox,
   LayoutDashboard,
   LayoutGrid,
+  Loader2,
+  Lock,
   LogOut,
   Menu,
   MessageSquareText,
@@ -60,36 +65,12 @@ import {
   updateUserPreferences,
 } from './services/crmService';
 import { AuthGate } from './components/AuthGate';
-import { DashboardView } from './components/DashboardView';
-import { LeadsView } from './components/LeadsView';
-import { CampaignsView } from './components/CampaignsView';
-import { OrdersView } from './components/OrdersView';
-import { InventoryView } from './components/InventoryView';
-import { QuickTaskWidget, TasksView } from './components/TasksAndWidgetView';
-import { AutomationHubView } from './components/AutomationHubView';
-import { ReportsView } from './components/ReportsView';
-import { SettingsView } from './components/SettingsView';
-import { PublicCheckoutPage } from './components/PublicCheckoutPage';
-import { CustomerPortalPage } from './components/CustomerPortalPage';
-import { PublicQuoteSignPage } from './components/PublicQuoteSignPage';
-import { PublicBookingPage } from './components/PublicBookingPage';
-import { PublicCsatPage } from './components/PublicCsatPage';
-import { PublicDocViewerPage } from './components/PublicDocViewerPage';
-import { PublicOptInFormPage } from './components/PublicOptInFormPage';
-import { PublicDealRoomPage } from './components/PublicDealRoomPage';
-import { PublicSalesECardPage } from './components/PublicSalesECardPage';
-import { PublicWholesalePortalPage } from './components/PublicWholesalePortalPage';
-import { PublicEContractSignPage } from './components/PublicEContractSignPage';
-import { PublicClientHubPage } from './components/PublicClientHubPage';
-import { PosRetailView } from './components/PosRetailView';
+import { QuickTaskWidget } from './components/TasksAndWidgetView';
 import { QuickUtilitiesDock } from './components/QuickUtilitiesDock';
-import { VoiceToCrmModal } from './components/VoiceToCrmModal';
-import { TvWarRoomOverlay } from './components/TvWarRoomOverlay';
-import { OmnichannelInboxView } from './components/OmnichannelInboxView';
-import { OperationsWorkspaceView } from './components/OperationsWorkspaceView';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { PrivacyAndLockOverlay } from './components/PrivacyAndLockOverlay';
 import { speakReminder } from './utils/voiceAndPush';
 import { buildCustomerPortalProfiles } from './utils/operationsHelpers';
 import {
@@ -98,6 +79,111 @@ import {
   isMemberOnlyMode,
   setMemberSession,
 } from './utils/memberAuth';
+import { useAdminPolicy } from './utils/staffPermissions';
+import { emitSubTabJump } from './utils/quickJump';
+
+// Code-split heavy views and public portals for fast first load
+const DashboardView = lazy(() =>
+  import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))
+);
+const LeadsView = lazy(() =>
+  import('./components/LeadsView').then((m) => ({ default: m.LeadsView }))
+);
+const CampaignsView = lazy(() =>
+  import('./components/CampaignsView').then((m) => ({ default: m.CampaignsView }))
+);
+const OrdersView = lazy(() =>
+  import('./components/OrdersView').then((m) => ({ default: m.OrdersView }))
+);
+const InventoryView = lazy(() =>
+  import('./components/InventoryView').then((m) => ({ default: m.InventoryView }))
+);
+const TasksView = lazy(() =>
+  import('./components/TasksAndWidgetView').then((m) => ({ default: m.TasksView }))
+);
+const AutomationHubView = lazy(() =>
+  import('./components/AutomationHubView').then((m) => ({ default: m.AutomationHubView }))
+);
+const ReportsView = lazy(() =>
+  import('./components/ReportsView').then((m) => ({ default: m.ReportsView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const PosRetailView = lazy(() =>
+  import('./components/PosRetailView').then((m) => ({ default: m.PosRetailView }))
+);
+const OmnichannelInboxView = lazy(() =>
+  import('./components/OmnichannelInboxView').then((m) => ({ default: m.OmnichannelInboxView }))
+);
+const OperationsWorkspaceView = lazy(() =>
+  import('./components/OperationsWorkspaceView').then((m) => ({
+    default: m.OperationsWorkspaceView,
+  }))
+);
+const VoiceToCrmModal = lazy(() =>
+  import('./components/VoiceToCrmModal').then((m) => ({ default: m.VoiceToCrmModal }))
+);
+const TvWarRoomOverlay = lazy(() =>
+  import('./components/TvWarRoomOverlay').then((m) => ({ default: m.TvWarRoomOverlay }))
+);
+const PublicCheckoutPage = lazy(() =>
+  import('./components/PublicCheckoutPage').then((m) => ({ default: m.PublicCheckoutPage }))
+);
+const CustomerPortalPage = lazy(() =>
+  import('./components/CustomerPortalPage').then((m) => ({ default: m.CustomerPortalPage }))
+);
+const PublicQuoteSignPage = lazy(() =>
+  import('./components/PublicQuoteSignPage').then((m) => ({ default: m.PublicQuoteSignPage }))
+);
+const PublicBookingPage = lazy(() =>
+  import('./components/PublicBookingPage').then((m) => ({ default: m.PublicBookingPage }))
+);
+const PublicCsatPage = lazy(() =>
+  import('./components/PublicCsatPage').then((m) => ({ default: m.PublicCsatPage }))
+);
+const PublicDocViewerPage = lazy(() =>
+  import('./components/PublicDocViewerPage').then((m) => ({ default: m.PublicDocViewerPage }))
+);
+const PublicOptInFormPage = lazy(() =>
+  import('./components/PublicOptInFormPage').then((m) => ({ default: m.PublicOptInFormPage }))
+);
+const PublicDealRoomPage = lazy(() =>
+  import('./components/PublicDealRoomPage').then((m) => ({ default: m.PublicDealRoomPage }))
+);
+const PublicSalesECardPage = lazy(() =>
+  import('./components/PublicSalesECardPage').then((m) => ({ default: m.PublicSalesECardPage }))
+);
+const PublicWholesalePortalPage = lazy(() =>
+  import('./components/PublicWholesalePortalPage').then((m) => ({
+    default: m.PublicWholesalePortalPage,
+  }))
+);
+const PublicEContractSignPage = lazy(() =>
+  import('./components/PublicEContractSignPage').then((m) => ({
+    default: m.PublicEContractSignPage,
+  }))
+);
+const PublicClientHubPage = lazy(() =>
+  import('./components/PublicClientHubPage').then((m) => ({ default: m.PublicClientHubPage }))
+);
+const PublicCustomerDisplayPage = lazy(() =>
+  import('./components/PublicCustomerDisplayPage').then((m) => ({
+    default: m.PublicCustomerDisplayPage,
+  }))
+);
+const DailyClosingBriefModal = lazy(() =>
+  import('./components/DailyClosingBriefModal').then((m) => ({
+    default: m.DailyClosingBriefModal,
+  }))
+);
+
+const ViewLoadingFallback: React.FC = () => (
+  <div className="min-h-[260px] flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+    <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+    <span>Đang tải phân hệ...</span>
+  </div>
+);
 
 type NavTab =
   | 'dashboard'
@@ -250,11 +336,41 @@ function KovaCRMWorkspace() {
     return h ? h.trim() : null;
   });
 
-  // Global Ctrl+K Command Palette, Hands-Free Voice-to-CRM & TV War-Room
+  // Public Secondary Customer Counter Display Mode (?display=customer)
+  const [customerDisplayMode, setCustomerDisplayMode] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('display') === 'customer';
+  });
+
+  // Global Ctrl+K Command Palette, Hands-Free Voice-to-CRM, TV War-Room, Daily Brief & Privacy/Lock
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [voiceCrmOpen, setVoiceCrmOpen] = useState(false);
   const [tvWarRoomOpen, setTvWarRoomOpen] = useState(false);
+  const [dailyBriefOpen, setDailyBriefOpen] = useState(false);
+  const [privacyBlur, setPrivacyBlur] = useState(false);
+  const [screenLocked, setScreenLocked] = useState(false);
   const [slipScannerSignal, setSlipScannerSignal] = useState(0);
+
+  useEffect(() => {
+    document.body.classList.toggle('kova-privacy-blur', privacyBlur);
+    return () => {
+      document.body.classList.remove('kova-privacy-blur');
+    };
+  }, [privacyBlur]);
+
+  useEffect(() => {
+    const onPrivacyShortcuts = (e: KeyboardEvent) => {
+      if (e.altKey && (e.key === 'h' || e.key === 'H')) {
+        e.preventDefault();
+        setPrivacyBlur((v) => !v);
+      } else if (e.altKey && (e.key === 'l' || e.key === 'L')) {
+        e.preventDefault();
+        setScreenLocked(true);
+      }
+    };
+    window.addEventListener('keydown', onPrivacyShortcuts);
+    return () => window.removeEventListener('keydown', onPrivacyShortcuts);
+  }, []);
 
   // Synced Firestore collections
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -652,8 +768,16 @@ function KovaCRMWorkspace() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const adminPolicy = useAdminPolicy();
   const effectiveRole: UserRole =
     profile?.role === 'manager' && !staffPreviewMode ? 'manager' : 'staff';
+  const userEmailLower = (user?.email || security?.email || '').toLowerCase();
+  const isSuperAdmin: boolean =
+    !staffPreviewMode &&
+    (Boolean(memberUser?.isSuperAdmin) ||
+      (Boolean(userEmailLower) && adminPolicy.adminEmails.includes(userEmailLower)));
+  const canViewReportsTab =
+    isSuperAdmin || (effectiveRole === 'manager' && adminPolicy.managerCanViewReports);
 
   const t = getT(lang);
 
@@ -703,7 +827,7 @@ function KovaCRMWorkspace() {
         id: 'admin',
         title: lang === 'vi' ? 'V. Báo cáo & Hệ thống' : 'V. Analytics & System',
         items: [
-          ...(effectiveRole === 'manager'
+          ...(canViewReportsTab
             ? [{ id: 'reports' as NavTab, label: t.nav.reports, icon: BarChart3, roles: ['all', 'accounting'] as RoleWorkspaceMode[] }]
             : []),
           { id: 'settings', label: t.nav.settings, icon: Settings, roles: ['all', 'sales', 'warehouse', 'accounting'] },
@@ -717,7 +841,7 @@ function KovaCRMWorkspace() {
         items: sec.items.filter((it) => workspaceMode === 'all' || it.roles.includes(workspaceMode)),
       }))
       .filter((sec) => sec.items.length > 0);
-  }, [effectiveRole, t, lang, workspaceMode]);
+  }, [canViewReportsTab, t, lang, workspaceMode]);
 
   const navItems = useMemo(() => navSections.flatMap((s) => s.items), [navSections]);
 
@@ -762,226 +886,269 @@ function KovaCRMWorkspace() {
   // Render Public Customer Loyalty Portal (?portal=PHONE) without requiring CRM login
   if (portalPhone) {
     return (
-      <CustomerPortalPage
-        initialPhone={portalPhone}
-        onExitPortal={
-          isAuthenticated
-            ? () => {
-                setPortalPhone(null);
-                if (window.location.search.includes('portal=')) {
-                  window.history.replaceState({}, '', window.location.pathname);
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <CustomerPortalPage
+          initialPhone={portalPhone}
+          onExitPortal={
+            isAuthenticated
+              ? () => {
+                  setPortalPhone(null);
+                  if (window.location.search.includes('portal=')) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
+                  if (twoFactorVerified) syncPendingWebhooks();
                 }
-                if (twoFactorVerified) syncPendingWebhooks();
-              }
-            : undefined
-        }
-      />
+              : undefined
+          }
+        />
+      </Suspense>
     );
   }
 
   // Render Public Mini-Order & Lead Intake page without requiring CRM login
   if (publicMode) {
     return (
-      <PublicCheckoutPage
-        source={publicSource}
-        refCode={publicRefCode}
-        onExitPublicView={() => {
-          setPublicMode(false);
-          if (window.location.search.includes('public=order')) {
-            window.history.replaceState({}, '', window.location.pathname);
-          }
-          if (isAuthenticated && twoFactorVerified) {
-            syncPendingWebhooks();
-          }
-        }}
-      />
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <PublicCheckoutPage
+          source={publicSource}
+          refCode={publicRefCode}
+          onExitPublicView={() => {
+            setPublicMode(false);
+            if (window.location.search.includes('public=order')) {
+              window.history.replaceState({}, '', window.location.pathname);
+            }
+            if (isAuthenticated && twoFactorVerified) {
+              syncPendingWebhooks();
+            }
+          }}
+        />
+      </Suspense>
     );
   }
 
   if (publicQuoteId) {
     return (
-      <PublicQuoteSignPage
-        quoteId={publicQuoteId}
-        onExitQuoteView={() => {
-          setPublicQuoteId(null);
-          if (window.location.search.includes('quote=')) {
-            window.history.replaceState({}, '', window.location.pathname);
-          }
-        }}
-      />
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <PublicQuoteSignPage
+          quoteId={publicQuoteId}
+          onExitQuoteView={() => {
+            setPublicQuoteId(null);
+            if (window.location.search.includes('quote=')) {
+              window.history.replaceState({}, '', window.location.pathname);
+            }
+          }}
+        />
+      </Suspense>
     );
   }
 
   if (publicBookingMode) {
     return (
-      <PublicBookingPage
-        onExit={() => {
-          setPublicBookingMode(false);
-          if (window.location.search.includes('book=')) {
-            window.history.replaceState({}, '', window.location.pathname);
-          }
-          if (isAuthenticated && twoFactorVerified) {
-            syncPendingWebhooks();
-          }
-        }}
-      />
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <PublicBookingPage
+          onExit={() => {
+            setPublicBookingMode(false);
+            if (window.location.search.includes('book=')) {
+              window.history.replaceState({}, '', window.location.pathname);
+            }
+            if (isAuthenticated && twoFactorVerified) {
+              syncPendingWebhooks();
+            }
+          }}
+        />
+      </Suspense>
     );
   }
 
   if (publicCsat) {
     return (
-      <PublicCsatPage
-        orderCode={publicCsat.orderCode}
-        initialCustomerName={publicCsat.customerName}
-        initialCustomerPhone={publicCsat.customerPhone}
-        onExit={() => {
-          setPublicCsat(null);
-          if (window.location.search.includes('rate=')) {
-            window.history.replaceState({}, '', window.location.pathname);
-          }
-        }}
-      />
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <PublicCsatPage
+          orderCode={publicCsat.orderCode}
+          initialCustomerName={publicCsat.customerName}
+          initialCustomerPhone={publicCsat.customerPhone}
+          onExit={() => {
+            setPublicCsat(null);
+            if (window.location.search.includes('rate=')) {
+              window.history.replaceState({}, '', window.location.pathname);
+            }
+          }}
+        />
+      </Suspense>
     );
   }
 
   if (publicDoc) {
     return (
-      <PublicDocViewerPage
-        docId={publicDoc.docId}
-        viewerName={publicDoc.viewerName}
-        source={publicDoc.source}
-        onExit={
-          isAuthenticated
-            ? () => {
-                setPublicDoc(null);
-                if (window.location.search.includes('doc=')) {
-                  window.history.replaceState({}, '', window.location.pathname);
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <PublicDocViewerPage
+          docId={publicDoc.docId}
+          viewerName={publicDoc.viewerName}
+          source={publicDoc.source}
+          onExit={
+            isAuthenticated
+              ? () => {
+                  setPublicDoc(null);
+                  if (window.location.search.includes('doc=')) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
+                  if (twoFactorVerified) syncPendingWebhooks();
                 }
-                if (twoFactorVerified) syncPendingWebhooks();
-              }
-            : undefined
-        }
-      />
+              : undefined
+          }
+        />
+      </Suspense>
     );
   }
 
   if (publicOptInForm) {
     return (
-      <PublicOptInFormPage
-        formId={publicOptInForm.formId}
-        utmSource={publicOptInForm.utmSource}
-        onExit={
-          isAuthenticated
-            ? () => {
-                setPublicOptInForm(null);
-                if (window.location.search.includes('form=')) {
-                  window.history.replaceState({}, '', window.location.pathname);
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <PublicOptInFormPage
+          formId={publicOptInForm.formId}
+          utmSource={publicOptInForm.utmSource}
+          onExit={
+            isAuthenticated
+              ? () => {
+                  setPublicOptInForm(null);
+                  if (window.location.search.includes('form=')) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
+                  if (twoFactorVerified) syncPendingWebhooks();
                 }
-                if (twoFactorVerified) syncPendingWebhooks();
-              }
-            : undefined
-        }
-      />
+              : undefined
+          }
+        />
+      </Suspense>
     );
   }
 
   if (publicDealId) {
     return (
-      <PublicDealRoomPage
-        dealId={publicDealId}
-        onClosePreview={
-          isAuthenticated
-            ? () => {
-                setPublicDealId(null);
-                if (window.location.search.includes('deal=')) {
-                  window.history.replaceState({}, '', window.location.pathname);
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <PublicDealRoomPage
+          dealId={publicDealId}
+          onClosePreview={
+            isAuthenticated
+              ? () => {
+                  setPublicDealId(null);
+                  if (window.location.search.includes('deal=')) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
                 }
-              }
-            : undefined
-        }
-      />
+              : undefined
+          }
+        />
+      </Suspense>
     );
   }
 
   if (publicECardCode) {
     return (
-      <PublicSalesECardPage
-        code={publicECardCode}
-        lang={lang}
-        onExitPreview={
-          isAuthenticated
-            ? () => {
-                setPublicECardCode(null);
-                if (window.location.search.includes('card=')) {
-                  window.history.replaceState({}, '', window.location.pathname);
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <PublicSalesECardPage
+          code={publicECardCode}
+          lang={lang}
+          onExitPreview={
+            isAuthenticated
+              ? () => {
+                  setPublicECardCode(null);
+                  if (window.location.search.includes('card=')) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
+                  if (twoFactorVerified) syncPendingWebhooks();
                 }
-                if (twoFactorVerified) syncPendingWebhooks();
-              }
-            : undefined
-        }
-      />
+              : undefined
+          }
+        />
+      </Suspense>
     );
   }
 
   if (publicB2BCode) {
     return (
-      <PublicWholesalePortalPage
-        code={publicB2BCode}
-        lang={lang}
-        onExitPreview={
-          isAuthenticated
-            ? () => {
-                setPublicB2BCode(null);
-                if (window.location.search.includes('b2b=')) {
-                  window.history.replaceState({}, '', window.location.pathname);
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <PublicWholesalePortalPage
+          code={publicB2BCode}
+          lang={lang}
+          onExitPreview={
+            isAuthenticated
+              ? () => {
+                  setPublicB2BCode(null);
+                  if (window.location.search.includes('b2b=')) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
+                  if (twoFactorVerified) syncPendingWebhooks();
                 }
-                if (twoFactorVerified) syncPendingWebhooks();
-              }
-            : undefined
-        }
-      />
+              : undefined
+          }
+        />
+      </Suspense>
     );
   }
 
   if (publicEContractCode) {
     return (
-      <PublicEContractSignPage
-        contractCode={publicEContractCode}
-        lang={lang}
-        onExitPreview={
-          isAuthenticated
-            ? () => {
-                setPublicEContractCode(null);
-                if (window.location.search.includes('econtract=')) {
-                  window.history.replaceState({}, '', window.location.pathname);
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <PublicEContractSignPage
+          contractCode={publicEContractCode}
+          lang={lang}
+          onExitPreview={
+            isAuthenticated
+              ? () => {
+                  setPublicEContractCode(null);
+                  if (window.location.search.includes('econtract=')) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
                 }
-              }
-            : undefined
-        }
-      />
+              : undefined
+          }
+        />
+      </Suspense>
     );
   }
 
   if (publicClientHubPhone) {
     return (
-      <PublicClientHubPage
-        phone={publicClientHubPhone}
-        lang={lang}
-        onOpenEContract={(code) => {
-          setPublicClientHubPhone(null);
-          setPublicEContractCode(code);
-        }}
-        onExitPreview={
-          isAuthenticated
-            ? () => {
-                setPublicClientHubPhone(null);
-                if (window.location.search.includes('hub=')) {
-                  window.history.replaceState({}, '', window.location.pathname);
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <PublicClientHubPage
+          phone={publicClientHubPhone}
+          lang={lang}
+          onOpenEContract={(code) => {
+            setPublicClientHubPhone(null);
+            setPublicEContractCode(code);
+          }}
+          onExitPreview={
+            isAuthenticated
+              ? () => {
+                  setPublicClientHubPhone(null);
+                  if (window.location.search.includes('hub=')) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
                 }
-              }
-            : undefined
-        }
-      />
+              : undefined
+          }
+        />
+      </Suspense>
+    );
+  }
+
+  if (customerDisplayMode) {
+    return (
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <PublicCustomerDisplayPage
+          onExit={
+            isAuthenticated
+              ? () => {
+                  setCustomerDisplayMode(false);
+                  if (window.location.search.includes('display=')) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
+                }
+              : undefined
+          }
+        />
+      </Suspense>
     );
   }
 
@@ -1036,7 +1203,7 @@ function KovaCRMWorkspace() {
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
         <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
           <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
-            KovaCRM
+            Kova
           </span>
           <span className="rounded-md bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 uppercase">
             {lang === 'vi'
@@ -1130,7 +1297,13 @@ function KovaCRMWorkspace() {
                 {activeDisplayName}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {effectiveRole === 'manager' ? t.roles.manager : t.roles.staff}
+                {isSuperAdmin
+                  ? lang === 'vi'
+                    ? 'Quản trị viên (Admin)'
+                    : 'Super Admin'
+                  : effectiveRole === 'manager'
+                    ? t.roles.manager
+                    : t.roles.staff}
               </div>
             </div>
             <button
@@ -1156,17 +1329,23 @@ function KovaCRMWorkspace() {
             <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 shrink-0">
               <div className="min-w-0">
                 <div className="font-display text-base font-bold text-slate-900 dark:text-white leading-tight">
-                  KovaCRM
+                  Kova
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                   {activeDisplayName} ·{' '}
-                  {effectiveRole === 'manager' ? t.roles.manager : t.roles.staff}
+                  {isSuperAdmin
+                    ? lang === 'vi'
+                      ? 'Quản trị viên (Admin)'
+                      : 'Super Admin'
+                    : effectiveRole === 'manager'
+                      ? t.roles.manager
+                      : t.roles.staff}
                 </div>
               </div>
               <button
                 onClick={() => setMobileMenuOpen(false)}
                 className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                aria-label="Close Menu"
+                aria-label="Đóng trình đơn"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1177,7 +1356,7 @@ function KovaCRMWorkspace() {
                 {(
                   [
                     { id: 'all', vi: 'Tất cả', en: 'All' },
-                    { id: 'sales', vi: 'Sales', en: 'Sales' },
+                    { id: 'sales', vi: 'Bán hàng', en: 'Sales' },
                     { id: 'warehouse', vi: 'Kho', en: 'Stock' },
                     { id: 'accounting', vi: 'Kế toán', en: 'Fin' },
                   ] as const
@@ -1305,7 +1484,7 @@ function KovaCRMWorkspace() {
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm truncate">
-              <span className="hidden sm:inline text-slate-400 dark:text-slate-500">KovaCRM</span>
+              <span className="hidden sm:inline text-slate-400 dark:text-slate-500">Kova</span>
               <span className="hidden sm:inline text-slate-300 dark:text-slate-700">/</span>
               <span className="font-semibold sm:font-medium text-slate-900 dark:text-white truncate">
                 {activeNavLabel}
@@ -1318,12 +1497,12 @@ function KovaCRMWorkspace() {
               type="button"
               onClick={() => setVoiceCrmOpen(true)}
               className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg bg-blue-600 hover:bg-blue-700 px-2.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
-              title={lang === 'vi' ? 'AI Đọc Giọng Nói Chốt Đơn' : 'AI Voice-to-CRM'}
-              aria-label={lang === 'vi' ? 'AI Đọc Giọng Nói Chốt Đơn' : 'AI Voice-to-CRM'}
+              title={lang === 'vi' ? 'Đọc giọng nói chốt đơn nhanh' : 'Voice-to-CRM'}
+              aria-label={lang === 'vi' ? 'Đọc giọng nói chốt đơn nhanh' : 'Voice-to-CRM'}
             >
               <Mic className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden md:inline">
-                {lang === 'vi' ? 'Voice Chốt Đơn' : 'Voice CRM'}
+                {lang === 'vi' ? 'Giọng nói chốt đơn' : 'Voice CRM'}
               </span>
             </button>
 
@@ -1331,10 +1510,12 @@ function KovaCRMWorkspace() {
               type="button"
               onClick={() => setTvWarRoomOpen(true)}
               className="hidden sm:inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-900 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-white hover:opacity-90 whitespace-nowrap cursor-pointer"
-              title={lang === 'vi' ? 'Chế độ TV Live War-Room' : 'Live TV War-Room'}
+              title={lang === 'vi' ? 'Màn hình điều hành trực tiếp' : 'Live TV War-Room'}
             >
               <Tv className="w-3.5 h-3.5 text-amber-400" />
-              <span className="hidden xl:inline">TV War-Room</span>
+              <span className="hidden xl:inline">
+                {lang === 'vi' ? 'Màn hình trực tiếp' : 'Live TV'}
+              </span>
             </button>
 
             <button
@@ -1367,6 +1548,44 @@ function KovaCRMWorkspace() {
             >
               <CheckSquare className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden sm:inline">{t.common.quickTasks}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDailyBriefOpen(true)}
+              className="hidden md:inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 whitespace-nowrap cursor-pointer"
+              title="Bản tin Chốt ngày 1 chạm gửi Ban Giám đốc"
+            >
+              <FileBarChart2 className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">Chốt ngày</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPrivacyBlur((v) => !v)}
+              className={`min-w-[38px] min-h-[38px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center sm:p-2 rounded-xl sm:rounded-lg border transition-colors cursor-pointer ${
+                privacyBlur
+                  ? 'border-amber-400 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title={
+                privacyBlur
+                  ? 'Đang bật chế độ ẩn số liệu nhạy cảm (Alt+H để tắt)'
+                  : 'Ẩn nhanh số liệu doanh thu, lợi nhuận (Alt+H)'
+              }
+              aria-label="Ẩn nhanh số liệu nhạy cảm"
+            >
+              {privacyBlur ? <EyeOff className="w-4 h-4 sm:w-3.5 sm:h-3.5" /> : <Eye className="w-4 h-4 sm:w-3.5 sm:h-3.5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setScreenLocked(true)}
+              className="min-w-[38px] min-h-[38px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center sm:p-2 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              title="Khóa nhanh màn hình bằng mã số 4 chữ số (Alt+L)"
+              aria-label="Khóa nhanh màn hình"
+            >
+              <Lock className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             </button>
 
             <button
@@ -1448,199 +1667,209 @@ function KovaCRMWorkspace() {
 
         {/* Main Viewport */}
         <main className="flex-1 px-3.5 py-4 sm:p-4 md:p-6 lg:p-8 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-8 max-w-[1400px] w-full mx-auto overflow-x-hidden">
-          {activeTab === 'dashboard' && (
-            <DashboardView
-              uid={activeUid}
-              lang={lang}
-              effectiveRole={effectiveRole}
-              leads={leads}
-              campaigns={campaigns}
-              orders={orders}
-              tasks={tasks}
-              products={products}
-              targetConfig={targetConfig}
-              onSaveTargetConfig={saveTargets}
-              onNavigate={(tab) => setActiveTab(tab as NavTab)}
-              onSearchLead={(q) => {
-                setLeadSearchFromVoice(q);
-                setActiveTab('leads');
-              }}
-              onLoadSample={handleLoadSample}
-              loadingSample={loadingSample}
-              onOpenTvWarRoom={() => setTvWarRoomOpen(true)}
-            />
-          )}
+          <Suspense fallback={<ViewLoadingFallback />}>
+            {activeTab === 'dashboard' && (
+              <DashboardView
+                uid={activeUid}
+                lang={lang}
+                effectiveRole={effectiveRole}
+                leads={leads}
+                campaigns={campaigns}
+                orders={orders}
+                tasks={tasks}
+                products={products}
+                targetConfig={targetConfig}
+                onSaveTargetConfig={saveTargets}
+                onNavigate={(tab) => setActiveTab(tab as NavTab)}
+                onJumpTo={(tab, subTab) => {
+                  setActiveTab(tab as NavTab);
+                  if (subTab) emitSubTabJump({ tab, subTab });
+                }}
+                onSearchLead={(q) => {
+                  setLeadSearchFromVoice(q);
+                  setActiveTab('leads');
+                }}
+                onLoadSample={handleLoadSample}
+                loadingSample={loadingSample}
+                onOpenTvWarRoom={() => setTvWarRoomOpen(true)}
+                onOpenDailyBrief={() => setDailyBriefOpen(true)}
+              />
+            )}
 
-          {activeTab === 'leads' && (
-            <LeadsView
-              uid={activeUid}
-              actorName={activeDisplayName}
-              lang={lang}
-              effectiveRole={effectiveRole}
-              leads={leads}
-              campaigns={campaigns}
-              orders={orders}
-              tasks={tasks}
-              mediaAssets={mediaAssets}
-              externalSearchQuery={leadSearchFromVoice}
-              onClearExternalSearch={() => setLeadSearchFromVoice('')}
-              onQuickScriptForLead={(lead) => {
-                setScriptPrefillLead(lead);
-                setActiveTab('campaigns');
-              }}
-              onCreateOrderForLead={(lead) => {
-                setOrderPrefillLead(lead);
-                setActiveTab('orders');
-              }}
-              onOpenPortalPreview={(phone) => setPortalPhone(phone)}
-              onLoadSample={handleLoadSample}
-            />
-          )}
+            {activeTab === 'leads' && (
+              <LeadsView
+                uid={activeUid}
+                actorName={activeDisplayName}
+                lang={lang}
+                effectiveRole={effectiveRole}
+                leads={leads}
+                campaigns={campaigns}
+                orders={orders}
+                tasks={tasks}
+                mediaAssets={mediaAssets}
+                externalSearchQuery={leadSearchFromVoice}
+                onClearExternalSearch={() => setLeadSearchFromVoice('')}
+                onQuickScriptForLead={(lead) => {
+                  setScriptPrefillLead(lead);
+                  setActiveTab('campaigns');
+                }}
+                onCreateOrderForLead={(lead) => {
+                  setOrderPrefillLead(lead);
+                  setActiveTab('orders');
+                }}
+                onOpenPortalPreview={(phone) => setPortalPhone(phone)}
+                onLoadSample={handleLoadSample}
+              />
+            )}
 
-          {activeTab === 'inbox' && (
-            <OmnichannelInboxView
-              uid={activeUid}
-              actorName={activeDisplayName}
-              lang={lang}
-              effectiveRole={effectiveRole}
-              leads={leads}
-              orders={orders}
-              products={products}
-              onCreateOrderForLead={(lead) => {
-                setOrderPrefillLead(lead);
-                setActiveTab('orders');
-              }}
-            />
-          )}
+            {activeTab === 'inbox' && (
+              <OmnichannelInboxView
+                uid={activeUid}
+                actorName={activeDisplayName}
+                lang={lang}
+                effectiveRole={effectiveRole}
+                leads={leads}
+                orders={orders}
+                products={products}
+                onCreateOrderForLead={(lead) => {
+                  setOrderPrefillLead(lead);
+                  setActiveTab('orders');
+                }}
+              />
+            )}
 
-          {activeTab === 'campaigns' && (
-            <CampaignsView
-              uid={activeUid}
-              actorName={activeDisplayName}
-              lang={lang}
-              effectiveRole={effectiveRole}
-              campaigns={campaigns}
-              prefillLead={scriptPrefillLead}
-              onClearPrefill={() => setScriptPrefillLead(null)}
-            />
-          )}
+            {activeTab === 'campaigns' && (
+              <CampaignsView
+                uid={activeUid}
+                actorName={activeDisplayName}
+                lang={lang}
+                effectiveRole={effectiveRole}
+                campaigns={campaigns}
+                prefillLead={scriptPrefillLead}
+                onClearPrefill={() => setScriptPrefillLead(null)}
+              />
+            )}
 
-          {activeTab === 'pos' && (
-            <PosRetailView
-              uid={activeUid}
-              actorName={activeDisplayName}
-              lang={lang}
-              effectiveRole={effectiveRole}
-              products={products}
-              onRefreshProducts={refreshProducts}
-            />
-          )}
+            {activeTab === 'pos' && (
+              <PosRetailView
+                uid={activeUid}
+                actorName={activeDisplayName}
+                lang={lang}
+                effectiveRole={effectiveRole}
+                products={products}
+                onRefreshProducts={refreshProducts}
+                onOpenCustomerDisplay={() => setCustomerDisplayMode(true)}
+              />
+            )}
 
-          {activeTab === 'orders' && (
-            <OrdersView
-              uid={activeUid}
-              actorName={activeDisplayName}
-              lang={lang}
-              effectiveRole={effectiveRole}
-              orders={orders}
-              products={products}
-              onRefreshProducts={refreshProducts}
-              prefillLead={orderPrefillLead}
-              onClearPrefill={() => setOrderPrefillLead(null)}
-              openSlipScannerSignal={slipScannerSignal}
-              onOpenQuotePreview={(quoteId) => setPublicQuoteId(quoteId)}
-              onOpenCsatPreview={(params) => setPublicCsat(params)}
-              onOpenDealRoomPreview={(dealId) => setPublicDealId(dealId)}
-              onOpenB2BPreview={(code) => setPublicB2BCode(code)}
-              onOpenEContractPreview={(code) => setPublicEContractCode(code)}
-              onOpenClientHubPreview={(phone) => setPublicClientHubPhone(phone)}
-              defaultCogsPercent={targetConfig.defaultCogsPercent}
-            />
-          )}
+            {activeTab === 'orders' && (
+              <OrdersView
+                uid={activeUid}
+                actorName={activeDisplayName}
+                lang={lang}
+                effectiveRole={effectiveRole}
+                orders={orders}
+                products={products}
+                onRefreshProducts={refreshProducts}
+                prefillLead={orderPrefillLead}
+                onClearPrefill={() => setOrderPrefillLead(null)}
+                openSlipScannerSignal={slipScannerSignal}
+                onOpenQuotePreview={(quoteId) => setPublicQuoteId(quoteId)}
+                onOpenCsatPreview={(params) => setPublicCsat(params)}
+                onOpenDealRoomPreview={(dealId) => setPublicDealId(dealId)}
+                onOpenB2BPreview={(code) => setPublicB2BCode(code)}
+                onOpenEContractPreview={(code) => setPublicEContractCode(code)}
+                onOpenClientHubPreview={(phone) => setPublicClientHubPhone(phone)}
+                defaultCogsPercent={targetConfig.defaultCogsPercent}
+              />
+            )}
 
-          {activeTab === 'inventory' && (
-            <InventoryView
-              lang={lang}
-              effectiveRole={effectiveRole}
-              products={products}
-              onRefreshProducts={refreshProducts}
-            />
-          )}
+            {activeTab === 'inventory' && (
+              <InventoryView
+                lang={lang}
+                effectiveRole={effectiveRole}
+                products={products}
+                onRefreshProducts={refreshProducts}
+              />
+            )}
 
-          {activeTab === 'tasks' && <TasksView uid={activeUid} lang={lang} tasks={tasks} />}
+            {activeTab === 'tasks' && <TasksView uid={activeUid} lang={lang} tasks={tasks} />}
 
-          {activeTab === 'operations' && (
-            <OperationsWorkspaceView
-              lang={lang}
-              actorName={activeDisplayName}
-              effectiveRole={effectiveRole}
-              leads={leads}
-              orders={orders}
-              targetConfig={targetConfig}
-            />
-          )}
+            {activeTab === 'operations' && (
+              <OperationsWorkspaceView
+                lang={lang}
+                actorName={activeDisplayName}
+                effectiveRole={effectiveRole}
+                leads={leads}
+                orders={orders}
+                targetConfig={targetConfig}
+              />
+            )}
 
-          {activeTab === 'automation' && (
-            <AutomationHubView
-              uid={activeUid}
-              actorName={activeDisplayName}
-              lang={lang}
-              effectiveRole={effectiveRole}
-              leads={leads}
-              mediaAssets={mediaAssets}
-              orders={orders}
-              products={products}
-              onRefreshMedia={refreshMedia}
-              onSyncWebhooksNow={syncPendingWebhooks}
-              onOpenPublicPreview={(src) => {
-                setPublicSource(src || 'preview');
-                setPublicMode(true);
-              }}
-              onOpenBookingPreview={() => setPublicBookingMode(true)}
-              onOpenDocPreview={(docId, viewerName) =>
-                setPublicDoc({ docId, viewerName, source: 'preview' })
-              }
-              onOpenFormPreview={(formId) =>
-                setPublicOptInForm({ formId, utmSource: 'preview' })
-              }
-              onOpenECardPreview={(code) => setPublicECardCode(code)}
-            />
-          )}
+            {activeTab === 'automation' && (
+              <AutomationHubView
+                uid={activeUid}
+                actorName={activeDisplayName}
+                lang={lang}
+                effectiveRole={effectiveRole}
+                leads={leads}
+                mediaAssets={mediaAssets}
+                orders={orders}
+                products={products}
+                onRefreshMedia={refreshMedia}
+                onSyncWebhooksNow={syncPendingWebhooks}
+                onOpenPublicPreview={(src) => {
+                  setPublicSource(src || 'preview');
+                  setPublicMode(true);
+                }}
+                onOpenBookingPreview={() => setPublicBookingMode(true)}
+                onOpenDocPreview={(docId, viewerName) =>
+                  setPublicDoc({ docId, viewerName, source: 'preview' })
+                }
+                onOpenFormPreview={(formId) =>
+                  setPublicOptInForm({ formId, utmSource: 'preview' })
+                }
+                onOpenECardPreview={(code) => setPublicECardCode(code)}
+              />
+            )}
 
-          {activeTab === 'reports' && profile && security && (
-            <ReportsView
-              uid={activeUid}
-              lang={lang}
-              effectiveRole={effectiveRole}
-              profile={profile}
-              security={security}
-              leads={leads}
-              campaigns={campaigns}
-              orders={orders}
-              tasks={tasks}
-              products={products}
-              targetConfig={targetConfig}
-              onSaveTargetConfig={saveTargets}
-              onOpenTvWarRoom={() => setTvWarRoomOpen(true)}
-            />
-          )}
+            {activeTab === 'reports' && canViewReportsTab && profile && security && (
+              <ReportsView
+                uid={activeUid}
+                lang={lang}
+                effectiveRole={effectiveRole}
+                profile={profile}
+                security={security}
+                leads={leads}
+                campaigns={campaigns}
+                orders={orders}
+                tasks={tasks}
+                products={products}
+                targetConfig={targetConfig}
+                onSaveTargetConfig={saveTargets}
+                onOpenTvWarRoom={() => setTvWarRoomOpen(true)}
+              />
+            )}
 
-          {activeTab === 'settings' && profile && security && (
-            <SettingsView
-              uid={activeUid}
-              lang={lang}
-              theme={theme}
-              profile={profile}
-              security={security}
-              onChangeLang={handleSetLang}
-              onChangeTheme={handleSetTheme}
-              onTwoFactorStateChanged={(enabled, secret) => {
-                setProfile((prev) => (prev ? { ...prev, twoFactorEnabled: enabled } : prev));
-                setSecurity((prev) => (prev ? { ...prev, twoFactorSecret: secret } : prev));
-                setTwoFactorVerified(true);
-              }}
-            />
-          )}
+            {activeTab === 'settings' && profile && security && (
+              <SettingsView
+                uid={activeUid}
+                lang={lang}
+                theme={theme}
+                profile={profile}
+                security={security}
+                isSuperAdmin={isSuperAdmin}
+                onChangeLang={handleSetLang}
+                onChangeTheme={handleSetTheme}
+                onTwoFactorStateChanged={(enabled, secret) => {
+                  setProfile((prev) => (prev ? { ...prev, twoFactorEnabled: enabled } : prev));
+                  setSecurity((prev) => (prev ? { ...prev, twoFactorSecret: secret } : prev));
+                  setTwoFactorVerified(true);
+                }}
+                onAfterDemoReset={refreshProducts}
+              />
+            )}
+          </Suspense>
         </main>
       </div>
 
@@ -1729,29 +1958,59 @@ function KovaCRMWorkspace() {
           setSlipScannerSignal((s) => s + 1);
         }}
         onOpenClientHubPreview={(phone) => setPublicClientHubPhone(phone)}
+        onOpenDailyBrief={() => setDailyBriefOpen(true)}
+      />
+
+      {/* 1-Click Daily Closing Executive Brief Modal */}
+      {dailyBriefOpen && (
+        <Suspense fallback={null}>
+          <DailyClosingBriefModal
+            isOpen={dailyBriefOpen}
+            onClose={() => setDailyBriefOpen(false)}
+            orders={orders}
+            products={products}
+            actorName={activeDisplayName}
+          />
+        </Suspense>
+      )}
+
+      {/* 4-Digit Quick Screen Lock Overlay */}
+      <PrivacyAndLockOverlay
+        isLocked={screenLocked}
+        userName={activeDisplayName}
+        onUnlock={() => setScreenLocked(false)}
+        onCancelSetup={() => setScreenLocked(false)}
       />
 
       {/* Global Hands-Free Voice-to-CRM Modal */}
-      <VoiceToCrmModal
-        open={voiceCrmOpen}
-        uid={activeUid}
-        actorName={activeDisplayName}
-        lang={lang}
-        leads={leads}
-        products={products}
-        onClose={() => setVoiceCrmOpen(false)}
-        onRefreshProducts={refreshProducts}
-      />
+      {voiceCrmOpen && (
+        <Suspense fallback={null}>
+          <VoiceToCrmModal
+            open={voiceCrmOpen}
+            uid={activeUid}
+            actorName={activeDisplayName}
+            lang={lang}
+            leads={leads}
+            products={products}
+            onClose={() => setVoiceCrmOpen(false)}
+            onRefreshProducts={refreshProducts}
+          />
+        </Suspense>
+      )}
 
       {/* Fullscreen Live Office TV War-Room Overlay */}
-      <TvWarRoomOverlay
-        open={tvWarRoomOpen}
-        onClose={() => setTvWarRoomOpen(false)}
-        lang={lang}
-        leads={leads}
-        orders={orders}
-        monthlyTargetVnd={targetConfig.teamTargetVnd}
-      />
+      {tvWarRoomOpen && (
+        <Suspense fallback={null}>
+          <TvWarRoomOverlay
+            open={tvWarRoomOpen}
+            onClose={() => setTvWarRoomOpen(false)}
+            lang={lang}
+            leads={leads}
+            orders={orders}
+            monthlyTargetVnd={targetConfig.teamTargetVnd}
+          />
+        </Suspense>
+      )}
 
       {/* Floating Quick-Task Widget, Quick Utilities Dock & Offline Indicator */}
       <QuickTaskWidget

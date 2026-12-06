@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { signInWithPopup } from 'firebase/auth';
 import {
+  Check,
+  Copy,
   Eye,
   EyeOff,
   Globe,
@@ -54,7 +56,17 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [googleDomainBlocked, setGoogleDomainBlocked] = useState(false);
+  const [domainCopied, setDomainCopied] = useState(false);
   const [totpCode, setTotpCode] = useState('');
+  const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+
+  const copyCurrentHost = () => {
+    if (!currentHost || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    navigator.clipboard.writeText(currentHost).then(() => {
+      setDomainCopied(true);
+      setTimeout(() => setDomainCopied(false), 2000);
+    }).catch(() => {});
+  };
 
   // Member login / setup / registration fields
   const [identifier, setIdentifier] = useState('');
@@ -102,7 +114,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         setGoogleDomainBlocked(true);
         setError(
           lang === 'vi'
-            ? 'Tên miền hiện tại chưa được cấp phép Google Popup. Hãy dùng tab "Thành viên KovaCRM" để đăng nhập ngay trên mọi tên miền & thiết bị!'
+            ? 'Tên miền hiện tại chưa được cấp phép đăng nhập cửa sổ Google. Bạn có thể đăng nhập ngay bằng mục "Thành viên Kova" (hoạt động trên mọi tên miền & thiết bị) hoặc thêm tên miền bên dưới vào bảng điều khiển xác thực.'
             : 'This domain is not authorized for Google Popup sign-in. Switch to the Member Account tab to sign in immediately.'
         );
       } else {
@@ -229,7 +241,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       <header className="w-full max-w-6xl mx-auto px-6 py-5 flex items-center justify-between gap-8">
         <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
-          KovaCRM
+          Kova
         </span>
         <div className="flex items-center gap-3 shrink-0">
           <button
@@ -242,7 +254,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           <button
             onClick={onToggleTheme}
             className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors cursor-pointer"
-            aria-label="Toggle theme"
+            aria-label="Đổi giao diện sáng tối"
           >
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
@@ -254,7 +266,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           <div className="lg:col-span-6 space-y-6">
             <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-white text-balance leading-tight">
               {lang === 'vi'
-                ? 'Tìm kiếm khách hàng Zalo, Facebook, Instagram & chăm sóc chốt đơn tự động.'
+                ? 'Quản lý khách hàng, bán hàng đa kênh & vận hành cửa hàng tập trung.'
                 : 'Discover customers across Zalo, Facebook & Instagram and automate follow-up sales.'}
             </h1>
             <p className="text-base text-slate-600 dark:text-slate-400 leading-relaxed max-w-xl">
@@ -263,42 +275,42 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4 pt-2 border-t border-slate-200 dark:border-slate-800 text-sm">
               <div>
                 <p className="font-medium text-slate-900 dark:text-white">
-                  {lang === 'vi' ? 'Hệ thống Thành viên & Phân đội Sales' : 'Member Accounts & Sales Squads'}
+                  {lang === 'vi' ? 'Tài khoản Thành viên & Phân quyền 3 cấp' : 'Member Accounts & 3-Tier Roles'}
                 </p>
                 <p className="text-slate-500 dark:text-slate-400 mt-0.5 text-xs">
                   {lang === 'vi'
-                    ? 'Đăng nhập bằng tài khoản nội bộ hoặc Google trên mọi tên miền, phân quyền Quản lý / Nhân viên chặt chẽ.'
-                    : 'Sign in via internal member account or Google on any domain with strict manager/staff access control.'}
+                    ? 'Đăng nhập bằng tài khoản nội bộ trên mọi tên miền, phân quyền Quản trị viên / Quản lý / Nhân viên chặt chẽ.'
+                    : 'Sign in via internal member account or Google on any domain with strict Admin/Manager/Staff access control.'}
                 </p>
               </div>
               <div>
                 <p className="font-medium text-slate-900 dark:text-white">
-                  {lang === 'vi' ? 'AI Voice Chốt Đơn & Quét Camera' : 'AI Voice-to-CRM & Vision Scanner'}
+                  {lang === 'vi' ? 'Ghi nhận giọng nói & Quét máy ảnh' : 'Voice-to-CRM & Vision Scanner'}
                 </p>
                 <p className="text-slate-500 dark:text-slate-400 mt-0.5 text-xs">
                   {lang === 'vi'
-                    ? 'Đọc giọng nói tạo đơn tức thì, quét danh thiếp / hóa đơn giấy / kệ hàng và chấm điểm Sales.'
-                    : 'Create leads & orders by voice, scan business cards/invoices/shelves, and coach reps with AI.'}
+                    ? 'Đọc giọng nói tạo đơn tức thì, quét danh thiếp, hóa đơn giấy và kiểm kê kệ hàng nhanh chóng.'
+                    : 'Create leads & orders by voice, scan business cards/invoices/shelves, and track sales.'}
                 </p>
               </div>
               <div>
                 <p className="font-medium text-slate-900 dark:text-white">
-                  {lang === 'vi' ? 'Kịch bản AI & Thanh toán VietQR' : 'AI Playbooks & VietQR Payments'}
+                  {lang === 'vi' ? 'Kịch bản chăm sóc & Thanh toán QR' : 'Follow-up Playbooks & VietQR Payments'}
                 </p>
                 <p className="text-slate-500 dark:text-slate-400 mt-0.5 text-xs">
                   {lang === 'vi'
-                    ? 'Tự tạo chuỗi follow-up chốt deal, mã VietQR / MoMo / Visa, danh thiếp NFC và cổng sỉ B2B.'
+                    ? 'Tự động lên chuỗi chăm sóc chốt đơn, tạo mã chuyển khoản nhanh, danh thiếp điện tử và cổng đặt sỉ.'
                     : 'Generate follow-up scripts, VietQR/MoMo/Visa codes, digital NFC e-Cards, and B2B portals.'}
                 </p>
               </div>
               <div>
                 <p className="font-medium text-slate-900 dark:text-white">
-                  {lang === 'vi' ? 'Đa thiết bị & Ngoại tuyến PWA' : 'Cross-Device & Offline PWA'}
+                  {lang === 'vi' ? 'Đa thiết bị & Làm việc ngoại tuyến' : 'Cross-Device & Offline PWA'}
                 </p>
                 <p className="text-slate-500 dark:text-slate-400 mt-0.5 text-xs">
                   {lang === 'vi'
-                    ? 'Tối ưu thao tác một tay trên Mobile, đồng bộ mượt mà cho Sales thị trường & TV War-Room.'
-                    : 'Thumb-zone mobile experience, field sales GPS check-in, and live office TV War-Room.'}
+                    ? 'Tối ưu thao tác một tay trên điện thoại, đồng bộ mượt mà cho nhân viên thị trường và màn hình điều hành.'
+                    : 'Thumb-zone mobile experience, field sales GPS check-in, and live office display.'}
                 </p>
               </div>
             </div>
@@ -323,7 +335,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                       }`}
                     >
                       <KeyRound className="w-3.5 h-3.5" />
-                      <span>{lang === 'vi' ? 'Thành viên KovaCRM' : 'Member Account'}</span>
+                      <span>{lang === 'vi' ? 'Thành viên Kova' : 'Member Account'}</span>
                     </button>
                     <button
                       type="button"
@@ -343,24 +355,47 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   </div>
 
                   {error && (
-                    <div className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/50 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300 space-y-2">
-                      <p>{error}</p>
+                    <div className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/50 px-3.5 py-3 text-xs text-red-700 dark:text-red-300 space-y-2.5">
+                      <p className="leading-relaxed">{error}</p>
                       {googleDomainBlocked && authTab === 'google' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAuthTab('member');
-                            setError('');
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 dark:bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
-                        >
-                          <KeyRound className="w-3 h-3" />
-                          <span>
-                            {lang === 'vi'
-                              ? 'Chuyển sang Đăng nhập Thành viên'
-                              : 'Switch to Member Login'}
-                          </span>
-                        </button>
+                        <div className="space-y-2.5 pt-1 border-t border-red-200/70 dark:border-red-900/50">
+                          {currentHost && (
+                            <div className="rounded-md bg-white/90 dark:bg-slate-900/80 border border-red-200/80 dark:border-red-900/50 px-2.5 py-2 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-mono-num text-[11px] font-semibold text-slate-800 dark:text-slate-100 break-all">
+                                  {currentHost}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={copyCurrentHost}
+                                  className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 shrink-0 cursor-pointer"
+                                >
+                                  {domainCopied ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                                  <span>{domainCopied ? 'Đã chép' : 'Chép tên miền'}</span>
+                                </button>
+                              </div>
+                              <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                                Cách bật Google cho tên miền này: mở Firebase Console (dự án <span className="font-mono-num font-semibold">gen-lang-client-0262160819</span>) → Authentication → Settings → Authorized domains → Add domain → dán tên miền trên.
+                              </p>
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAuthTab('member');
+                              setError('');
+                              setGoogleDomainBlocked(false);
+                            }}
+                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 dark:bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-blue-500 cursor-pointer"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                            <span>
+                              {lang === 'vi'
+                                ? 'Dùng tài khoản Thành viên Kova ngay (không cần cấp phép tên miền)'
+                                : 'Use Member Account Now'}
+                            </span>
+                          </button>
+                        </div>
                       )}
                     </div>
                   )}
@@ -499,7 +534,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                           </h2>
                           <p className="text-xs text-slate-500 dark:text-slate-400">
                             {lang === 'vi'
-                              ? 'Nhập tên đăng nhập, Email hoặc Số điện thoại nội bộ để truy cập KovaCRM.'
+                              ? 'Nhập tên đăng nhập, thư điện tử hoặc số điện thoại nội bộ để truy cập Kova.'
                               : 'Sign in with your internal username, email, or phone number.'}
                           </p>
                         </div>
@@ -584,8 +619,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                           </h2>
                           <p className="text-xs text-slate-500 dark:text-slate-400">
                             {lang === 'vi'
-                              ? 'Tài khoản đăng ký mới sẽ mặc định là Nhân viên Sales. Quản lý có thể nâng quyền hoặc phân đội trong Cài đặt.'
-                              : 'Self-registered accounts start with Staff permissions. Managers can adjust roles & squads in Settings.'}
+                              ? 'Tài khoản đăng ký mới sẽ mặc định là Nhân viên kinh doanh. Quản trị viên có thể nâng quyền hoặc phân đội trong Cài đặt.'
+                              : 'Self-registered accounts start with Staff permissions. Admins can adjust roles & squads in Settings.'}
                           </p>
                         </div>
 

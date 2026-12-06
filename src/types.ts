@@ -581,6 +581,17 @@ export interface StaffPermissionConfig {
   updatedAt: string;
 }
 
+export interface AdminPolicyConfig {
+  managerCanManageAccounts: boolean;
+  managerCanManagePermissions: boolean;
+  managerCanBackupRestore: boolean;
+  managerCanResetDemo: boolean;
+  managerCanViewReports: boolean;
+  managerCanApproveFinance: boolean;
+  adminEmails: string[];
+  updatedAt: string;
+}
+
 export interface ShiftAttendanceRecord {
   id: string;
   staffName: string;
@@ -1335,6 +1346,7 @@ export interface MemberAccountRecord {
   email: string;
   phone: string;
   role: UserRole;
+  isSuperAdmin?: boolean;
   squadCode: string;
   active: boolean;
   language: Language;
@@ -1352,6 +1364,7 @@ export interface MemberSessionUser {
   email: string;
   phone: string;
   role: UserRole;
+  isSuperAdmin?: boolean;
   squadCode: string;
   language: Language;
   theme: ThemeMode;
@@ -2106,5 +2119,115 @@ export interface StaffAdvanceRecord {
   reconciledAt?: string;
 }
 
+export type SerialStatus = 'in_stock' | 'sold' | 'warranty' | 'returned';
 
+export interface SerialNumberRecord {
+  id: string;
+  serialCode: string;
+  productId?: string;
+  sku: string;
+  productName: string;
+  batchCode?: string;
+  costPriceVnd: number;
+  status: SerialStatus;
+  customerName?: string;
+  customerPhone?: string;
+  orderCode?: string;
+  soldAt?: string;
+  warrantyMonths: number;
+  warrantyUntil?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
+export interface DepositPaymentEntry {
+  id: string;
+  amountVnd: number;
+  method: 'cash' | 'transfer';
+  note: string;
+  paidAt: string;
+  actorName: string;
+}
+
+export interface DepositOrderRecord {
+  id: string;
+  depositCode: string;
+  customerName: string;
+  customerPhone: string;
+  itemsSummary: string;
+  totalValueVnd: number;
+  depositPaidVnd: number;
+  expectedPickupDate: string;
+  status: 'holding' | 'completed' | 'cancelled';
+  notes: string;
+  payments: DepositPaymentEntry[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupplierPayablePayment {
+  id: string;
+  amountVnd: number;
+  channel: 'cash' | 'bank';
+  note: string;
+  paidAt: string;
+  actorName: string;
+}
+
+export interface SupplierPayableRecord {
+  id: string;
+  payableCode: string;
+  supplierName: string;
+  supplierPhone?: string;
+  invoiceRef: string;
+  totalAmountVnd: number;
+  paidAmountVnd: number;
+  dueDate: string;
+  notes: string;
+  status: 'unpaid' | 'partial' | 'paid';
+  payments: SupplierPayablePayment[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PosExchangeLine {
+  productId?: string;
+  sku: string;
+  name: string;
+  qty: number;
+  unitPriceVnd: number;
+}
+
+export interface PosExchangeRecord {
+  id: string;
+  exchangeCode: string;
+  originalReceiptCode: string;
+  customerName: string;
+  customerPhone: string;
+  returnedItems: PosExchangeLine[];
+  replacementItems: PosExchangeLine[];
+  returnedTotalVnd: number;
+  replacementTotalVnd: number;
+  netDifferenceVnd: number; // >0 customer pays more, <0 store refunds
+  paymentMethod: 'cash' | 'transfer';
+  reason: string;
+  actorName: string;
+  createdAt: string;
+}
+
+export interface CustomerDisplayPayload {
+  storeName: string;
+  cashierName: string;
+  status: 'idle' | 'checkout' | 'paid';
+  items: Array<{ name: string; qty: number; unitPrice: number; lineTotal: number }>;
+  subtotalVnd: number;
+  discountVnd: number;
+  grandTotalVnd: number;
+  paymentMethod: 'cash' | 'vietqr' | 'card';
+  qrImageUrl?: string;
+  bankInfo?: string;
+  receiptCode?: string;
+  updatedAt: string;
+}

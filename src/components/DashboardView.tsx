@@ -15,6 +15,7 @@ import {
   CheckSquare,
   Clock,
   Database,
+  FileBarChart2,
   Loader2,
   PackageX,
   RefreshCw,
@@ -48,6 +49,7 @@ import { getSocialLookupUrls } from '../utils/phoneUtils';
 import { useOfflineSyncQueue } from '../utils/offlineSyncQueue';
 import { VoiceAssistantBar } from './VoiceAssistantBar';
 import { DailySalesSprintBar } from './DailySalesSprintBar';
+import { StoreLaunchOnboardingCard } from './StoreLaunchOnboardingCard';
 
 interface DashboardViewProps {
   uid: string;
@@ -61,10 +63,12 @@ interface DashboardViewProps {
   targetConfig: MonthlyTargetConfig;
   onSaveTargetConfig: (next: MonthlyTargetConfig) => Promise<void>;
   onNavigate: (tab: string) => void;
+  onJumpTo?: (tab: string, subTab?: string) => void;
   onSearchLead: (query: string) => void;
   onLoadSample: () => Promise<void>;
   loadingSample: boolean;
   onOpenTvWarRoom?: () => void;
+  onOpenDailyBrief?: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -79,10 +83,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   targetConfig,
   onSaveTargetConfig,
   onNavigate,
+  onJumpTo,
   onSearchLead,
   onLoadSample,
   loadingSample,
   onOpenTvWarRoom,
+  onOpenDailyBrief,
 }) => {
   const t = getT(lang);
 
@@ -376,6 +382,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           ) : (
             <>
+              {onOpenDailyBrief && (
+                <button
+                  type="button"
+                  onClick={onOpenDailyBrief}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  <FileBarChart2 className="w-3.5 h-3.5" />
+                  <span>Bản tin Chốt ngày</span>
+                </button>
+              )}
               {onOpenTvWarRoom && (
                 <button
                   type="button"
@@ -420,6 +436,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         targetConfig={targetConfig}
         onNavigate={onNavigate}
         onSearchLead={onSearchLead}
+      />
+
+      {/* New Store Launch Onboarding Checklist */}
+      <StoreLaunchOnboardingCard
+        lang={lang}
+        products={products}
+        orders={orders}
+        onJumpTo={(tab, subTab) => {
+          if (onJumpTo) {
+            onJumpTo(tab, subTab);
+          } else {
+            onNavigate(tab);
+          }
+        }}
       />
 
       {/* Daily Sales Sprint Timer (25m Pomodoro + Outreach Quota + Confetti) */}

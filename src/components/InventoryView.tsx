@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Barcode,
   Boxes,
   CalendarClock,
   Coins,
+  Cpu,
   Edit3,
   Gift,
   Layers,
@@ -34,7 +36,14 @@ import { ConsignmentPanel } from './ConsignmentPanel';
 import { ProductBundlesPanel } from './ProductBundlesPanel';
 import { BatchExpiryPanel } from './BatchExpiryPanel';
 import { SlowStockCapitalPanel } from './SlowStockCapitalPanel';
+import { BarcodeLabelPrinterPanel } from './BarcodeLabelPrinterPanel';
+import { SerialNumberTrackerPanel } from './SerialNumberTrackerPanel';
 import { useStaffPermissions } from '../utils/staffPermissions';
+import {
+  consumePendingSubTab,
+  QUICK_JUMP_EVENT,
+  type QuickJumpTarget,
+} from '../utils/quickJump';
 
 interface InventoryViewProps {
   lang: Language;
@@ -52,6 +61,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const perms = useStaffPermissions(effectiveRole);
   const [invTab, setInvTab] = useState<
     | 'stock'
+    | 'barcode_labels'
+    | 'serials'
     | 'bundles'
     | 'lot_expiry'
     | 'slow_stock'
@@ -65,6 +76,41 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     | 'warehouses'
   >('stock');
   const [expiringBatchesCount, setExpiringBatchesCount] = useState(0);
+
+  useEffect(() => {
+    const applySub = (sub?: string) => {
+      if (!sub) return;
+      const valid = new Set([
+        'stock',
+        'barcode_labels',
+        'serials',
+        'bundles',
+        'lot_expiry',
+        'slow_stock',
+        'pricelists',
+        'promotions',
+        'suppliers',
+        'forecast',
+        'consignment',
+        'ai_scan',
+        'stocktake',
+        'warehouses',
+      ]);
+      if (valid.has(sub)) {
+        setInvTab(sub as typeof invTab);
+      }
+    };
+    const pending = consumePendingSubTab('inventory');
+    if (pending?.subTab) applySub(pending.subTab);
+    const onJump = (e: Event) => {
+      const detail = (e as CustomEvent<QuickJumpTarget>).detail;
+      if (detail?.tab === 'inventory' && detail.subTab) {
+        applySub(detail.subTab);
+      }
+    };
+    window.addEventListener(QUICK_JUMP_EVENT, onJump);
+    return () => window.removeEventListener(QUICK_JUMP_EVENT, onJump);
+  }, []);
 
   useEffect(() => {
     fetch('/api/inventory/batches')
@@ -399,6 +445,30 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           <Coins className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
           <span>{lang === 'vi' ? 'Tồn lâu & Xả vốn' : 'Slow Stock & Capital'}</span>
         </button>
+        <button
+          type="button"
+          onClick={() => setInvTab('barcode_labels')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            invTab === 'barcode_labels'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Barcode className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+          <span>In tem mã vạch</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setInvTab('serials')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            invTab === 'serials'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Cpu className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+          <span>Sổ số sê-ri / định danh</span>
+        </button>
       </div>
 
       {invTab === 'pricelists' && (
@@ -473,6 +543,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         <SlowStockCapitalPanel
           lang={lang}
           actorName={effectiveRole === 'manager' ? 'Quản lý kho' : 'Thủ kho'}
+          products={products}
+        />
+      )}
+
+      {invTab === 'barcode_labels' && (
+        <BarcodeLabelPrinterPanel lang={lang} products={products} />
+      )}
+
+      {invTab === 'serials' && (
+        <SerialNumberTrackerPanel
+          lang={lang}
+          effectiveRole={effectiveRole}
           products={products}
         />
       )}

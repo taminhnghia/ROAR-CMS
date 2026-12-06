@@ -1,13 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Banknote,
+  Barcode,
   BarChart3,
+  BookmarkCheck,
   Boxes,
   Briefcase,
+  Building2,
   CalendarClock,
+  Coins,
   Command,
+  Cpu,
+  FileBarChart2,
+  Gift,
+  HandCoins,
   LayoutDashboard,
   MessageSquareText,
+  MonitorCog,
+  Radio,
+  Rocket,
   ScanLine,
   Search,
   Settings,
@@ -16,11 +28,13 @@ import {
   ShoppingCart,
   Smartphone,
   Users,
+  Wallet,
   X,
   Zap,
 } from 'lucide-react';
 import { formatCurrency } from '../i18n';
 import type { Language, Lead, Order, ProductItem, TaskReminder, UserRole, WarrantyRecord } from '../types';
+import { emitSubTabJump, type QuickJumpTarget } from '../utils/quickJump';
 
 interface CommandPaletteModalProps {
   open: boolean;
@@ -35,6 +49,7 @@ interface CommandPaletteModalProps {
   onSelectLeadSearch: (query: string) => void;
   onTriggerSlipScanner: () => void;
   onOpenClientHubPreview?: (phone: string) => void;
+  onOpenDailyBrief?: () => void;
 }
 
 interface PaletteResult {
@@ -42,6 +57,7 @@ interface PaletteResult {
   group: string;
   title: string;
   subtitle: string;
+  keywords?: string;
   icon: React.ComponentType<{ className?: string }>;
   run: () => void;
 }
@@ -59,6 +75,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onSelectLeadSearch,
   onTriggerSlipScanner,
   onOpenClientHubPreview,
+  onOpenDailyBrief,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
@@ -79,152 +96,288 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
   }, [open]);
 
+  const jumpTo = (target: QuickJumpTarget) => {
+    onNavigate(target.tab);
+    if (target.subTab) {
+      emitSubTabJump(target);
+    }
+    onClose();
+  };
+
   const results = useMemo<PaletteResult[]>(() => {
     const q = query.trim().toLowerCase();
     const list: PaletteResult[] = [];
+    const isVi = lang === 'vi';
 
-    // Quick Actions & Navigation
     const actions: PaletteResult[] = [
       {
         id: 'act_slip',
-        group: lang === 'vi' ? 'Thao tác nhanh' : 'Quick Actions',
-        title: lang === 'vi' ? 'AI Quét ảnh Bill chuyển khoản' : 'AI Scan Bank Payment Slip',
-        subtitle: lang === 'vi' ? 'Dán ảnh bill từ Zalo để gạch nợ tự động' : 'Paste transfer screenshot to reconcile',
+        group: isVi ? 'Thao tác nhanh' : 'Quick Actions',
+        title: isVi ? 'Quét ảnh biên lai chuyển khoản tự động' : 'AI Scan Bank Payment Slip',
+        subtitle: isVi ? 'Dán ảnh chuyển khoản từ Zalo để đối soát gạch nợ' : 'Paste transfer screenshot to reconcile',
+        keywords: 'bill bien lai chuyen khoan gach no quet anh',
         icon: ScanLine,
         run: () => {
           onClose();
           onTriggerSlipScanner();
         },
       },
-      {
-        id: 'nav_dashboard',
-        group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-        title: lang === 'vi' ? 'Tổng quan & Mục tiêu OKR' : 'Dashboard & Monthly OKR',
-        subtitle: 'Dashboard · Run-Rate · Funnel',
-        icon: LayoutDashboard,
-        run: () => {
-          onNavigate('dashboard');
-          onClose();
-        },
-      },
-      {
-        id: 'nav_leads',
-        group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-        title: lang === 'vi' ? 'Khách hàng, Kanban & Hồ sơ 360°' : 'Leads, Kanban & Customer 360°',
-        subtitle: `${leads.length} leads`,
-        icon: Users,
-        run: () => {
-          onNavigate('leads');
-          onClose();
-        },
-      },
-      {
-        id: 'nav_pos',
-        group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-        title: lang === 'vi' ? 'POS Bán lẻ tại quầy & In bill K80' : 'Retail POS & K80 Thermal Receipt',
-        subtitle: 'Barcode · VietQR · Held Carts · Offline Queue',
-        icon: ShoppingCart,
-        run: () => {
-          onNavigate('pos');
-          onClose();
-        },
-      },
-      {
-        id: 'nav_orders',
-        group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-        title: lang === 'vi' ? 'Đơn hàng, Công nợ, Sổ quỹ P&L & Bảo hành' : 'Orders, AR Credit, Cashflow P&L & Warranty',
-        subtitle: `${orders.length} orders · VietQR · e-Invoice · Serial QR`,
-        icon: ShoppingBag,
-        run: () => {
-          onNavigate('orders');
-          onClose();
-        },
-      },
-      {
-        id: 'nav_inventory',
-        group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-        title: lang === 'vi' ? 'Kho hàng, PO NCC, Đa kho & Lô FEFO' : 'Inventory, PO, Multi-Warehouse & FEFO',
-        subtitle: `${products.length} SKUs`,
-        icon: Boxes,
-        run: () => {
-          onNavigate('inventory');
-          onClose();
-        },
-      },
-      {
-        id: 'nav_operations',
-        group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-        title: lang === 'vi' ? 'Điều hành, Phân đội Sales DMS & Bảng lương' : 'Operations, Sales Squads & Payroll',
-        subtitle: 'Projects · SOP · OKR · Payroll',
-        icon: Briefcase,
-        run: () => {
-          onNavigate('operations');
-          onClose();
-        },
-      },
-      {
-        id: 'nav_campaigns',
-        group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-        title: lang === 'vi' ? 'Chiến dịch & Kịch bản AI' : 'Campaigns & AI Scripts',
-        subtitle: lang === 'vi' ? 'Kịch bản bán hàng AI · Trợ lý xử lý từ chối' : 'AI Sales Scripts · Objection Copilot',
-        icon: MessageSquareText,
-        run: () => {
-          onNavigate('campaigns');
-          onClose();
-        },
-      },
-      {
-        id: 'nav_tasks',
-        group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-        title: lang === 'vi' ? 'Lịch nhắc việc & Lịch Google' : 'Tasks & Google Calendar',
-        subtitle: `${tasks.filter((t) => !t.completed).length} ${lang === 'vi' ? 'việc đang chờ' : 'pending'}`,
-        icon: CalendarClock,
-        run: () => {
-          onNavigate('tasks');
-          onClose();
-        },
-      },
-      {
-        id: 'nav_automation',
-        group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-        title: lang === 'vi' ? 'Tự động hóa, Chăm lại khách cũ & Kết nối sự kiện' : 'Automation, RFM Win-Back & Webhooks',
-        subtitle: lang === 'vi' ? 'Chăm sóc định kỳ · Cam kết phản hồi · Hạng thành viên' : 'Drip · SLA · RFM · Loyalty',
-        icon: Zap,
-        run: () => {
-          onNavigate('automation');
-          onClose();
-        },
-      },
-      ...(effectiveRole === 'manager'
+      ...(onOpenDailyBrief
         ? [
             {
-              id: 'nav_reports',
-              group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-              title: lang === 'vi' ? 'Báo cáo Lợi nhuận, Hiệu suất & Nhật ký kiểm soát' : 'Profit Reports, KPI & Audit Log',
-              subtitle: lang === 'vi' ? 'Giá vốn · Hoa hồng · Nhật ký kiểm soát' : 'COGS · Commission · Audit Log',
-              icon: BarChart3,
+              id: 'act_daily_brief',
+              group: 'Thao tác nhanh',
+              title: 'Bản tin Chốt ngày 1 chạm gửi Ban Giám đốc',
+              subtitle: 'Sao chép báo cáo chốt ngày và tải ảnh tổng kết (.png)',
+              keywords: 'ban tin chot ngay bao cao giam doc tong ket anh png',
+              icon: FileBarChart2,
               run: () => {
-                onNavigate('reports');
                 onClose();
+                onOpenDailyBrief();
               },
             },
           ]
         : []),
       {
+        id: 'sub_barcode_labels',
+        group: 'Nhảy nhanh chức năng',
+        title: 'In tem mã vạch & nhãn giá dán sản phẩm hàng loạt',
+        subtitle: 'Kho hàng · Hỗ trợ tem cuộn 35×22, 50×30 và giấy dán A4',
+        keywords: 'in tem ma vach nhan gia san pham dan tem',
+        icon: Barcode,
+        run: () => jumpTo({ tab: 'inventory', subTab: 'barcode_labels' }),
+      },
+      {
+        id: 'sub_serials',
+        group: 'Nhảy nhanh chức năng',
+        title: 'Sổ theo dõi số sê-ri / mã định danh từng máy',
+        subtitle: 'Kho hàng · Tra cứu bảo hành, trạng thái tồn kho và khách đã mua',
+        keywords: 'so se ri imei ma dinh danh bao hanh may moc',
+        icon: Cpu,
+        run: () => jumpTo({ tab: 'inventory', subTab: 'serials' }),
+      },
+      {
+        id: 'sub_deposits',
+        group: 'Nhảy nhanh chức năng',
+        title: 'Sổ đặt cọc & giữ hàng đặt trước',
+        subtitle: 'Đơn hàng · Theo dõi tiền cọc nhiều đợt và ngày hẹn bàn giao',
+        keywords: 'so dat coc giu hang dat truoc thu them ban giao',
+        icon: BookmarkCheck,
+        run: () => jumpTo({ tab: 'orders', subTab: 'deposits', orderGroup: 'commerce' }),
+      },
+      {
+        id: 'sub_supplier_payables',
+        group: 'Nhảy nhanh chức năng',
+        title: 'Sổ công nợ phải trả Nhà cung cấp & Xưởng sản xuất',
+        subtitle: 'Đơn hàng · Theo dõi hạn trả nợ, cảnh báo quá hạn và chi trả sổ quỹ',
+        keywords: 'cong no phai tra nha cung cap xuong san xuat tra no',
+        icon: Building2,
+        run: () => jumpTo({ tab: 'orders', subTab: 'supplier_payables', orderGroup: 'finance' }),
+      },
+      // Direct deep-jump shortcuts to high-value sub-modules
+      {
+        id: 'sub_live',
+        group: isVi ? 'Nhảy nhanh chức năng' : 'Direct Feature Jump',
+        title: isVi ? 'Phiên bán hàng trực tiếp & Giữ suất kho' : 'Live Selling Session Hub',
+        subtitle: isVi ? 'Đơn hàng · Chốt mã nhanh M1, M2 và giữ suất chống hụt kho' : 'Orders · Live claim timer & stock lock',
+        keywords: 'live ban truc tiep giu suat chot don m1 m2',
+        icon: Radio,
+        run: () => jumpTo({ tab: 'orders', subTab: 'live_sessions', orderGroup: 'commerce' }),
+      },
+      {
+        id: 'sub_bundles',
+        group: isVi ? 'Nhảy nhanh chức năng' : 'Direct Feature Jump',
+        title: isVi ? 'Bộ sản phẩm gộp & Định mức thành phần' : 'Product Bundles & BOM',
+        subtitle: isVi ? 'Kho hàng · Tự tính giá vốn bộ và trừ kho thành phần' : 'Inventory · Bundle cost & child deduction',
+        keywords: 'bo san pham gop combo dinh muc thanh phan',
+        icon: Gift,
+        run: () => jumpTo({ tab: 'inventory', subTab: 'bundles' }),
+      },
+      {
+        id: 'sub_lot_expiry',
+        group: isVi ? 'Nhảy nhanh chức năng' : 'Direct Feature Jump',
+        title: isVi ? 'Số lô, Hạn sử dụng & Ưu tiên xuất trước' : 'Lot & Expiry Tracking',
+        subtitle: isVi ? 'Kho hàng · Cảnh báo cận hạn 30/60 ngày' : 'Inventory · 30/60-day expiry warnings',
+        keywords: 'so lo han su dung can han het han xuat truoc',
+        icon: CalendarClock,
+        run: () => jumpTo({ tab: 'inventory', subTab: 'lot_expiry' }),
+      },
+      {
+        id: 'sub_slow_stock',
+        group: isVi ? 'Nhảy nhanh chức năng' : 'Direct Feature Jump',
+        title: isVi ? 'Hàng tồn lâu ngày & Giải phóng vốn' : 'Slow Stock & Capital Recovery',
+        subtitle: isVi ? 'Kho hàng · Tính mức giảm xả kho an toàn không lỗ vốn' : 'Inventory · Safe clearance pricing',
+        keywords: 'ton lau ngay xa kho xa von giai phong von giam gia',
+        icon: Coins,
+        run: () => jumpTo({ tab: 'inventory', subTab: 'slow_stock' }),
+      },
+      {
+        id: 'sub_collaborators',
+        group: isVi ? 'Nhảy nhanh chức năng' : 'Direct Feature Jump',
+        title: isVi ? 'Sổ quyết toán Hoa hồng Cộng tác viên' : 'Collaborator Commissions',
+        subtitle: isVi ? 'Đơn hàng · Tính hoa hồng và chi trả vào Sổ quỹ' : 'Orders · Track & settle commissions',
+        keywords: 'hoa hong cong tac vien ctv nguoi gioi thieu quyet toan',
+        icon: HandCoins,
+        run: () => jumpTo({ tab: 'orders', subTab: 'collaborators', orderGroup: 'finance' }),
+      },
+      {
+        id: 'sub_cashflow',
+        group: isVi ? 'Nhảy nhanh chức năng' : 'Direct Feature Jump',
+        title: isVi ? 'Sổ quỹ Thu chi & Báo cáo Lãi lỗ' : 'Cashflow & Profit Ledger',
+        subtitle: isVi ? 'Đơn hàng · Dòng tiền thực thu, thực chi và công nợ' : 'Orders · Cashflow & P&L',
+        keywords: 'so quy thu chi dong tien lai lo cong no',
+        icon: Wallet,
+        run: () => jumpTo({ tab: 'orders', subTab: 'cashflow', orderGroup: 'finance' }),
+      },
+      {
+        id: 'sub_fixed_assets',
+        group: isVi ? 'Nhảy nhanh chức năng' : 'Direct Feature Jump',
+        title: isVi ? 'Tài sản cố định, Khấu hao & Lịch bảo trì' : 'Fixed Assets & Maintenance',
+        subtitle: isVi ? 'Vận hành · Thiết bị cửa hàng, giá trị còn lại & chi phí sửa chữa' : 'Operations · Equipment & maintenance',
+        keywords: 'tai san co dinh khau hao bao tri may moc thiet bi',
+        icon: MonitorCog,
+        run: () => jumpTo({ tab: 'operations', subTab: 'fixed_assets' }),
+      },
+      {
+        id: 'sub_staff_advances',
+        group: isVi ? 'Nhảy nhanh chức năng' : 'Direct Feature Jump',
+        title: isVi ? 'Tạm ứng & Hoàn ứng nhân viên đi thị trường' : 'Staff Field Advances',
+        subtitle: isVi ? 'Vận hành · Duyệt chi tạm ứng và đối chiếu chứng từ hoàn ứng' : 'Operations · Advance approvals & reconciliation',
+        keywords: 'tam ung hoan ung nhan vien thi truong chung tu',
+        icon: Banknote,
+        run: () => jumpTo({ tab: 'operations', subTab: 'staff_advances' }),
+      },
+      {
+        id: 'sub_payroll',
+        group: isVi ? 'Nhảy nhanh chức năng' : 'Direct Feature Jump',
+        title: isVi ? 'Bảng lương & Phiếu lương nhân sự' : 'Payroll & Payslips',
+        subtitle: isVi ? 'Vận hành · Chấm công, thưởng doanh số và in phiếu lương' : 'Operations · Monthly payroll',
+        keywords: 'bang luong phieu luong cham cong thuong',
+        icon: Wallet,
+        run: () => jumpTo({ tab: 'operations', subTab: 'payroll' }),
+      },
+      {
+        id: 'sub_release',
+        group: isVi ? 'Nhảy nhanh chức năng' : 'Direct Feature Jump',
+        title: isVi ? 'Kiểm tra Sẵn sàng Phát hành, Sao lưu & Dọn dữ liệu mẫu' : 'Release Readiness, Snapshots & Demo Reset',
+        subtitle: isVi ? 'Cài đặt · Trạng thái kết nối, bản dự phòng & sổ tay nhân viên mới' : 'Settings · Launch checks & handbook',
+        keywords: 'phat hanh sao luu khoi phuc don du lieu mau xoa mau so tay huong dan',
+        icon: Rocket,
+        run: () => jumpTo({ tab: 'settings' }),
+      },
+      // Main Navigation Views
+      {
+        id: 'nav_dashboard',
+        group: isVi ? 'Phân hệ chính' : 'Main Sections',
+        title: isVi ? 'Tổng quan kinh doanh & Tiến độ mục tiêu' : 'Business Overview & Goals',
+        subtitle: isVi ? 'Doanh thu · Đơn hàng · Danh sách khai trương cửa hàng' : 'Revenue · Orders · Launch checklist',
+        keywords: 'tong quan trang chu doanh thu',
+        icon: LayoutDashboard,
+        run: () => jumpTo({ tab: 'dashboard' }),
+      },
+      {
+        id: 'nav_leads',
+        group: isVi ? 'Phân hệ chính' : 'Main Sections',
+        title: isVi ? 'Khách hàng, Bảng tiến độ & Hồ sơ toàn diện' : 'Customers & Pipeline',
+        subtitle: `${leads.length} ${isVi ? 'khách hàng' : 'customers'}`,
+        keywords: 'khach hang ho so dien thoai',
+        icon: Users,
+        run: () => jumpTo({ tab: 'leads' }),
+      },
+      {
+        id: 'nav_pos',
+        group: isVi ? 'Phân hệ chính' : 'Main Sections',
+        title: isVi ? 'Bán hàng tại quầy & In hóa đơn nhiệt' : 'Retail Counter & Thermal Receipt',
+        subtitle: isVi ? 'Quét mã vạch · Mã QR thanh toán · Giữ đơn tạm' : 'Barcode · Payment QR · Held carts',
+        keywords: 'ban tai quay thu ngan in hoa don ma vach',
+        icon: ShoppingCart,
+        run: () => jumpTo({ tab: 'pos' }),
+      },
+      {
+        id: 'nav_orders',
+        group: isVi ? 'Phân hệ chính' : 'Main Sections',
+        title: isVi ? 'Đơn hàng, Công nợ, Giao vận & Bảo hành' : 'Orders, Receivables & Warranty',
+        subtitle: `${orders.length} ${isVi ? 'đơn hàng' : 'orders'}`,
+        keywords: 'don hang cong no giao van bao hanh hoa don',
+        icon: ShoppingBag,
+        run: () => jumpTo({ tab: 'orders' }),
+      },
+      {
+        id: 'nav_inventory',
+        group: isVi ? 'Phân hệ chính' : 'Main Sections',
+        title: isVi ? 'Kho hàng, Nhà cung cấp, Đa kho & Kiểm kê' : 'Inventory, Suppliers & Warehouses',
+        subtitle: `${products.length} ${isVi ? 'mặt hàng' : 'products'}`,
+        keywords: 'kho hang ton kho nhap kho kiem ke da kho',
+        icon: Boxes,
+        run: () => jumpTo({ tab: 'inventory' }),
+      },
+      {
+        id: 'nav_operations',
+        group: isVi ? 'Phân hệ chính' : 'Main Sections',
+        title: isVi ? 'Vận hành, Đội ngũ bán hàng, Tài sản & Bảng lương' : 'Operations, Teams & Payroll',
+        subtitle: isVi ? 'Dự án · Quy trình · Đề xuất nội bộ · Tạm ứng' : 'Projects · Procedures · Requests',
+        keywords: 'van hanh doi ngu du an quy trinh de xuat',
+        icon: Briefcase,
+        run: () => jumpTo({ tab: 'operations' }),
+      },
+      {
+        id: 'nav_campaigns',
+        group: isVi ? 'Phân hệ chính' : 'Main Sections',
+        title: isVi ? 'Chiến dịch & Kịch bản tư vấn thông minh' : 'Campaigns & Smart Scripts',
+        subtitle: isVi ? 'Kịch bản chào hàng · Xử lý từ chối khách hàng' : 'Sales scripts · Objection playbook',
+        keywords: 'chien dich kich ban chao hang tu choi',
+        icon: MessageSquareText,
+        run: () => jumpTo({ tab: 'campaigns' }),
+      },
+      {
+        id: 'nav_tasks',
+        group: isVi ? 'Phân hệ chính' : 'Main Sections',
+        title: isVi ? 'Lịch nhắc việc & Đồng bộ lịch hẹn' : 'Tasks & Calendar',
+        subtitle: `${tasks.filter((t) => !t.completed).length} ${isVi ? 'việc đang chờ' : 'pending'}`,
+        keywords: 'nhac viec lich hen cong viec',
+        icon: CalendarClock,
+        run: () => jumpTo({ tab: 'tasks' }),
+      },
+      {
+        id: 'nav_automation',
+        group: isVi ? 'Phân hệ chính' : 'Main Sections',
+        title: isVi ? 'Tự động hóa, Chăm lại khách cũ & Tổng đài' : 'Automation & Customer Win-Back',
+        subtitle: isVi ? 'Chuỗi chăm sóc tự động · Chăm lại khách ngủ quên' : 'Drip care · Win-back',
+        keywords: 'tu dong hoa cham lai khach cu tong dai zalo',
+        icon: Zap,
+        run: () => jumpTo({ tab: 'automation' }),
+      },
+      ...(effectiveRole === 'manager'
+        ? [
+            {
+              id: 'nav_reports',
+              group: isVi ? 'Phân hệ chính' : 'Main Sections',
+              title: isVi ? 'Báo cáo Lợi nhuận, Chi phí Quảng cáo & Nhật ký kiểm soát' : 'Profit Reports, Ad Spend & Audit Log',
+              subtitle: isVi ? 'Giá vốn · Hiệu quả quảng cáo · Nhật ký thao tác' : 'Margins · Ad ROI · Audit Log',
+              keywords: 'bao cao loi nhuan chi phi quang cao nhat ky kiem soat',
+              icon: BarChart3,
+              run: () => jumpTo({ tab: 'reports' }),
+            },
+          ]
+        : []),
+      {
         id: 'nav_settings',
-        group: lang === 'vi' ? 'Điều hướng' : 'Navigation',
-        title: lang === 'vi' ? 'Cài đặt hệ thống & Bảo mật 2 lớp' : 'Settings & 2FA',
-        subtitle: lang === 'vi' ? 'Ngôn ngữ · Giao diện · Đồng bộ Google' : 'Language · Theme · Google Workspace',
+        group: isVi ? 'Phân hệ chính' : 'Main Sections',
+        title: isVi ? 'Cài đặt hệ thống, Bảo mật 2 lớp & Phát hành' : 'Settings, 2FA & Release Center',
+        subtitle: isVi ? 'Ngôn ngữ · Giao diện · Nhân sự · Sao lưu & Sổ tay' : 'Language · Theme · Staff · Backups',
+        keywords: 'cai dat bao mat hai lop ngon ngu giao dien nhan su',
         icon: Settings,
-        run: () => {
-          onNavigate('settings');
-          onClose();
-        },
+        run: () => jumpTo({ tab: 'settings' }),
       },
     ];
 
     for (const act of actions) {
-      if (!q || act.title.toLowerCase().includes(q) || act.subtitle.toLowerCase().includes(q)) {
+      if (
+        !q ||
+        act.title.toLowerCase().includes(q) ||
+        act.subtitle.toLowerCase().includes(q) ||
+        (act.keywords && act.keywords.includes(q))
+      ) {
         list.push(act);
       }
     }
@@ -239,7 +392,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         ) {
           list.push({
             id: `lead_${lead.id}`,
-            group: lang === 'vi' ? 'Khách hàng' : 'Leads',
+            group: isVi ? 'Khách hàng' : 'Customers',
             title: lead.fullName,
             subtitle: `${lead.phone} · ${lead.carrier} · ${formatCurrency(lead.estimatedValue, 'VND')}`,
             icon: Users,
@@ -260,14 +413,11 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         ) {
           list.push({
             id: `ord_${ord.id}`,
-            group: lang === 'vi' ? 'Đơn hàng' : 'Orders',
+            group: isVi ? 'Đơn hàng' : 'Orders',
             title: `${ord.orderCode} · ${ord.customerName}`,
             subtitle: `${formatCurrency(ord.amount, ord.currency)} · ${ord.itemsSummary}`,
             icon: ShoppingBag,
-            run: () => {
-              onNavigate('orders');
-              onClose();
-            },
+            run: () => jumpTo({ tab: 'orders', subTab: 'ledger', orderGroup: 'commerce' }),
           });
         }
       }
@@ -276,14 +426,11 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         if (p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)) {
           list.push({
             id: `prd_${p.id}`,
-            group: lang === 'vi' ? 'Kho sản phẩm' : 'Inventory',
+            group: isVi ? 'Kho sản phẩm' : 'Inventory',
             title: `[${p.sku}] ${p.name}`,
-            subtitle: `${formatCurrency(p.salePrice, 'VND')} · Tồn kho: ${p.stock} ${p.unit}`,
+            subtitle: `${formatCurrency(p.salePrice, 'VND')} · ${isVi ? 'Tồn kho' : 'Stock'}: ${p.stock} ${p.unit}`,
             icon: Boxes,
-            run: () => {
-              onNavigate('inventory');
-              onClose();
-            },
+            run: () => jumpTo({ tab: 'inventory', subTab: 'stock' }),
           });
         }
       }
@@ -298,17 +445,17 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         ) {
           list.push({
             id: `war_${w.id}`,
-            group: lang === 'vi' ? 'Bảo hành điện tử' : 'e-Warranty',
+            group: isVi ? 'Bảo hành điện tử' : 'Warranty',
             title: `${w.serialNumber} · ${w.productName}`,
-            subtitle: `${w.customerName} (${w.customerPhone}) · HSD ${w.expiryDate}`,
+            subtitle: `${w.customerName} (${w.customerPhone}) · ${isVi ? 'Hạn' : 'Exp'} ${w.expiryDate}`,
             icon: ShieldCheck,
             run: () => {
               if (onOpenClientHubPreview && w.customerPhone) {
                 onOpenClientHubPreview(w.customerPhone);
+                onClose();
               } else {
-                onNavigate('orders');
+                jumpTo({ tab: 'orders', subTab: 'warranty', orderGroup: 'aftersales' });
               }
-              onClose();
             },
           });
         }
@@ -318,9 +465,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       if (digitsOnly.length >= 8 && onOpenClientHubPreview) {
         list.push({
           id: `hub_${digitsOnly}`,
-          group: lang === 'vi' ? 'Cổng khách hàng' : 'Client Hub',
-          title: lang === 'vi' ? `Mở Cổng khách hàng (?hub=${digitsOnly})` : `Open Client Hub (${digitsOnly})`,
-          subtitle: lang === 'vi' ? 'Tra cứu Điểm VIP, Đơn, Bảo hành, HĐĐT & Ký số' : 'Loyalty, Orders, Warranty & eContract',
+          group: isVi ? 'Cổng khách hàng' : 'Client Portal',
+          title: isVi ? `Mở Cổng tra cứu khách hàng (${digitsOnly})` : `Open Client Portal (${digitsOnly})`,
+          subtitle: isVi ? 'Tra cứu Điểm thành viên, Đơn hàng, Bảo hành & Hóa đơn' : 'Loyalty, Orders & Warranty',
           icon: Smartphone,
           run: () => {
             onOpenClientHubPreview(digitsOnly);
@@ -330,7 +477,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       }
     }
 
-    return list.slice(0, 16);
+    return list.slice(0, 18);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     query,
     lang,
@@ -386,8 +534,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
               lang === 'vi'
-                ? 'Tìm nhanh khách, SĐT, mã đơn, mã SKU, Serial bảo hành hoặc thao tác...'
-                : 'Jump to customer, phone, order, SKU, warranty serial, or action...'
+                ? 'Gõ tên việc cần làm (bộ sản phẩm, tạm ứng, phiên trực tiếp...), khách hàng hoặc mã đơn...'
+                : 'Jump to any feature, customer, order code, or product...'
             }
             className="flex-1 bg-transparent text-sm text-slate-900 dark:text-white focus:outline-none"
           />
@@ -446,7 +594,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         <div className="px-4 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
           <span className="inline-flex items-center gap-1">
             <Command className="w-3 h-3" />
-            <span>↑↓ {lang === 'vi' ? 'chọn' : 'navigate'} · Enter {lang === 'vi' ? 'mở' : 'open'}</span>
+            <span>↑↓ {lang === 'vi' ? 'di chuyển' : 'navigate'} · Enter {lang === 'vi' ? 'mở ngay' : 'open'}</span>
           </span>
           <span>Esc {lang === 'vi' ? 'đóng' : 'close'}</span>
         </div>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Banknote,
   ClipboardCheck,
@@ -11,6 +11,11 @@ import {
   Wallet,
 } from 'lucide-react';
 import type { Language, Lead, MonthlyTargetConfig, Order, UserRole } from '../types';
+import {
+  consumePendingSubTab,
+  QUICK_JUMP_EVENT,
+  type QuickJumpTarget,
+} from '../utils/quickJump';
 import { ProjectWorkspacePanel } from './ProjectWorkspacePanel';
 import { SopWorkflowPanel } from './SopWorkflowPanel';
 import { InternalRequestsPanel } from './InternalRequestsPanel';
@@ -51,6 +56,36 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
 }) => {
   const [subTab, setSubTab] = useState<OpsSubTab>('projects');
 
+  useEffect(() => {
+    const applySub = (sub?: string) => {
+      if (!sub) return;
+      const valid = new Set([
+        'projects',
+        'squads',
+        'sop',
+        'requests',
+        'okr',
+        'inside_assets',
+        'fixed_assets',
+        'staff_advances',
+        'payroll',
+      ]);
+      if (valid.has(sub)) {
+        setSubTab(sub as OpsSubTab);
+      }
+    };
+    const pending = consumePendingSubTab('operations');
+    if (pending?.subTab) applySub(pending.subTab);
+    const onJump = (e: Event) => {
+      const detail = (e as CustomEvent<QuickJumpTarget>).detail;
+      if (detail?.tab === 'operations' && detail.subTab) {
+        applySub(detail.subTab);
+      }
+    };
+    window.addEventListener(QUICK_JUMP_EVENT, onJump);
+    return () => window.removeEventListener(QUICK_JUMP_EVENT, onJump);
+  }, []);
+
   const tabs: Array<{
     id: OpsSubTab;
     label: string;
@@ -58,17 +93,17 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
   }> = [
     {
       id: 'projects',
-      label: lang === 'vi' ? 'Dự án & Gantt' : 'Projects & Gantt',
+      label: lang === 'vi' ? 'Dự án & Tiến độ' : 'Projects & Gantt',
       icon: FolderKanban,
     },
     {
       id: 'squads',
-      label: lang === 'vi' ? 'Phân đội Sales (DMS)' : 'Sales Squads',
+      label: lang === 'vi' ? 'Phân đội kinh doanh' : 'Sales Squads',
       icon: Users,
     },
     {
       id: 'sop',
-      label: lang === 'vi' ? 'Quy trình SOP' : 'SOP Workflows',
+      label: lang === 'vi' ? 'Quy trình chuẩn' : 'SOP Workflows',
       icon: GitBranch,
     },
     {
@@ -78,7 +113,7 @@ export const OperationsWorkspaceView: React.FC<OperationsWorkspaceViewProps> = (
     },
     {
       id: 'okr',
-      label: lang === 'vi' ? 'Mục tiêu OKR & KPI' : 'OKR & KPI Tree',
+      label: lang === 'vi' ? 'Mục tiêu & Chỉ số' : 'OKR & KPI Tree',
       icon: Target,
     },
     {

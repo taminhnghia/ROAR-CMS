@@ -1,13 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
   Award,
   Banknote,
   Barcode,
+  Check,
   CheckCircle2,
+  Copy,
   CreditCard,
   Gift,
   Loader2,
   Minus,
+  Monitor,
   PauseCircle,
   PlayCircle,
   Plus,
@@ -24,6 +28,7 @@ import {
 } from 'lucide-react';
 import { formatCurrency } from '../i18n';
 import type {
+  CustomerDisplayPayload,
   Language,
   LoyaltyMemberRecord,
   PosCartItem,
@@ -39,6 +44,7 @@ import { generatePaymentQrDataUrl, loadMerchantBankConfig } from '../utils/expor
 import { useStaffPermissions } from '../utils/staffPermissions';
 import { enqueueOfflineAction } from '../utils/offlineSyncQueue';
 import { PosShiftCloseModal } from './PosShiftCloseModal';
+import { PosExchangeModal } from './PosExchangeModal';
 
 interface PosRetailViewProps {
   uid: string;
@@ -47,6 +53,7 @@ interface PosRetailViewProps {
   effectiveRole?: UserRole;
   products: ProductItem[];
   onRefreshProducts: () => Promise<void>;
+  onOpenCustomerDisplay?: () => void;
 }
 
 interface HeldCart {
@@ -68,6 +75,7 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
   effectiveRole = 'manager',
   products,
   onRefreshProducts,
+  onOpenCustomerDisplay,
 }) => {
   const perms = useStaffPermissions(effectiveRole);
   const maxAllowedDiscount = perms.canEditDiscounts ? perms.maxDiscountPct : 0;
@@ -123,6 +131,9 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
   const [usePrepaidWallet, setUsePrepaidWallet] = useState(false);
   const [loyaltyMembers, setLoyaltyMembers] = useState<LoyaltyMemberRecord[]>([]);
   const [useLoyaltyPoints, setUseLoyaltyPoints] = useState(false);
+  const [exchangeModalOpen, setExchangeModalOpen] = useState(false);
+  const [displayLinkCopied, setDisplayLinkCopied] = useState(false);
+  const paidDisplayHoldRef = useRef<number>(0);
 
   const barcodeRef = useRef<HTMLInputElement | null>(null);
 
@@ -359,6 +370,74 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
       setQrUrl('');
     }
   }, [paymentMethod, payableAfterWalletVnd, customerName, customerPhone, cart, uid]);
+
+  // Sync live POS cart & VietQR to Customer Counter Display (BroadcastChannel + API)
+  const broadcastCustomerDisplay = (payload: CustomerDisplayPayload) => {
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        const ch = new BroadcastChannel('kova_pos_customer_display');
+        ch.postMessage(payload);
+        ch.close();
+      } catch {
+        // ignore
+      }
+    }
+    fetch('/api/pos/customer-display', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).catch(() => {});
+  };
+
+  useEffect(() => {
+    if (cart.length === 0 && Date.now() < paidDisplayHoldRef.current) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const bank = loadMerchantBankConfig();
+      const mappedMethod: 'cash' | 'vietqr' | 'card' =
+        paymentMethod === 'vietqr' || paymentMethod === 'momo'
+          ? 'vietqr'
+          : paymentMethod === 'card'
+          ? 'card'
+          : 'cash';
+      const displayPayload: CustomerDisplayPayload = {
+        storeName: bank.accountName ? `Cửa hàng ${bank.accountName}` : 'Cửa hàng Kova',
+        cashierName: actorName,
+        status: cart.length > 0 ? 'checkout' : 'idle',
+        items: cart.map((c) => ({
+          name: c.name,
+          qty: c.qty,
+          unitPrice: c.unitPrice,
+          lineTotal: c.unitPrice * c.qty,
+        })),
+        subtotalVnd,
+        discountVnd,
+        grandTotalVnd: payableAfterWalletVnd,
+        paymentMethod: mappedMethod,
+        qrImageUrl: paymentMethod === 'vietqr' ? qrUrl : '',
+        bankInfo:
+          paymentMethod === 'vietqr' && bank.accountNumber
+            ? `${bank.bankCode} · ${bank.accountNumber} · ${bank.accountName}`
+            : '',
+        receiptCode: '',
+        updatedAt: new Date().toISOString(),
+      };
+      broadcastCustomerDisplay(displayPayload);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [cart, subtotalVnd, discountVnd, payableAfterWalletVnd, paymentMethod, qrUrl, actorName]);
+
+  const handleCopyDisplayLink = async () => {
+    const url = `${window.location.origin}${window.location.pathname}?display=customer`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setDisplayLinkCopied(true);
+      window.setTimeout(() => setDisplayLinkCopied(false), 2500);
+    } catch {
+      // ignore
+    }
+  };
 
   const addProductToCart = (prod: ProductItem) => {
     setErrorMsg(null);
@@ -635,6 +714,31 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
       });
 
       await onRefreshProducts();
+      paidDisplayHoldRef.current = Date.now() + 8000;
+      broadcastCustomerDisplay({
+        storeName: loadMerchantBankConfig().accountName
+          ? `Cửa hàng ${loadMerchantBankConfig().accountName}`
+          : 'Cửa hàng Kova',
+        cashierName: actorName,
+        status: 'paid',
+        items: receipt.items.map((c) => ({
+          name: c.name,
+          qty: c.qty,
+          unitPrice: c.unitPrice,
+          lineTotal: c.unitPrice * c.qty,
+        })),
+        subtotalVnd: receipt.subtotalVnd,
+        discountVnd: receipt.discountVnd,
+        grandTotalVnd: receipt.totalVnd,
+        paymentMethod:
+          paymentMethod === 'vietqr' || paymentMethod === 'momo'
+            ? 'vietqr'
+            : paymentMethod === 'card'
+            ? 'card'
+            : 'cash',
+        receiptCode: receipt.receiptCode,
+        updatedAt: new Date().toISOString(),
+      });
       setReceipts((prev) => [receipt, ...prev]);
       setActiveReceipt(receipt);
       setCart([]);
@@ -681,6 +785,47 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Quick In-Counter Exchange Button */}
+          <button
+            type="button"
+            onClick={() => setExchangeModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 cursor-pointer transition-colors"
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5" />
+            <span>Đổi hàng nhanh</span>
+          </button>
+
+          {/* Customer Secondary Counter Display Controls */}
+          {onOpenCustomerDisplay && (
+            <button
+              type="button"
+              onClick={onOpenCustomerDisplay}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 px-3 py-1.5 text-xs font-semibold text-sky-800 dark:text-sky-300 hover:bg-sky-100 cursor-pointer transition-colors"
+              title="Xem màn hình phụ hướng về phía khách hàng"
+            >
+              <Monitor className="w-3.5 h-3.5" />
+              <span>Màn hình khách</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleCopyDisplayLink}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+            title="Sao chép đường dẫn mở màn hình phụ trên máy tính bảng tại quầy"
+          >
+            {displayLinkCopied ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                <span className="text-emerald-700 dark:text-emerald-400">Đã chép link quầy</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5 text-slate-500" />
+                <span>Chép link màn hình phụ</span>
+              </>
+            )}
+          </button>
+
           {/* Cash Register Shift Button */}
           <button
             type="button"
@@ -1332,6 +1477,15 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
         lang={lang}
         cashierName={actorName}
         onShiftUpdated={(shift) => setActiveShift(shift)}
+      />
+      <PosExchangeModal
+        isOpen={exchangeModalOpen}
+        onClose={() => setExchangeModalOpen(false)}
+        products={products}
+        actorName={actorName}
+        onRefreshProducts={() => {
+          void onRefreshProducts();
+        }}
       />
     </div>
   );
