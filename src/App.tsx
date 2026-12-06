@@ -1266,9 +1266,17 @@ function KovaCRMWorkspace() {
       {/* Desktop Sidebar (256px) */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
         <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-          <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
-            Kova
-          </span>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/kova-logo.png"
+              alt="Logo KOVA"
+              referrerPolicy="no-referrer"
+              className="w-8 h-8 rounded-lg object-contain shrink-0"
+            />
+            <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
+              KOVA
+            </span>
+          </div>
           <span className="rounded-md bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 uppercase">
             {lang === 'vi'
               ? workspaceMode === 'all'
@@ -1391,19 +1399,27 @@ function KovaCRMWorkspace() {
           />
           <aside className="relative w-72 max-w-[85vw] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 rounded-r-2xl flex flex-col z-10 shadow-2xl pt-safe pb-safe">
             <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 shrink-0">
-              <div className="min-w-0">
-                <div className="font-display text-base font-bold text-slate-900 dark:text-white leading-tight">
-                  Kova
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {activeDisplayName} ·{' '}
-                  {isSuperAdmin
-                    ? lang === 'vi'
-                      ? 'Quản trị viên (Admin)'
-                      : 'Super Admin'
-                    : effectiveRole === 'manager'
-                      ? t.roles.manager
-                      : t.roles.staff}
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src="/kova-logo.png"
+                  alt="Logo KOVA"
+                  referrerPolicy="no-referrer"
+                  className="w-8 h-8 rounded-lg object-contain shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="font-display text-base font-bold text-slate-900 dark:text-white leading-tight">
+                    KOVA
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {activeDisplayName} ·{' '}
+                    {isSuperAdmin
+                      ? lang === 'vi'
+                        ? 'Quản trị viên (Admin)'
+                        : 'Super Admin'
+                      : effectiveRole === 'manager'
+                        ? t.roles.manager
+                        : t.roles.staff}
+                  </div>
                 </div>
               </div>
               <button
@@ -1600,7 +1616,13 @@ function KovaCRMWorkspace() {
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm truncate">
-              <span className="hidden sm:inline text-slate-400 dark:text-slate-500">Kova</span>
+              <img
+                src="/kova-logo.png"
+                alt="Logo KOVA"
+                referrerPolicy="no-referrer"
+                className="w-6 h-6 rounded-md object-contain shrink-0 lg:hidden"
+              />
+              <span className="hidden sm:inline font-semibold text-slate-500 dark:text-slate-400">KOVA</span>
               <span className="hidden sm:inline text-slate-300 dark:text-slate-700">/</span>
               <span className="font-semibold sm:font-medium text-slate-900 dark:text-white truncate">
                 {activeNavLabel}

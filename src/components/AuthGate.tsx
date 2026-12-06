@@ -273,9 +273,17 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       <header className="w-full max-w-6xl mx-auto px-6 py-5 flex items-center justify-between gap-8">
-        <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
-          Kova
-        </span>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <img
+            src="/kova-logo.png"
+            alt="Logo KOVA"
+            referrerPolicy="no-referrer"
+            className="w-9 h-9 rounded-lg object-contain shrink-0"
+          />
+          <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
+            KOVA
+          </span>
+        </div>
         <div className="flex items-center gap-3 shrink-0">
           <button
             onClick={onToggleLang}
