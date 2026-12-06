@@ -6,8 +6,10 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __filename =
+  typeof import.meta?.url === 'string' ? fileURLToPath(import.meta.url) : process.cwd();
+const __dirname =
+  typeof import.meta?.url === 'string' ? path.dirname(__filename) : process.cwd();
 
 const app = express();
 const PORT = 3000;
@@ -54,7 +56,9 @@ app.use('/api', (req, res, next) => {
 
 // Persistent local storage directory for uploaded media and backend data
 // On Vercel Serverless Functions, only /tmp is writable; local/Cloud Run uses ./uploads
-const IS_VERCEL = Boolean(process.env.VERCEL);
+const IS_VERCEL = Boolean(
+  process.env.VERCEL || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+);
 const UPLOADS_DIR = IS_VERCEL
   ? path.join('/tmp', 'kova-uploads')
   : path.resolve(__dirname, 'uploads');
@@ -152,8 +156,12 @@ const DEPOSITS_FILE = path.join(UPLOADS_DIR, 'deposits.json');
 const SUPPLIER_PAYABLES_FILE = path.join(UPLOADS_DIR, 'supplier-payables.json');
 const POS_EXCHANGES_FILE = path.join(UPLOADS_DIR, 'pos-exchanges.json');
 
-fs.mkdirSync(MEDIA_DIR, { recursive: true });
-fs.mkdirSync(SNAPSHOTS_DIR, { recursive: true });
+try {
+  fs.mkdirSync(MEDIA_DIR, { recursive: true });
+  fs.mkdirSync(SNAPSHOTS_DIR, { recursive: true });
+} catch (err) {
+  console.warn('Could not initialize local storage directories:', err);
+}
 
 interface StoredMediaItem {
   id: string;
@@ -9366,7 +9374,11 @@ app.get('/api/admin/release-status', (req, res) => {
     // ignore fs read errors
   }
 
-  const firebaseConfigured = fs.existsSync(path.resolve(__dirname, 'firebase-applet-config.json'));
+  const firebaseConfigured = [
+    path.resolve(__dirname, 'firebase-applet-config.json'),
+    path.resolve(__dirname, '..', 'firebase-applet-config.json'),
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+  ].some((p) => fs.existsSync(p));
   const members = readMembers();
   const snapshot = buildFullWorkspaceSnapshot();
   const totalRecords = Object.values(snapshot.stores).reduce<number>((sum, val) => {
@@ -10101,10 +10113,13 @@ app.post('/api/auth/firebase-bridge', async (req, res) => {
     return;
   }
   try {
-    const localFbCfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
-    const cwdFbCfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    const fbCfgPath = fs.existsSync(localFbCfgPath) ? localFbCfgPath : cwdFbCfgPath;
-    if (!fs.existsSync(fbCfgPath)) {
+    const candidateFbPaths = [
+      path.resolve(__dirname, 'firebase-applet-config.json'),
+      path.resolve(__dirname, '..', 'firebase-applet-config.json'),
+      path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    ];
+    const fbCfgPath = candidateFbPaths.find((p) => fs.existsSync(p)) || '';
+    if (!fbCfgPath) {
       res.status(503).json({ error: 'Chưa cấu hình kết nối tài khoản Google.' });
       return;
     }
@@ -16240,7 +16255,9 @@ export class ErrorOverlay {}
     });
 
     // Boot Vite asynchronously so port 3000 & /api/health respond immediately on cold start.
-    const viteReadyPromise = import('vite')
+    // Indirect specifier prevents serverless tracers (@vercel/nft) from bundling dev-only Vite.
+    const vitePkg = 'vite';
+    const viteReadyPromise = import(/* @vite-ignore */ vitePkg)
       .then(({ createServer: createViteServer }) =>
         createViteServer({
           server: { middlewareMode: true, hmr: false, ws: false, allowedHosts: true },
