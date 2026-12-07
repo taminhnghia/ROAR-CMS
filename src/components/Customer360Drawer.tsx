@@ -1,15 +1,20 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CalendarPlus,
   Check,
   Clock,
   Crown,
   ExternalLink,
+  Globe,
+  Loader2,
+  MessageCircle,
   MessageSquarePlus,
+  Phone,
   Save,
   Send,
   ShoppingBag,
   UserCheck,
+  Users,
   X,
 } from 'lucide-react';
 import { formatCurrency, getT } from '../i18n';
@@ -22,6 +27,7 @@ import {
   normalizeDigitsForMatch,
   recordAuditLog,
 } from '../utils/operationsHelpers';
+import { memberAuthFetch } from '../utils/memberAuth';
 import { SmartSnippetsBox } from './SmartSnippetsBox';
 import { CallLogAiBox } from './CallLogAiBox';
 
@@ -38,9 +44,28 @@ interface Customer360DrawerProps {
   onOpenPortalPreview?: (phone: string) => void;
 }
 
+interface CustomerInteractionLog {
+  id: string;
+  leadId: string;
+  customerName: string;
+  customerPhone: string;
+  channel: 'zalo' | 'facebook' | 'call' | 'meeting' | 'other';
+  summary: string;
+  actorName: string;
+  createdAt: string;
+}
+
+const INTERACTION_CHANNEL_LABELS: Record<CustomerInteractionLog['channel'], string> = {
+  zalo: 'Zalo',
+  facebook: 'Facebook',
+  call: 'Gọi điện',
+  meeting: 'Gặp trực tiếp',
+  other: 'Kênh khác',
+};
+
 interface TimelineEntry {
   id: string;
-  kind: 'order' | 'task';
+  kind: 'order' | 'task' | 'interaction';
   title: string;
   subtitle: string;
   meta: string;
@@ -66,10 +91,41 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
   const [savingNotes, setSavingNotes] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
 
-  React.useEffect(() => {
+  // 1-tap interaction logger state
+  const [interactionLogs, setInteractionLogs] = useState<CustomerInteractionLog[]>([]);
+  const [logChannel, setLogChannel] = useState<CustomerInteractionLog['channel']>('zalo');
+  const [logSummary, setLogSummary] = useState('');
+  const [logCreateReminder, setLogCreateReminder] = useState(false);
+  const [savingLog, setSavingLog] = useState(false);
+
+  useEffect(() => {
     setNotesDraft(lead?.notes || '');
     setSavedNotice('');
-  }, [lead?.id, lead?.notes]);
+    setLogSummary('');
+    setLogCreateReminder(false);
+    if (!lead) {
+      setInteractionLogs([]);
+      return;
+    }
+    let cancelled = false;
+    const qs = new URLSearchParams({
+      leadId: lead.id,
+      phone: lead.normalizedPhone || lead.phone || '',
+    });
+    memberAuthFetch(`/api/enterprise/customer-logs?${qs.toString()}`)
+      .then((r) => (r.ok ? r.json() : { items: [] }))
+      .then((d) => {
+        if (!cancelled && Array.isArray(d?.items)) {
+          setInteractionLogs(d.items as CustomerInteractionLog[]);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setInteractionLogs([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [lead?.id, lead?.notes, lead?.normalizedPhone, lead?.phone]);
 
   const matchedOrders = useMemo(() => {
     if (!lead) return [];
@@ -124,8 +180,29 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
         highlight: tk.completed ? 'emerald' : 'blue',
       });
     }
+    for (const log of interactionLogs) {
+      const chLabel = INTERACTION_CHANNEL_LABELS[log.channel] || log.channel;
+      const d = new Date(log.createdAt);
+      const timeMeta = Number.isNaN(d.getTime())
+        ? log.createdAt.slice(0, 16).replace('T', ' ')
+        : d.toLocaleString('vi-VN', {
+            day: '2-digit',
+            month: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+      entries.push({
+        id: `int_${log.id}`,
+        kind: 'interaction',
+        title: `[${chLabel}] ${log.summary}`,
+        subtitle: `Ghi nhận bởi ${log.actorName || actorName}`,
+        meta: timeMeta,
+        ts: Number.isNaN(d.getTime()) ? Date.now() : d.getTime(),
+        highlight: 'blue',
+      });
+    }
     return entries.sort((a, b) => b.ts - a.ts);
-  }, [matchedOrders, matchedTasks, t, lang]);
+  }, [matchedOrders, matchedTasks, interactionLogs, actorName, t, lang]);
 
   if (!lead) return null;
 
@@ -158,6 +235,56 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
     });
     setSavedNotice(lang === 'vi' ? 'Đã hẹn lịch nhắc sau 2 giờ.' : 'Scheduled 2h reminder.');
     setTimeout(() => setSavedNotice(''), 2500);
+  };
+
+  const handleLogInteraction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanSummary = logSummary.trim();
+    if (!cleanSummary) return;
+    setSavingLog(true);
+    try {
+      const res = await memberAuthFetch('/api/enterprise/customer-logs', {
+        method: 'POST',
+        body: JSON.stringify({
+          leadId: lead.id,
+          customerName: lead.fullName,
+          customerPhone: lead.normalizedPhone || lead.phone,
+          channel: logChannel,
+          summary: cleanSummary,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.item) {
+          setInteractionLogs((prev) => [data.item as CustomerInteractionLog, ...prev]);
+        }
+      }
+      if (logCreateReminder) {
+        const due = new Date(Date.now() + 2 * 3600_000);
+        const pad = (n: number) => String(n).padStart(2, '0');
+        const dueAt = `${due.getFullYear()}-${pad(due.getMonth() + 1)}-${pad(due.getDate())}T${pad(due.getHours())}:${pad(due.getMinutes())}`;
+        await createTask(uid, {
+          title: `Gọi lại ${lead.fullName} sau tương tác ${INTERACTION_CHANNEL_LABELS[logChannel]}`,
+          category: 'followup',
+          tags: ['customer-360', logChannel],
+          priority: 'high',
+          dueAt,
+          voiceEnabled: true,
+          customerName: lead.fullName,
+          notes: `${lead.phone} · ${cleanSummary}`,
+        });
+      }
+      setLogSummary('');
+      setLogCreateReminder(false);
+      setSavedNotice(
+        logCreateReminder
+          ? 'Đã ghi lịch sử tương tác & hẹn nhắc sau 2 giờ.'
+          : 'Đã ghi lịch sử tương tác khách hàng.'
+      );
+      setTimeout(() => setSavedNotice(''), 2500);
+    } finally {
+      setSavingLog(false);
+    }
   };
 
   return (
@@ -417,6 +544,74 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
               </button>
             </div>
           </div>
+
+          {/* 1-Tap Customer Interaction Logger */}
+          <form
+            onSubmit={handleLogInteraction}
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                {lang === 'vi' ? 'Ghi nhanh tương tác 1 chạm' : 'Quick 1-Tap Interaction Log'}
+              </span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Lưu vào dòng thời gian 360°
+              </span>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  ['zalo', 'Zalo', MessageCircle],
+                  ['facebook', 'Facebook', Globe],
+                  ['call', 'Gọi điện', Phone],
+                  ['meeting', 'Gặp mặt', Users],
+                ] as const
+              ).map(([ch, label, Icon]) => (
+                <button
+                  key={ch}
+                  type="button"
+                  onClick={() => setLogChannel(ch)}
+                  className={`inline-flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-semibold cursor-pointer transition-colors ${
+                    logChannel === ch
+                      ? 'bg-blue-600 text-white'
+                      : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={logSummary}
+                onChange={(e) => setLogSummary(e.target.value)}
+                placeholder="VD: Đã gửi báo giá Zalo, khách hẹn chiều chốt đơn..."
+                className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-white"
+              />
+              <button
+                type="submit"
+                disabled={savingLog || !logSummary.trim()}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 dark:bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              >
+                {savingLog ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                <span>Ghi log</span>
+              </button>
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={logCreateReminder}
+                onChange={(e) => setLogCreateReminder(e.target.checked)}
+                className="rounded border-slate-300 dark:border-slate-700"
+              />
+              <span>Tự động hẹn lịch nhắc chăm sóc lại sau 2 giờ</span>
+            </label>
+          </form>
 
           {/* Unified 360 Activity Timeline */}
           <div className="space-y-3">

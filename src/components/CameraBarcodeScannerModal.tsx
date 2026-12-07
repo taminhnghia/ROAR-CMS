@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import jsQR from 'jsqr';
 import {
   Camera,
   CheckCircle2,
   Flashlight,
+  ImageUp,
   Keyboard,
   RefreshCw,
   ScanLine,
@@ -19,7 +21,9 @@ interface BarcodeDetectorResult {
 }
 
 interface NativeBarcodeDetector {
-  detect: (source: HTMLVideoElement | HTMLCanvasElement) => Promise<BarcodeDetectorResult[]>;
+  detect: (
+    source: HTMLVideoElement | HTMLCanvasElement | HTMLImageElement | ImageBitmap
+  ) => Promise<BarcodeDetectorResult[]>;
 }
 
 declare global {
@@ -36,11 +40,14 @@ interface CameraBarcodeScannerModalProps {
   title?: string;
   subtitle?: string;
   allowContinuous?: boolean;
+  defaultContinuous?: boolean;
 }
 
 function playScanBeep() {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
@@ -64,29 +71,44 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
   onDetected,
   products,
   title = 'Quét mã vạch & mã QR bằng Camera',
-  subtitle = 'Đưa mã vạch SKU hoặc tem QR vào khung quét để nhận diện tức thì.',
+  subtitle = 'Đưa mã vạch SKU hoặc tem QR vào khung quét — hỗ trợ cả iOS Safari, Android và ảnh chụp.',
   allowContinuous = true,
+  defaultContinuous = false,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number>(0);
+  const jsQrTimerRef = useRef<number>(0);
   const lastScanRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
-  const [continuousMode, setContinuousMode] = useState(false);
+  const [continuousMode, setContinuousMode] = useState(defaultContinuous);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [cameraStatus, setCameraStatus] = useState<'idle' | 'starting' | 'active' | 'error'>('idle');
-  const [detectorSupported, setDetectorSupported] = useState<boolean>(true);
+  const [scanEngine, setScanEngine] = useState<'native' | 'jsqr'>('native');
   const [cameraError, setCameraError] = useState('');
+  const [photoStatus, setPhotoStatus] = useState('');
   const [lastScanned, setLastScanned] = useState<{ code: string; productName?: string } | null>(null);
   const [manualQuery, setManualQuery] = useState('');
+
+  useEffect(() => {
+    if (open) {
+      setContinuousMode(defaultContinuous);
+    }
+  }, [open, defaultContinuous]);
 
   const stopCamera = useCallback(() => {
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = 0;
+    }
+    if (jsQrTimerRef.current) {
+      window.clearInterval(jsQrTimerRef.current);
+      jsQrTimerRef.current = 0;
     }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
@@ -102,7 +124,9 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
       if (!clean) return undefined;
       return (
         products.find((p) => p.sku.toLowerCase() === clean) ||
-        products.find((p) => p.sku.toLowerCase().includes(clean) || clean.includes(p.sku.toLowerCase())) ||
+        products.find(
+          (p) => p.sku.toLowerCase().includes(clean) || clean.includes(p.sku.toLowerCase())
+        ) ||
         products.find((p) => p.name.toLowerCase().includes(clean))
       );
     },
@@ -121,6 +145,7 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
       const matched = explicitProduct || findMatchedProduct(code);
       if (soundEnabled) playScanBeep();
       setLastScanned({ code, productName: matched?.name });
+      setPhotoStatus('');
       onDetected(code, matched);
       if (!continuousMode) {
         window.setTimeout(() => {
@@ -136,18 +161,22 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
       stopCamera();
       setCameraStatus('idle');
       setCameraError('');
+      setPhotoStatus('');
       setLastScanned(null);
       return;
     }
 
     let cancelled = false;
-    const hasNativeDetector = typeof window !== 'undefined' && typeof window.BarcodeDetector === 'function';
-    setDetectorSupported(hasNativeDetector);
+    const hasNativeDetector =
+      typeof window !== 'undefined' && typeof window.BarcodeDetector === 'function';
+    setScanEngine(hasNativeDetector ? 'native' : 'jsqr');
 
     const start = async () => {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         setCameraStatus('error');
-        setCameraError('Trình duyệt hiện tại không hỗ trợ truy cập Camera. Bạn có thể nhập hoặc chọn nhanh SKU bên dưới.');
+        setCameraError(
+          'Trình duyệt hiện tại không hỗ trợ truy cập Camera trực tiếp. Bạn có thể chọn "Quét từ ảnh chụp" hoặc nhập mã SKU bên dưới.'
+        );
         return;
       }
       setCameraStatus('starting');
@@ -204,15 +233,50 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
             rafRef.current = requestAnimationFrame(loop);
           };
           rafRef.current = requestAnimationFrame(loop);
+        } else {
+          // Universal fallback for iOS Safari / Firefox using jsQR on offscreen canvas (~6 fps)
+          jsQrTimerRef.current = window.setInterval(() => {
+            if (cancelled) return;
+            const v = videoRef.current;
+            const canvas = canvasRef.current;
+            if (!v || !canvas || v.readyState < 2 || v.videoWidth === 0 || v.videoHeight === 0) {
+              return;
+            }
+            const targetW = Math.min(640, v.videoWidth);
+            const scale = targetW / v.videoWidth;
+            const targetH = Math.max(1, Math.round(v.videoHeight * scale));
+            if (canvas.width !== targetW || canvas.height !== targetH) {
+              canvas.width = targetW;
+              canvas.height = targetH;
+            }
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            if (!ctx) return;
+            ctx.drawImage(v, 0, 0, targetW, targetH);
+            try {
+              const imgData = ctx.getImageData(0, 0, targetW, targetH);
+              const decoded = jsQR(imgData.data, targetW, targetH, {
+                inversionAttempts: 'dontInvert',
+              });
+              if (decoded?.data && !cancelled) {
+                emitCode(decoded.data);
+              }
+            } catch {
+              // ignore frame extraction errors
+            }
+          }, 160);
         }
       } catch (err) {
         if (cancelled) return;
         setCameraStatus('error');
         const msg = err instanceof Error ? err.message : '';
         if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('denied')) {
-          setCameraError('Bạn chưa cấp quyền Camera cho trình duyệt. Hãy bật quyền Camera hoặc nhập/chọn mã SKU bên dưới.');
+          setCameraError(
+            'Bạn chưa cấp quyền Camera cho trình duyệt. Hãy bật quyền Camera, hoặc dùng nút "Quét từ ảnh chụp" / nhập mã SKU bên dưới.'
+          );
         } else {
-          setCameraError('Không tìm thấy thiết bị Camera khả dụng. Bạn vẫn có thể nhập hoặc chọn nhanh SKU bên dưới.');
+          setCameraError(
+            'Không tìm thấy thiết bị Camera khả dụng. Bạn vẫn có thể chọn "Quét từ ảnh chụp" hoặc nhập nhanh SKU bên dưới.'
+          );
         }
       }
     };
@@ -223,6 +287,68 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
       stopCamera();
     };
   }, [open, facingMode, emitCode, stopCamera]);
+
+  const handleDecodePhotoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoStatus('Đang phân tích mã vạch / mã QR từ ảnh...');
+
+    const imgUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Không thể đọc tệp ảnh.'));
+        el.src = imgUrl;
+      });
+
+      // 1) Try native BarcodeDetector first if supported (decodes both 1D barcodes and QR)
+      if (typeof window !== 'undefined' && typeof window.BarcodeDetector === 'function') {
+        try {
+          const detector = new window.BarcodeDetector({
+            formats: ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'itf'],
+          });
+          const res = await detector.detect(img);
+          const hit = res.find((r) => r.rawValue && r.rawValue.trim().length > 0);
+          if (hit?.rawValue) {
+            emitCode(hit.rawValue);
+            return;
+          }
+        } catch {
+          // continue to jsQR fallback
+        }
+      }
+
+      // 2) Universal jsQR decode on canvas (works on iOS Safari, Firefox, Desktop)
+      const canvas = canvasRef.current || document.createElement('canvas');
+      const maxDim = 1200;
+      const ratio = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      const w = Math.max(1, Math.round(img.naturalWidth * ratio));
+      const h = Math.max(1, Math.round(img.naturalHeight * ratio));
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) {
+        setPhotoStatus('Không khởi tạo được bộ đọc ảnh. Vui lòng nhập mã SKU bên dưới.');
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      const imgData = ctx.getImageData(0, 0, w, h);
+      const qr = jsQR(imgData.data, w, h, { inversionAttempts: 'attemptBoth' });
+      if (qr?.data) {
+        emitCode(qr.data);
+      } else {
+        setPhotoStatus(
+          'Không nhận diện được mã QR rõ nét trong ảnh. Hãy chụp gần hơn, đủ sáng hoặc nhập mã SKU bên dưới.'
+        );
+      }
+    } catch {
+      setPhotoStatus('Không đọc được ảnh đã chọn. Vui lòng thử ảnh khác hoặc nhập mã SKU.');
+    } finally {
+      URL.revokeObjectURL(imgUrl);
+    }
+  };
 
   const handleToggleTorch = async () => {
     const track = streamRef.current?.getVideoTracks()[0];
@@ -256,6 +382,17 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-3 sm:p-4">
       <div className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+        {/* Hidden offscreen canvas & photo input for universal iOS Safari / Firefox QR decode */}
+        <canvas ref={canvasRef} className="hidden" />
+        <input
+          ref={photoInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={handleDecodePhotoFile}
+          className="hidden"
+        />
+
         {/* Header */}
         <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -321,6 +458,14 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Đổi camera</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => photoInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-900/85 hover:bg-slate-800 text-white px-2.5 py-1.5 text-[11px] font-semibold backdrop-blur-xs cursor-pointer"
+                >
+                  <ImageUp className="w-3.5 h-3.5" />
+                  <span>Quét ảnh</span>
+                </button>
                 {torchSupported && (
                   <button
                     type="button"
@@ -367,9 +512,24 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
             </div>
           </div>
 
-          {!detectorSupported && cameraStatus === 'active' && (
+          {scanEngine === 'jsqr' && cameraStatus === 'active' && (
+            <div className="rounded-lg border border-blue-200 dark:border-blue-900 bg-blue-50/70 dark:bg-blue-950/30 px-3 py-2 text-xs text-blue-800 dark:text-blue-200 flex items-center justify-between gap-2">
+              <span>
+                Đang chạy bộ giải mã QR đa nền tảng (tương thích iOS Safari &amp; Firefox). Đưa tem QR vào khung hoặc bấm Quét ảnh.
+              </span>
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                className="rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap cursor-pointer"
+              >
+                Chọn ảnh QR
+              </button>
+            </div>
+          )}
+
+          {photoStatus && (
             <div className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
-              Trình duyệt này chưa hỗ trợ tự giải mã vạch trực tiếp trên luồng video (khuyên dùng Chrome/Edge/Android). Bạn có thể nhập nhanh mã SKU hoặc chạm chọn sản phẩm bên dưới.
+              {photoStatus}
             </div>
           )}
 
@@ -385,9 +545,19 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
 
           {/* Manual Barcode Entry & Quick SKU Tap */}
           <div className="space-y-2.5">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
-              <Keyboard className="w-3.5 h-3.5 text-slate-400" />
-              <span>Nhập nhanh mã SKU hoặc chạm chọn sản phẩm</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <Keyboard className="w-3.5 h-3.5 text-slate-400" />
+                <span>Nhập nhanh mã SKU hoặc chạm chọn sản phẩm</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+              >
+                <ImageUp className="w-3.5 h-3.5" />
+                <span>Quét từ ảnh chụp / Thư viện</span>
+              </button>
             </div>
             <form
               onSubmit={(e) => {

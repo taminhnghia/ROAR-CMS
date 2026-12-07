@@ -169,6 +169,7 @@ const PRINT_TEMPLATES_FILE = path.join(UPLOADS_DIR, 'enterprise-print-templates.
 const ALERT_RULES_FILE = path.join(UPLOADS_DIR, 'enterprise-alert-rules.json');
 const TENANTS_FILE = path.join(UPLOADS_DIR, 'enterprise-tenants.json');
 const ENTERPRISE_WEBHOOK_LOGS_FILE = path.join(UPLOADS_DIR, 'enterprise-webhook-logs.json');
+const CUSTOMER_INTERACTION_LOGS_FILE = path.join(UPLOADS_DIR, 'customer-interaction-logs.json');
 
 try {
   fs.mkdirSync(MEDIA_DIR, { recursive: true });
@@ -9055,6 +9056,14 @@ function buildFullWorkspaceSnapshot() {
       deposits: readJsonFile(DEPOSITS_FILE, []),
       supplierPayables: readJsonFile(SUPPLIER_PAYABLES_FILE, []),
       posExchanges: readJsonFile(POS_EXCHANGES_FILE, []),
+      trialRequests: readJsonFile(TRIAL_REQUESTS_FILE, []),
+      commercialSubscription: readJsonFile(SUBSCRIPTION_STATE_FILE, {}),
+      onboardingState: readJsonFile(ONBOARDING_STATE_FILE, {}),
+      printTemplates: readJsonFile(PRINT_TEMPLATES_FILE, {}),
+      alertRules: readJsonFile(ALERT_RULES_FILE, {}),
+      tenants: readJsonFile(TENANTS_FILE, []),
+      enterpriseWebhookLogs: readJsonFile(ENTERPRISE_WEBHOOK_LOGS_FILE, []),
+      customerInteractionLogs: readJsonFile(CUSTOMER_INTERACTION_LOGS_FILE, []),
     },
   };
 }
@@ -9177,6 +9186,10 @@ function restoreWorkspaceFromSnapshot(body: Record<string, unknown>): string[] {
     ['deposits', DEPOSITS_FILE, 500],
     ['supplierPayables', SUPPLIER_PAYABLES_FILE, 500],
     ['posExchanges', POS_EXCHANGES_FILE, 400],
+    ['trialRequests', TRIAL_REQUESTS_FILE, 500],
+    ['tenants', TENANTS_FILE, 200],
+    ['enterpriseWebhookLogs', ENTERPRISE_WEBHOOK_LOGS_FILE, 200],
+    ['customerInteractionLogs', CUSTOMER_INTERACTION_LOGS_FILE, 1500],
   ];
 
   for (const [key, filePath, maxLen] of arrayStoreMap) {
@@ -9197,6 +9210,10 @@ function restoreWorkspaceFromSnapshot(body: Record<string, unknown>): string[] {
     ['leadScoring', LEAD_SCORING_FILE],
     ['commissionConfig', COMMISSION_CONFIG_FILE],
     ['workspaceCrm', WORKSPACE_CRM_FILE],
+    ['commercialSubscription', SUBSCRIPTION_STATE_FILE],
+    ['onboardingState', ONBOARDING_STATE_FILE],
+    ['printTemplates', PRINT_TEMPLATES_FILE],
+    ['alertRules', ALERT_RULES_FILE],
   ];
 
   for (const [key, filePath] of objectStoreMap) {
@@ -9521,6 +9538,8 @@ interface StoredMemberRecord {
   createdAt: string;
   updatedAt: string;
   lastLoginAt?: string;
+  passwordChangedAt?: string;
+  mustChangePassword?: boolean;
 }
 
 interface StoredAdminPolicyConfig {
@@ -9550,6 +9569,7 @@ interface AuthTokenPayload {
   isSuperAdmin?: boolean;
   fullName: string;
   email: string;
+  iat?: number;
   exp: number;
 }
 
@@ -9625,11 +9645,31 @@ function safeCompareSecret(a: string, b: string): boolean {
   return crypto.timingSafeEqual(digestA, digestB);
 }
 
-function signAuthToken(payload: Omit<AuthTokenPayload, 'jti' | 'exp'>): string {
+function generateStrongTemporaryPassword(length = 10): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '@#$%&*';
+  const all = upper + lower + digits + symbols;
+  const pick = (chars: string) => chars[crypto.randomInt(0, chars.length)];
+  const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+  while (chars.length < Math.max(8, Math.min(20, length))) {
+    chars.push(pick(all));
+  }
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(0, i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+}
+
+function signAuthToken(payload: Omit<AuthTokenPayload, 'jti' | 'iat' | 'exp'>): string {
+  const now = Date.now();
   const fullPayload: AuthTokenPayload = {
     ...payload,
     jti: crypto.randomBytes(12).toString('hex'),
-    exp: Date.now() + 12 * 60 * 60 * 1000,
+    iat: now,
+    exp: now + 12 * 60 * 60 * 1000,
   };
   const body = Buffer.from(JSON.stringify(fullPayload)).toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
@@ -9681,6 +9721,8 @@ function sanitizeMember(m: StoredMemberRecord) {
     createdAt: m.createdAt,
     updatedAt: m.updatedAt,
     lastLoginAt: m.lastLoginAt,
+    passwordChangedAt: m.passwordChangedAt,
+    mustChangePassword: Boolean(m.mustChangePassword),
   };
 }
 
@@ -9746,6 +9788,16 @@ function requireMemberSession(
   if (!member || !member.active) {
     res.status(401).json({ error: 'Tài khoản không tồn tại hoặc đã bị khóa.' });
     return null;
+  }
+  if (member.passwordChangedAt) {
+    const changedMs = new Date(member.passwordChangedAt).getTime();
+    const tokenIssuedMs = typeof payload.iat === 'number' ? payload.iat : 0;
+    if (Number.isFinite(changedMs) && tokenIssuedMs + 1000 < changedMs) {
+      res.status(401).json({
+        error: 'Mật khẩu tài khoản vừa được thay đổi hoặc cấp lại. Vui lòng đăng nhập lại bằng mật khẩu mới.',
+      });
+      return null;
+    }
   }
   const hasAnySuperAdmin = members.some((m) => m.isSuperAdmin && m.active);
   // Automatically treat the earliest active manager as Super Admin if upgrading an older database
@@ -10243,6 +10295,67 @@ app.patch('/api/auth/preferences', (req, res) => {
   res.json({ member: sanitizeMember(m) });
 });
 
+app.post('/api/auth/change-password', (req, res) => {
+  if (!checkAuthRateLimit(req, res, 20)) return;
+  const session = requireMemberSession(req, res);
+  if (!session) return;
+  if (!session.member) {
+    res.status(400).json({
+      error: 'Tài khoản đăng nhập bằng Google quản trị đổi mật khẩu trực tiếp qua tài khoản Google.',
+    });
+    return;
+  }
+  const body = req.body || {};
+  const currentPassword = String(body.currentPassword || '');
+  const newPassword = String(body.newPassword || '');
+  if (!currentPassword || !newPassword) {
+    res.status(400).json({ error: 'Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới.' });
+    return;
+  }
+  if (newPassword.length < 6 || newPassword.length > 128) {
+    res.status(400).json({ error: 'Mật khẩu mới phải dài từ 6 đến 128 ký tự.' });
+    return;
+  }
+  if (newPassword === currentPassword) {
+    res.status(400).json({ error: 'Mật khẩu mới phải khác mật khẩu hiện tại.' });
+    return;
+  }
+  const members = readMembers();
+  const idx = members.findIndex((m) => m.id === session.member!.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+    return;
+  }
+  const member = members[idx];
+  if (!verifyMemberPassword(currentPassword, member.passwordSalt, member.passwordHash)) {
+    res.status(401).json({ error: 'Mật khẩu hiện tại không chính xác.' });
+    return;
+  }
+  const now = new Date().toISOString();
+  const { salt, hash } = hashMemberPassword(newPassword);
+  member.passwordSalt = salt;
+  member.passwordHash = hash;
+  member.mustChangePassword = false;
+  member.passwordChangedAt = now;
+  member.updatedAt = now;
+  writeMembers(members);
+
+  const freshToken = signAuthToken({
+    sub: member.id,
+    username: member.username,
+    role: member.role,
+    isSuperAdmin: Boolean(session.payload.isSuperAdmin),
+    fullName: member.fullName,
+    email: member.email,
+  });
+  res.json({
+    ok: true,
+    token: freshToken,
+    member: { ...sanitizeMember(member), isSuperAdmin: Boolean(session.payload.isSuperAdmin) },
+    message: 'Đã đổi mật khẩu thành công. Các phiên đăng nhập cũ trên thiết bị khác đã được thu hồi.',
+  });
+});
+
 // 7. Admin / Delegated Manager Member Account Management CRUD
 app.get('/api/members', (req, res) => {
   const session = requireAdminCapability(req, res, 'manage_accounts');
@@ -10398,17 +10511,92 @@ app.patch('/api/members/:id', (req, res) => {
   }
   if (typeof body.active === 'boolean') target.active = body.active;
   if (typeof body.newPassword === 'string' && body.newPassword.length > 0) {
-    if (body.newPassword.length < 6) {
-      res.status(400).json({ error: 'Mật khẩu mới phải dài ít nhất 6 ký tự.' });
+    if (body.newPassword.length < 6 || body.newPassword.length > 128) {
+      res.status(400).json({ error: 'Mật khẩu mới phải dài từ 6 đến 128 ký tự.' });
       return;
     }
     const { salt, hash } = hashMemberPassword(body.newPassword);
     target.passwordSalt = salt;
     target.passwordHash = hash;
+    target.passwordChangedAt = new Date().toISOString();
+    if (typeof body.mustChangePassword === 'boolean') {
+      target.mustChangePassword = body.mustChangePassword;
+    }
   }
   target.updatedAt = new Date().toISOString();
   writeMembers(members);
   res.json({ item: sanitizeMember(target) });
+});
+
+app.post('/api/members/:id/reset-password', (req, res) => {
+  const session = requireAdminCapability(req, res, 'manage_accounts');
+  if (!session) return;
+  const members = readMembers();
+  const idx = members.findIndex((m) => m.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Không tìm thấy tài khoản cần cấp lại mật khẩu.' });
+    return;
+  }
+  const target = members[idx];
+  const hasExplicitSuper = members.some((m) => m.isSuperAdmin && m.active);
+  const firstActiveMgrId = members.find((m) => m.role === 'manager' && m.active)?.id;
+  const targetIsSuper =
+    Boolean(target.isSuperAdmin) || (!hasExplicitSuper && target.id === firstActiveMgrId);
+
+  if (targetIsSuper && !session.payload.isSuperAdmin) {
+    res.status(403).json({
+      error: 'Chỉ Quản trị viên cấp cao (Admin) mới được cấp lại mật khẩu cho tài khoản Quản trị viên.',
+    });
+    return;
+  }
+
+  const body = req.body || {};
+  const mode = body.mode === 'auto' ? 'auto' : 'manual';
+  const revokeSessions = body.revokeSessions !== false;
+  const mustChangePassword = Boolean(body.mustChangePassword);
+
+  let finalPassword = '';
+  if (mode === 'auto') {
+    finalPassword = generateStrongTemporaryPassword(10);
+  } else {
+    finalPassword = String(body.newPassword || '');
+    if (finalPassword.length < 6 || finalPassword.length > 128) {
+      res.status(400).json({ error: 'Mật khẩu mới phải dài từ 6 đến 128 ký tự.' });
+      return;
+    }
+  }
+
+  const now = new Date().toISOString();
+  const { salt, hash } = hashMemberPassword(finalPassword);
+  target.passwordSalt = salt;
+  target.passwordHash = hash;
+  target.mustChangePassword = mustChangePassword;
+  if (revokeSessions) {
+    target.passwordChangedAt = now;
+  }
+  target.updatedAt = now;
+  writeMembers(members);
+
+  // If the admin reset their own active internal account password, return a fresh token so they aren't kicked out
+  let freshSelfToken: string | undefined;
+  if (session.member && session.member.id === target.id) {
+    freshSelfToken = signAuthToken({
+      sub: target.id,
+      username: target.username,
+      role: target.role,
+      isSuperAdmin: targetIsSuper,
+      fullName: target.fullName,
+      email: target.email,
+    });
+  }
+
+  res.json({
+    ok: true,
+    item: { ...sanitizeMember(target), isSuperAdmin: targetIsSuper },
+    ...(mode === 'auto' ? { temporaryPassword: finalPassword } : {}),
+    ...(freshSelfToken ? { freshSelfToken } : {}),
+    revokedSessions: revokeSessions,
+  });
 });
 
 app.delete('/api/members/:id', (req, res) => {
@@ -18992,6 +19180,203 @@ app.post('/api/enterprise/webhooks/simulate', (req, res) => {
   const existingLogs = readJsonFile<StoredEnterpriseWebhookLog[]>(ENTERPRISE_WEBHOOK_LOGS_FILE, []);
   writeJsonFile(ENTERPRISE_WEBHOOK_LOGS_FILE, [logEntry, ...existingLogs].slice(0, 80));
   res.json({ ok: true, log: logEntry });
+});
+
+// 11E. Cloud KV Persistence & Multi-Tenant Snapshot Sync (for Serverless / Vercel Durability)
+function getCloudKvConfig() {
+  const url = String(process.env.KOVA_CLOUD_KV_URL || process.env.KV_REST_API_URL || '').trim().replace(/\/+$/, '');
+  const token = String(process.env.KOVA_CLOUD_KV_TOKEN || process.env.KV_REST_API_TOKEN || '').trim();
+  const configured = Boolean(url && token && isSafePublicHttpsUrl(url));
+  return { url, token, configured };
+}
+
+function sanitizeTenantScopeCode(raw: unknown): string {
+  const clean = String(raw || 'KOVA-MAIN')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '')
+    .slice(0, 24);
+  return clean.length >= 2 ? clean : 'KOVA-MAIN';
+}
+
+app.get('/api/enterprise/cloud-persistence/status', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  const kv = getCloudKvConfig();
+  const tenants = readTenants().map((t) => ({
+    tenantCode: t.tenantCode,
+    companyName: t.companyName,
+    status: t.status,
+  }));
+  const membersCount = readMembers().length;
+  const inventoryCount = readJsonFile<unknown[]>(INVENTORY_FILE, DEFAULT_INVENTORY).length;
+  const customerLogsCount = readJsonFile<unknown[]>(CUSTOMER_INTERACTION_LOGS_FILE, []).length;
+  res.json({
+    storageMode: kv.configured ? 'vercel_cloud_kv' : 'local_json',
+    cloudKvConfigured: kv.configured,
+    isServerlessEnv: Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME),
+    tenants,
+    counts: {
+      membersCount,
+      inventoryCount,
+      tenantsCount: tenants.length,
+      customerLogsCount,
+    },
+  });
+});
+
+app.post('/api/enterprise/cloud-persistence/push', async (req, res) => {
+  const session = requireAdminCapability(req, res, 'backup_restore');
+  if (!session) return;
+  const kv = getCloudKvConfig();
+  if (!kv.configured) {
+    res.status(400).json({
+      error:
+        'Chưa gắn biến môi trường KOVA_CLOUD_KV_URL và KOVA_CLOUD_KV_TOKEN (hoặc Vercel KV) trên máy chủ. Bạn vẫn có thể tải bản sao lưu JSON toàn phần ngay bên dưới.',
+    });
+    return;
+  }
+  const tenantCode = sanitizeTenantScopeCode(req.body?.tenantCode);
+  const key = `kova:tenant:${tenantCode}:snapshot`;
+  const snapshot = {
+    ...buildFullWorkspaceSnapshot(),
+    tenantCode,
+    pushedBy: session.payload.fullName || session.payload.username,
+    pushedAt: new Date().toISOString(),
+  };
+
+  try {
+    const kvRes = await fetch(`${kv.url}/set/${encodeURIComponent(key)}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${kv.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(snapshot),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!kvRes.ok) {
+      res.status(502).json({ error: `Kho Cloud KV từ chối ghi dữ liệu (HTTP ${kvRes.status}).` });
+      return;
+    }
+    res.json({
+      ok: true,
+      tenantCode,
+      pushedAt: snapshot.pushedAt,
+      message: `Đã đẩy bản đồng bộ toàn phần của không gian ${tenantCode} lên Cloud KV thành công.`,
+    });
+  } catch {
+    res.status(502).json({ error: 'Không kết nối được tới máy chủ Cloud KV.' });
+  }
+});
+
+app.post('/api/enterprise/cloud-persistence/pull', async (req, res) => {
+  const session = requireAdminCapability(req, res, 'backup_restore');
+  if (!session) return;
+  const kv = getCloudKvConfig();
+  if (!kv.configured) {
+    res.status(400).json({
+      error: 'Chưa cấu hình KOVA_CLOUD_KV_URL và KOVA_CLOUD_KV_TOKEN trên máy chủ.',
+    });
+    return;
+  }
+  const tenantCode = sanitizeTenantScopeCode(req.body?.tenantCode);
+  const key = `kova:tenant:${tenantCode}:snapshot`;
+  try {
+    const kvRes = await fetch(`${kv.url}/get/${encodeURIComponent(key)}`, {
+      headers: { Authorization: `Bearer ${kv.token}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!kvRes.ok) {
+      res.status(502).json({ error: `Không đọc được dữ liệu từ Cloud KV (HTTP ${kvRes.status}).` });
+      return;
+    }
+    const raw = (await kvRes.json()) as { result?: unknown };
+    const parsed =
+      typeof raw.result === 'string'
+        ? (JSON.parse(raw.result) as Record<string, unknown>)
+        : (raw.result as Record<string, unknown> | undefined);
+    if (!parsed || parsed.schemaVersion !== 1 || !parsed.stores || typeof parsed.stores !== 'object') {
+      res.status(404).json({
+        error: `Chưa tìm thấy bản đồng bộ Cloud KV nào cho không gian ${tenantCode}.`,
+      });
+      return;
+    }
+    const safetySnapshot = createServerSnapshot('pre-cloud-pull');
+    const restoredKeys = restoreWorkspaceFromSnapshot(parsed);
+    res.json({
+      ok: true,
+      tenantCode,
+      restoredKeys,
+      safetySnapshot,
+      pushedAt: parsed.pushedAt,
+      message: `Đã kéo và khôi phục ${restoredKeys.length} nhóm dữ liệu của ${tenantCode} từ Cloud KV.`,
+    });
+  } catch {
+    res.status(502).json({ error: 'Lỗi khi tải bản đồng bộ từ Cloud KV.' });
+  }
+});
+
+// 11F. Customer Interaction Timeline Logs (1-Tap Zalo / Facebook / Call / Meeting log in Customer 360)
+interface StoredCustomerInteractionLog {
+  id: string;
+  leadId: string;
+  normalizedPhone: string;
+  channel: 'zalo' | 'facebook' | 'call' | 'meeting' | 'note';
+  summary: string;
+  actorName: string;
+  createdAt: string;
+}
+
+app.get('/api/enterprise/customer-logs', (req, res) => {
+  const session = requireMemberSession(req, res);
+  if (!session) return;
+  const leadId = String(req.query.leadId || '').trim();
+  const phoneDigits = String(req.query.phone || '').replace(/\D/g, '');
+  const all = readJsonFile<StoredCustomerInteractionLog[]>(CUSTOMER_INTERACTION_LOGS_FILE, []);
+  const filtered = all.filter((item) => {
+    if (leadId && item.leadId === leadId) return true;
+    if (phoneDigits.length >= 6 && item.normalizedPhone) {
+      const a = item.normalizedPhone.replace(/\D/g, '');
+      return a.endsWith(phoneDigits.slice(-8)) || phoneDigits.endsWith(a.slice(-8));
+    }
+    return !leadId && phoneDigits.length < 6;
+  });
+  res.json({ items: filtered.slice(0, 60) });
+});
+
+app.post('/api/enterprise/customer-logs', (req, res) => {
+  const session = requireMemberSession(req, res);
+  if (!session) return;
+  const body = req.body || {};
+  const leadId = String(body.leadId || '').trim().slice(0, 128);
+  const normalizedPhone = String(body.normalizedPhone || '').replace(/\D/g, '').slice(0, 24);
+  const rawChannel = String(body.channel || 'zalo').toLowerCase();
+  const channel: StoredCustomerInteractionLog['channel'] =
+    rawChannel === 'facebook' ||
+    rawChannel === 'call' ||
+    rawChannel === 'meeting' ||
+    rawChannel === 'note'
+      ? rawChannel
+      : 'zalo';
+  const summary = String(body.summary || '').trim().slice(0, 600);
+  if (!summary) {
+    res.status(400).json({ error: 'Vui lòng nhập nội dung tương tác với khách hàng.' });
+    return;
+  }
+
+  const entry: StoredCustomerInteractionLog = {
+    id: `cil_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    leadId,
+    normalizedPhone,
+    channel,
+    summary,
+    actorName: String(body.actorName || session.payload.fullName || 'Sales').trim().slice(0, 80),
+    createdAt: new Date().toISOString(),
+  };
+  const all = readJsonFile<StoredCustomerInteractionLog[]>(CUSTOMER_INTERACTION_LOGS_FILE, []);
+  writeJsonFile(CUSTOMER_INTERACTION_LOGS_FILE, [entry, ...all].slice(0, 1500));
+  res.status(201).json({ ok: true, item: entry });
 });
 
 function startServer() {

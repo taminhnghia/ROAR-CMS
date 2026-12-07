@@ -47,6 +47,7 @@ import { OkrGoalTreePanel } from './OkrGoalTreePanel';
 import { CohortCrossSellPanel } from './CohortCrossSellPanel';
 import { AdSpendRoiPanel } from './AdSpendRoiPanel';
 import { TaxCompliancePanel } from './TaxCompliancePanel';
+import { PnLAndDebtPanel } from './PnLAndDebtPanel';
 
 interface ReportsViewProps {
   uid: string;
@@ -891,6 +892,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Actual Profit & Loss (P&L) + AR/AP Debt Ledger with Excel Export */}
+      <PnLAndDebtPanel
+        lang={lang}
+        orders={orders}
+        products={products}
+        targetConfig={targetConfig}
+        commissionRate={commissionRate}
+      />
 
       {/* Multi-channel Ad Spend & Net Profit */}
       <AdSpendRoiPanel lang={lang} actorName={profile.displayName || 'Quản trị'} />

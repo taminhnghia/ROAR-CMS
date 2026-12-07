@@ -1355,6 +1355,8 @@ export interface MemberAccountRecord {
   createdAt: string;
   updatedAt: string;
   lastLoginAt?: string;
+  passwordChangedAt?: string;
+  mustChangePassword?: boolean;
 }
 
 export interface MemberSessionUser {
@@ -1369,6 +1371,8 @@ export interface MemberSessionUser {
   language: Language;
   theme: ThemeMode;
   voiceReminderEnabled: boolean;
+  passwordChangedAt?: string;
+  mustChangePassword?: boolean;
 }
 
 // 8. Enterprise Integrations: Zalo OA/ZNS & Meta Graph API

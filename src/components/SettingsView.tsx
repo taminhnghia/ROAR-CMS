@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Bell,
   Globe,
+  KeyRound,
   Moon,
   ShieldCheck,
   Smartphone,
@@ -27,7 +28,12 @@ import { TeamShiftsPermissionsPanel } from './TeamShiftsPermissionsPanel';
 import { MemberAccountsPanel } from './MemberAccountsPanel';
 import { CommercialCenterPanel } from './CommercialCenterPanel';
 import { EnterpriseGrowthSuitePanel } from './EnterpriseGrowthSuitePanel';
-import { isMemberOnlyMode } from '../utils/memberAuth';
+import {
+  getActiveMemberUser,
+  isMemberOnlyMode,
+  memberAuthFetch,
+  setMemberSession,
+} from '../utils/memberAuth';
 
 interface SettingsViewProps {
   uid: string;
@@ -65,6 +71,57 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [pushStatus, setPushStatus] = useState<NotificationPermission>(
     typeof Notification !== 'undefined' ? Notification.permission : 'default'
   );
+
+  // Self-service password change state (for internal member / manager logins)
+  const [showPwdForm, setShowPwdForm] = useState(false);
+  const [curPwd, setCurPwd] = useState('');
+  const [nextPwd, setNextPwd] = useState('');
+  const [confirmNextPwd, setConfirmNextPwd] = useState('');
+  const [savingPwd, setSavingPwd] = useState(false);
+  const [pwdMsg, setPwdMsg] = useState('');
+  const [pwdErr, setPwdErr] = useState('');
+
+  const handleSelfChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwdMsg('');
+    setPwdErr('');
+    if (nextPwd.length < 6) {
+      setPwdErr('Mật khẩu mới phải dài ít nhất 6 ký tự.');
+      return;
+    }
+    if (nextPwd !== confirmNextPwd) {
+      setPwdErr('Mật khẩu xác nhận không khớp.');
+      return;
+    }
+    setSavingPwd(true);
+    try {
+      const res = await memberAuthFetch('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword: curPwd, newPassword: nextPwd }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPwdErr(data.error || 'Không thể đổi mật khẩu.');
+        return;
+      }
+      if (data.token && data.member) {
+        const currentActive = getActiveMemberUser();
+        setMemberSession(data.token, {
+          ...(currentActive || data.member),
+          ...data.member,
+        });
+      }
+      setCurPwd('');
+      setNextPwd('');
+      setConfirmNextPwd('');
+      setShowPwdForm(false);
+      setPwdMsg(data.message || 'Đã đổi mật khẩu thành công.');
+    } catch {
+      setPwdErr('Lỗi kết nối máy chủ khi đổi mật khẩu.');
+    } finally {
+      setSavingPwd(false);
+    }
+  };
 
   const start2FASetup = async () => {
     setTwoFaErr('');
@@ -229,6 +286,82 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
           </form>
+        )}
+
+        {isMemberOnlyMode() && (
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                <KeyRound className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                <span>Đổi mật khẩu đăng nhập tài khoản hiện tại</span>
+                {getActiveMemberUser()?.mustChangePassword && (
+                  <span className="rounded bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                    Admin khuyến nghị đổi mật khẩu mới
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPwdForm((v) => !v);
+                  setPwdErr('');
+                }}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                {showPwdForm ? 'Thu gọn' : 'Đổi mật khẩu'}
+              </button>
+            </div>
+
+            {pwdMsg && (
+              <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">{pwdMsg}</p>
+            )}
+            {pwdErr && (
+              <p className="text-xs font-medium text-red-600 dark:text-red-400">{pwdErr}</p>
+            )}
+
+            {showPwdForm && (
+              <form
+                onSubmit={handleSelfChangePassword}
+                className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1"
+              >
+                <input
+                  type="password"
+                  required
+                  value={curPwd}
+                  onChange={(e) => setCurPwd(e.target.value)}
+                  placeholder="Mật khẩu hiện tại *"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={nextPwd}
+                  onChange={(e) => setNextPwd(e.target.value)}
+                  placeholder="Mật khẩu mới (>=6 ký tự) *"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                />
+                <div className="flex gap-2">
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={confirmNextPwd}
+                    onChange={(e) => setConfirmNextPwd(e.target.value)}
+                    placeholder="Nhập lại mật khẩu mới *"
+                    className="flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingPwd}
+                    className="rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                  >
+                    {savingPwd ? 'Đang lưu...' : 'Lưu'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         )}
       </section>
 

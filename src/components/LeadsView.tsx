@@ -68,6 +68,7 @@ import { FieldSalesCheckinPanel } from './FieldSalesCheckinPanel';
 import { SalesSquadsPanel } from './SalesSquadsPanel';
 import { VisionFieldScannerPanel } from './VisionFieldScannerPanel';
 import { ObjectionPlaybookPanel } from './ObjectionPlaybookPanel';
+import { CustomerLookupAddModal } from './CustomerLookupAddModal';
 
 interface LeadsViewProps {
   uid: string;
@@ -159,6 +160,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
 
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showCustomerLookupModal, setShowCustomerLookupModal] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -496,6 +498,13 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
           >
             <Upload className="w-4 h-4" />
             <span>{t.leads.bulkImport}</span>
+          </button>
+          <button
+            onClick={() => setShowCustomerLookupModal(true)}
+            className="inline-flex items-center gap-2 rounded-lg border border-blue-200 dark:border-blue-800/70 bg-blue-50/80 dark:bg-blue-950/30 px-3.5 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/50 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Search className="w-3.5 h-3.5" />
+            <span>{lang === 'vi' ? 'Tìm & Thêm (Zalo / FB / SĐT)' : 'Find & Add (Zalo / FB / Phone)'}</span>
           </button>
           <button
             onClick={() => setShowAddModal(true)}
@@ -1592,6 +1601,21 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
           }
         />
       )}
+      <CustomerLookupAddModal
+        open={showCustomerLookupModal}
+        uid={uid}
+        actorName={actorName}
+        lang={lang}
+        effectiveRole={effectiveRole}
+        leads={leads}
+        onClose={() => setShowCustomerLookupModal(false)}
+        onSelectLead={(lead) => setActiveProfileLeadId(lead.id)}
+        onCreateOrderForLead={onCreateOrderForLead}
+        onQuickScriptForLead={onQuickScriptForLead}
+        onCreated={(name, srcLabel) =>
+          setFeedback(`Đã thêm nhanh khách hàng "${name}" từ nguồn ${srcLabel}.`)
+        }
+      />
     </div>
   );
 };

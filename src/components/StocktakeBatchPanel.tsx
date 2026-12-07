@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
@@ -11,7 +11,6 @@ import {
   Plus,
   ScanBarcode,
   Trash2,
-  X,
 } from 'lucide-react';
 import { formatCurrency } from '../i18n';
 import type {
@@ -22,6 +21,7 @@ import type {
   UserRole,
 } from '../types';
 import { recordAuditLog } from '../utils/operationsHelpers';
+import { CameraBarcodeScannerModal } from './CameraBarcodeScannerModal';
 
 interface StocktakeBatchPanelProps {
   lang: Language;
@@ -74,12 +74,8 @@ export const StocktakeBatchPanel: React.FC<StocktakeBatchPanelProps> = ({
   const [sessions, setSessions] = useState<StocktakeSession[]>([]);
   const [submittingAudit, setSubmittingAudit] = useState(false);
 
-  // Camera scanner state
+  // Universal camera scanner modal state
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [cameraErr, setCameraErr] = useState('');
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const scanIntervalRef = useRef<number | null>(null);
 
   // FEFO Batch state
   const [batches, setBatches] = useState<InventoryBatch[]>([]);
@@ -124,21 +120,7 @@ export const StocktakeBatchPanel: React.FC<StocktakeBatchPanelProps> = ({
         if (Array.isArray(d?.items)) setSessions(d.items as StocktakeSession[]);
       })
       .catch(() => {});
-
-    return () => stopCamera();
   }, []);
-
-  const stopCamera = () => {
-    if (scanIntervalRef.current) {
-      window.clearInterval(scanIntervalRef.current);
-      scanIntervalRef.current = null;
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((tr) => tr.stop());
-      streamRef.current = null;
-    }
-    setCameraOpen(false);
-  };
 
   const applyScannedBarcode = (rawCode: string) => {
     const clean = rawCode.trim().toLowerCase();
@@ -174,72 +156,6 @@ export const StocktakeBatchPanel: React.FC<StocktakeBatchPanelProps> = ({
     if (!scanCode.trim()) return;
     applyScannedBarcode(scanCode);
     setScanCode('');
-  };
-
-  const startCameraScanner = async () => {
-    setCameraErr('');
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraErr(
-        lang === 'vi'
-          ? 'Trình duyệt không hỗ trợ mở camera. Hãy dùng ô quét máy bắn mã vạch USB.'
-          : 'Camera not supported in this browser. Use the USB barcode input instead.'
-      );
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
-      });
-      streamRef.current = stream;
-      setCameraOpen(true);
-      setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play().catch(() => {});
-        }
-      }, 100);
-
-      const BarcodeDetectorCtor = (
-        window as unknown as {
-          BarcodeDetector?: new (opts?: { formats?: string[] }) => {
-            detect: (el: HTMLVideoElement) => Promise<Array<{ rawValue: string }>>;
-          };
-        }
-      ).BarcodeDetector;
-
-      if (!BarcodeDetectorCtor) {
-        setCameraErr(
-          lang === 'vi'
-            ? 'Camera đã mở nhưng trình duyệt này chưa hỗ trợ đọc mã vạch tự động (Chrome/Edge trên Android/Desktop hỗ trợ tốt nhất). Bạn có thể nhập hoặc bắn mã USB ở ô bên trên.'
-            : 'Camera open, but BarcodeDetector API is unavailable in this browser. Use USB scanner or manual entry.'
-        );
-        return;
-      }
-
-      const detector = new BarcodeDetectorCtor({
-        formats: ['qr_code', 'ean_13', 'code_128', 'code_39', 'upc_a'],
-      });
-      let lastHitAt = 0;
-      scanIntervalRef.current = window.setInterval(async () => {
-        if (!videoRef.current || videoRef.current.readyState < 2) return;
-        if (Date.now() - lastHitAt < 1400) return;
-        try {
-          const results = await detector.detect(videoRef.current);
-          if (results.length > 0 && results[0].rawValue) {
-            lastHitAt = Date.now();
-            applyScannedBarcode(results[0].rawValue);
-          }
-        } catch {
-          // ignore frame error
-        }
-      }, 400);
-    } catch {
-      setCameraErr(
-        lang === 'vi'
-          ? 'Không có quyền truy cập camera hoặc thiết bị không có camera.'
-          : 'Camera permission denied or no camera available.'
-      );
-    }
   };
 
   const stocktakeLines = useMemo(() => {
@@ -409,7 +325,7 @@ export const StocktakeBatchPanel: React.FC<StocktakeBatchPanelProps> = ({
           <button
             type="button"
             onClick={() => {
-              stopCamera();
+              setCameraOpen(false);
               setSubMode('batches');
             }}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
@@ -461,18 +377,12 @@ export const StocktakeBatchPanel: React.FC<StocktakeBatchPanelProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={cameraOpen ? stopCamera : startCameraScanner}
+                  onClick={() => setCameraOpen(true)}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-white px-3.5 py-1.5 text-xs font-medium text-white dark:text-slate-900 hover:opacity-90 whitespace-nowrap cursor-pointer"
                 >
                   <Camera className="w-3.5 h-3.5" />
                   <span>
-                    {cameraOpen
-                      ? lang === 'vi'
-                        ? 'Tắt Camera'
-                        : 'Stop Camera'
-                      : lang === 'vi'
-                        ? 'Quét bằng Camera'
-                        : 'Open Camera Scanner'}
+                    {lang === 'vi' ? 'Quét Camera / QR (iOS & Android)' : 'Open Camera Scanner'}
                   </span>
                 </button>
               </div>
@@ -501,22 +411,22 @@ export const StocktakeBatchPanel: React.FC<StocktakeBatchPanelProps> = ({
               </button>
             </form>
 
-            {cameraErr && (
-              <p className="text-xs text-amber-600 dark:text-amber-400">{cameraErr}</p>
-            )}
-
-            {cameraOpen && (
-              <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 max-w-md bg-black">
-                <video ref={videoRef} className="w-full h-56 object-cover" muted playsInline />
-                <button
-                  type="button"
-                  onClick={stopCamera}
-                  className="absolute top-2 right-2 rounded-lg bg-black/60 p-1.5 text-white hover:bg-black/80"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            )}
+            <CameraBarcodeScannerModal
+              open={cameraOpen}
+              onClose={() => setCameraOpen(false)}
+              products={products}
+              allowContinuous={true}
+              defaultContinuous={true}
+              title={lang === 'vi' ? 'Quét kiểm kê kho bằng Camera & QR' : 'Stocktake Camera & QR Scanner'}
+              subtitle={
+                lang === 'vi'
+                  ? 'Chế độ quét liên tục đang bật — mỗi lần quét sẽ tự động cộng +1 vào số lượng thực kiểm.'
+                  : 'Continuous scan enabled — each scan automatically increments counted stock by +1.'
+              }
+              onDetected={(code, matched) => {
+                applyScannedBarcode(matched ? matched.sku : code);
+              }}
+            />
           </div>
 
           {/* Variance Reconciliation Table */}

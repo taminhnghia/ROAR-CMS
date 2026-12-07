@@ -29,6 +29,7 @@ import {
   ShoppingCart,
   Sun,
   Tv,
+  UserPlus,
   Users,
   X,
   Zap,
@@ -69,6 +70,8 @@ import { AuthGate } from './components/AuthGate';
 import { QuickTaskWidget } from './components/TasksAndWidgetView';
 import { QuickUtilitiesDock } from './components/QuickUtilitiesDock';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
+import { CustomerLookupAddModal } from './components/CustomerLookupAddModal';
+import { ForcedPasswordChangeModal } from './components/ForcedPasswordChangeModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PrivacyAndLockOverlay } from './components/PrivacyAndLockOverlay';
@@ -505,6 +508,7 @@ function KovaCRMWorkspace() {
   const [scriptPrefillLead, setScriptPrefillLead] = useState<Lead | null>(null);
   const [orderPrefillLead, setOrderPrefillLead] = useState<Lead | null>(null);
   const [leadSearchFromVoice, setLeadSearchFromVoice] = useState<string>('');
+  const [customerLookupOpen, setCustomerLookupOpen] = useState(false);
   const [loadingSample, setLoadingSample] = useState(false);
   const announcedTaskIds = useRef<Set<string>>(new Set());
   const ordersRef = useRef<Order[]>([]);
@@ -1486,6 +1490,20 @@ function KovaCRMWorkspace() {
     );
   }
 
+  if (memberUser?.mustChangePassword) {
+    return (
+      <>
+        <ForcedPasswordChangeModal
+          lang={lang}
+          member={memberUser}
+          onCompleted={(updated) => setMemberUser(updated)}
+          onSignOut={handleSignOutAll}
+        />
+        <OfflineIndicator lang={lang} />
+      </>
+    );
+  }
+
   const activeNavLabel = navItems.find((item) => item.id === activeTab)?.label ?? t.nav.dashboard;
 
   return (
@@ -1941,6 +1959,19 @@ function KovaCRMWorkspace() {
 
             <button
               type="button"
+              onClick={() => setCustomerLookupOpen(true)}
+              className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-blue-200 dark:border-blue-800/70 bg-blue-50/80 dark:bg-blue-950/40 px-2.5 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/60 whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
+              title="Tìm kiếm & thêm khách hàng từ Zalo, Facebook, SĐT"
+              aria-label="Tìm và thêm khách hàng"
+            >
+              <UserPlus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden lg:inline">
+                {lang === 'vi' ? 'Tìm / Thêm KH' : 'Find / Add'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setPaletteOpen(true)}
               className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
               title="Ctrl+K"
@@ -2382,6 +2413,29 @@ function KovaCRMWorkspace() {
         }}
         onOpenClientHubPreview={(phone) => setPublicClientHubPhone(phone)}
         onOpenDailyBrief={() => setDailyBriefOpen(true)}
+      />
+
+      {/* Global Multi-Channel Customer Search & Quick-Add Modal (Zalo / Facebook / Phone) */}
+      <CustomerLookupAddModal
+        open={customerLookupOpen}
+        uid={activeUid}
+        actorName={activeDisplayName}
+        lang={lang}
+        effectiveRole={effectiveRole}
+        leads={leads}
+        onClose={() => setCustomerLookupOpen(false)}
+        onSelectLead={(lead) => {
+          setLeadSearchFromVoice(lead.normalizedPhone || lead.fullName);
+          setActiveTab('leads');
+        }}
+        onCreateOrderForLead={(lead) => {
+          setOrderPrefillLead(lead);
+          setActiveTab('orders');
+        }}
+        onQuickScriptForLead={(lead) => {
+          setScriptPrefillLead(lead);
+          setActiveTab('campaigns');
+        }}
       />
 
       {/* 1-Click Daily Closing Executive Brief Modal */}

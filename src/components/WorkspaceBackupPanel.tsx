@@ -1,9 +1,12 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  CloudDownload,
+  CloudUpload,
   DatabaseBackup,
   Download,
   Loader2,
+  Server,
   ShieldAlert,
   Upload,
 } from 'lucide-react';
@@ -69,6 +72,13 @@ const STORE_LABELS: Record<string, { vi: string; en: string }> = {
   deliveryAddresses: { vi: 'Địa chỉ giao hàng', en: 'Delivery Addresses' },
   publicCatalog: { vi: 'Cấu hình Gian hàng QR', en: 'Public Store Catalog' },
   targets: { vi: 'KPI & Giá vốn tháng', en: 'Monthly KPI Targets' },
+  commercialSubscription: { vi: 'Gói thuê bao & hóa đơn VAT', en: 'Commercial Subscription' },
+  trialRequests: { vi: 'Yêu cầu dùng thử & Tư vấn', en: 'Trial Leads' },
+  onboardingState: { vi: 'Tiến độ khởi tạo 5 bước', en: 'Onboarding Progress' },
+  printTemplates: { vi: 'Mẫu in Thương hiệu', en: 'Brand Print Templates' },
+  alertRules: { vi: 'Quy tắc Cảnh báo Chủ DN', en: 'Smart Owner Alerts' },
+  tenants: { vi: 'Không gian Đa doanh nghiệp', en: 'Multi-Tenant Workspaces' },
+  customerInteractionLogs: { vi: 'Nhật ký chăm sóc khách 360°', en: 'Customer 360 Logs' },
 };
 
 export const WorkspaceBackupPanel: React.FC<WorkspaceBackupPanelProps> = ({
@@ -87,7 +97,62 @@ export const WorkspaceBackupPanel: React.FC<WorkspaceBackupPanelProps> = ({
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
+  // Cloud KV Multi-Tenant Persistence status (Vercel Serverless durability)
+  const [cloudStatus, setCloudStatus] = useState<{
+    storageMode: 'vercel_cloud_kv' | 'local_json';
+    cloudKvConfigured: boolean;
+    isServerlessEnv: boolean;
+    tenants: Array<{ tenantCode: string; companyName: string; status: string }>;
+  } | null>(null);
+  const [selectedTenantCode, setSelectedTenantCode] = useState('KOVA-MAIN');
+  const [cloudBusy, setCloudBusy] = useState<'push' | 'pull' | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const loadCloudStatus = useCallback(async () => {
+    if (!canBackupRestore) return;
+    try {
+      const res = await memberAuthFetch('/api/enterprise/cloud-persistence/status');
+      if (res.ok) {
+        const json = await res.json();
+        setCloudStatus(json);
+      }
+    } catch {
+      // ignore
+    }
+  }, [canBackupRestore]);
+
+  useEffect(() => {
+    loadCloudStatus();
+  }, [loadCloudStatus]);
+
+  const handleCloudAction = async (action: 'push' | 'pull') => {
+    setCloudBusy(action);
+    setErrorMsg('');
+    setStatusMessage('');
+    try {
+      const res = await memberAuthFetch(`/api/enterprise/cloud-persistence/${action}`, {
+        method: 'POST',
+        body: JSON.stringify({ tenantCode: selectedTenantCode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Thao tác đồng bộ Cloud KV thất bại.');
+        return;
+      }
+      setStatusMessage(
+        data.message ||
+          (action === 'push'
+            ? `Đã đồng bộ dữ liệu ${selectedTenantCode} lên Cloud KV.`
+            : `Đã khôi phục dữ liệu ${selectedTenantCode} từ Cloud KV.`)
+      );
+      await loadCloudStatus();
+    } catch {
+      setErrorMsg('Lỗi kết nối tới dịch vụ đồng bộ Cloud KV.');
+    } finally {
+      setCloudBusy(null);
+    }
+  };
 
   const handleDownloadBackup = async () => {
     setErrorMsg('');
@@ -253,6 +318,82 @@ export const WorkspaceBackupPanel: React.FC<WorkspaceBackupPanelProps> = ({
           </span>
         )}
       </div>
+
+      {/* Vercel Cloud KV Multi-Tenant Durable Sync */}
+      {canBackupRestore && (
+        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-start gap-2.5">
+              <Server className="w-4 h-4 text-blue-600 dark:text-blue-400 mt-0.5 shrink-0" />
+              <div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                  Đồng bộ bền vững lên Cloud KV theo từng mã doanh nghiệp (Multi-Tenant Vercel)
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  {cloudStatus?.cloudKvConfigured
+                    ? 'Đã kết nối Cloud KV: dữ liệu máy chủ được bảo toàn qua mọi đợt triển khai mới trên Vercel.'
+                    : 'Đang lưu tệp cục bộ. Gắn KOVA_CLOUD_KV_URL & KOVA_CLOUD_KV_TOKEN trong biến môi trường Vercel để bật đồng bộ Cloud KV tức thì theo từng mã doanh nghiệp.'}
+                </p>
+              </div>
+            </div>
+            <span
+              className={`self-start sm:self-center rounded-md px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${
+                cloudStatus?.cloudKvConfigured
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                  : 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+              }`}
+            >
+              {cloudStatus?.cloudKvConfigured ? 'Cloud KV đã kết nối' : 'Chế độ lưu nội bộ'}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={selectedTenantCode}
+              onChange={(e) => setSelectedTenantCode(e.target.value)}
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono-num text-slate-800 dark:text-slate-200"
+              aria-label="Chọn mã doanh nghiệp đồng bộ"
+            >
+              {(cloudStatus?.tenants?.length
+                ? cloudStatus.tenants
+                : [{ tenantCode: 'KOVA-MAIN', companyName: 'Không gian Chính', status: 'active' }]
+              ).map((tn) => (
+                <option key={tn.tenantCode} value={tn.tenantCode}>
+                  {tn.tenantCode} — {tn.companyName}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              disabled={cloudBusy !== null}
+              onClick={() => handleCloudAction('push')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50 cursor-pointer"
+            >
+              {cloudBusy === 'push' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <CloudUpload className="w-3.5 h-3.5" />
+              )}
+              <span>Đẩy lên Cloud KV</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={cloudBusy !== null}
+              onClick={() => handleCloudAction('pull')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+            >
+              {cloudBusy === 'pull' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <CloudDownload className="w-3.5 h-3.5" />
+              )}
+              <span>Kéo từ Cloud KV</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {parsedSnapshot && (
         <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/30 p-4 space-y-3">
