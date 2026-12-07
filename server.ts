@@ -162,6 +162,7 @@ const DISPATCH_SLOTS_FILE = path.join(UPLOADS_DIR, 'dispatch-slots.json');
 const MAINTENANCE_CYCLES_FILE = path.join(UPLOADS_DIR, 'maintenance-cycles.json');
 const EXPENSE_CLAIMS_FILE = path.join(UPLOADS_DIR, 'expense-claims.json');
 const BRANCHES_STATE_FILE = path.join(UPLOADS_DIR, 'branches-state.json');
+const TRIAL_REQUESTS_FILE = path.join(UPLOADS_DIR, 'trial-requests.json');
 
 try {
   fs.mkdirSync(MEDIA_DIR, { recursive: true });
@@ -17634,6 +17635,130 @@ app.patch('/api/branches/transfers/:id', (req, res) => {
   };
   writeJsonFile(BRANCHES_STATE_FILE, state);
   res.json(state);
+});
+
+// ============================================================
+// KOVA Commercial Product Landing — Trial & Consultation Leads
+// ============================================================
+interface StoredTrialRequest {
+  id: string;
+  code: string;
+  fullName: string;
+  phone: string;
+  email: string;
+  companyName: string;
+  industry: string;
+  teamSize: number;
+  planId: 'starter' | 'growth' | 'enterprise';
+  billingCycle: 'monthly' | 'annual';
+  needs: string;
+  status: 'new' | 'contacted' | 'demo_scheduled' | 'converted';
+  createdAt: string;
+}
+
+app.get('/api/trial-requests', (_req, res) => {
+  const items = readJsonFile<StoredTrialRequest[]>(TRIAL_REQUESTS_FILE, []);
+  res.json({ items });
+});
+
+app.post('/api/public/trial-requests', (req, res) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkPublicRateLimit(clientIp)) {
+    res.status(429).json({ error: 'Bạn thao tác quá nhanh, vui lòng thử lại sau 1 phút.' });
+    return;
+  }
+
+  const body = req.body ?? {};
+  const fullName = String(body.fullName || '').trim().slice(0, 120);
+  const phone = String(body.phone || '').replace(/[^\d+\s\-().]/g, '').trim().slice(0, 24);
+  const email = String(body.email || '').trim().slice(0, 140);
+  const companyName = String(body.companyName || '').trim().slice(0, 140);
+  const industry = String(body.industry || '').trim().slice(0, 80);
+  const rawTeamSize = Math.round(Number(body.teamSize) || 10);
+  const teamSize = Math.max(1, Math.min(5000, rawTeamSize));
+  const rawPlan = String(body.planId || 'growth').toLowerCase();
+  const planId: StoredTrialRequest['planId'] =
+    rawPlan === 'starter' || rawPlan === 'enterprise' ? rawPlan : 'growth';
+  const billingCycle: StoredTrialRequest['billingCycle'] =
+    String(body.billingCycle || 'annual').toLowerCase() === 'monthly' ? 'monthly' : 'annual';
+  const needs = String(body.needs || '').trim().slice(0, 600);
+
+  if (fullName.length < 2) {
+    res.status(400).json({ error: 'Vui lòng nhập họ tên người liên hệ (tối thiểu 2 ký tự).' });
+    return;
+  }
+  if (phone.replace(/\D/g, '').length < 8) {
+    res.status(400).json({ error: 'Vui lòng nhập số điện thoại hợp lệ (tối thiểu 8 chữ số).' });
+    return;
+  }
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    res.status(400).json({ error: 'Địa chỉ email chưa đúng định dạng.' });
+    return;
+  }
+
+  const code = `KV-DEMO-${Math.floor(1000 + Math.random() * 9000)}`;
+  const item: StoredTrialRequest = {
+    id: `tr_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
+    code,
+    fullName,
+    phone,
+    email,
+    companyName,
+    industry,
+    teamSize,
+    planId,
+    billingCycle,
+    needs,
+    status: 'new',
+    createdAt: new Date().toISOString(),
+  };
+
+  const existing = readJsonFile<StoredTrialRequest[]>(TRIAL_REQUESTS_FILE, []);
+  writeJsonFile(TRIAL_REQUESTS_FILE, [item, ...existing].slice(0, 300));
+
+  const planLabelMap: Record<StoredTrialRequest['planId'], string> = {
+    starter: 'KOVA Starter',
+    growth: 'KOVA Growth',
+    enterprise: 'KOVA Enterprise',
+  };
+  const billingLabel = billingCycle === 'annual' ? 'Thanh toán năm (-20%)' : 'Thanh toán tháng';
+  const summaryNote = [
+    `Mã đăng ký: ${code}`,
+    `Gói quan tâm: ${planLabelMap[planId]} (${billingLabel})`,
+    `Quy mô: ${teamSize} nhân sự`,
+    companyName ? `Doanh nghiệp: ${companyName}` : '',
+    industry ? `Lĩnh vực: ${industry}` : '',
+    email ? `Email: ${email}` : '',
+    needs ? `Nhu cầu: ${needs}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const webhookEvent: PendingWebhookEvent = {
+    id: `wh_trial_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
+    kind: 'lead',
+    receivedAt: item.createdAt,
+    source: 'kova-landing',
+    payload: {
+      fullName,
+      phone,
+      email,
+      company: companyName,
+      code,
+      planId,
+      billingCycle,
+      teamSize,
+      notes: summaryNote,
+    },
+  };
+  const queue = readJsonFile<PendingWebhookEvent[]>(WEBHOOK_QUEUE_FILE, []);
+  writeJsonFile(WEBHOOK_QUEUE_FILE, [webhookEvent, ...queue].slice(0, 120));
+
+  res.status(201).json({
+    ok: true,
+    request: item,
+    message: 'Đã tiếp nhận yêu cầu dùng thử và tư vấn triển khai KOVA.',
+  });
 });
 
 function startServer() {

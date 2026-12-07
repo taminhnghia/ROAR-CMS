@@ -30,6 +30,7 @@ interface AuthGateProps {
   onTwoFactorSuccess?: () => void;
   onMemberLoginSuccess?: (token: string, member: MemberSessionUser) => void;
   onSignOut?: () => void;
+  onOpenLanding?: () => void;
 }
 
 type AuthTab = 'member' | 'google';
@@ -46,6 +47,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   onTwoFactorSuccess,
   onMemberLoginSuccess,
   onSignOut,
+  onOpenLanding,
 }) => {
   const t = getT(lang);
   const [authTab, setAuthTab] = useState<AuthTab>('member');
@@ -284,7 +286,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             KOVA
           </span>
         </div>
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+          {onOpenLanding && (
+            <button
+              type="button"
+              onClick={onOpenLanding}
+              className="inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-lg border border-indigo-200 dark:border-indigo-800/80 text-indigo-700 dark:text-indigo-300 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              {lang === 'vi' ? 'Trang giới thiệu & Bảng giá' : 'Product & Pricing'}
+            </button>
+          )}
           <button
             onClick={onToggleLang}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors whitespace-nowrap cursor-pointer"

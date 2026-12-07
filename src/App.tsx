@@ -187,6 +187,11 @@ const PublicQrCheckinPage = lazy(() =>
     default: m.PublicQrCheckinPage,
   }))
 );
+const KovaProductLandingPage = lazy(() =>
+  import('./components/KovaProductLandingPage').then((m) => ({
+    default: m.KovaProductLandingPage,
+  }))
+);
 
 const ViewLoadingFallback: React.FC = () => (
   <div className="min-h-[260px] flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -230,6 +235,46 @@ function KovaCRMWorkspace() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [widgetOpen, setWidgetOpen] = useState(false);
+
+  // Commercial SaaS Product Landing Page (default entry at /, plus ?landing=1 | ?product=1 | /gioi-thieu)
+  const [landingMode, setLandingMode] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (
+      params.get('landing') === '1' ||
+      params.get('product') === '1' ||
+      window.location.pathname === '/gioi-thieu'
+    ) {
+      return true;
+    }
+    if (params.get('app') === '1' || params.get('login') === '1') {
+      return false;
+    }
+    const otherPublicParams = [
+      'public',
+      'portal',
+      'quote',
+      'book',
+      'rate',
+      'doc',
+      'deal',
+      'form',
+      'card',
+      'b2b',
+      'econtract',
+      'repair',
+      'checkin',
+      'hub',
+      'display',
+    ];
+    if (otherPublicParams.some((key) => Boolean(params.get(key)))) {
+      return false;
+    }
+    return true;
+  });
+  const [showLoginFromLanding, setShowLoginFromLanding] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('login') === '1' || params.get('app') === '1';
+  });
 
   // Public Shareable Mini-Order / Lead Form Mode (?public=order&src=...)
   const [publicMode, setPublicMode] = useState<boolean>(() => {
@@ -1216,6 +1261,29 @@ function KovaCRMWorkspace() {
     );
   }
 
+  if (landingMode) {
+    return (
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <KovaProductLandingPage
+          isAuthenticated={isAuthenticated}
+          onOpenLogin={() => {
+            setLandingMode(false);
+            setShowLoginFromLanding(true);
+            window.history.replaceState({}, '', '/?login=1');
+          }}
+          onBackToApp={
+            isAuthenticated
+              ? () => {
+                  setLandingMode(false);
+                  window.history.replaceState({}, '', '/?app=1');
+                }
+              : undefined
+          }
+        />
+      </Suspense>
+    );
+  }
+
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-sm text-slate-500 dark:text-slate-400">
@@ -1225,6 +1293,17 @@ function KovaCRMWorkspace() {
   }
 
   if (!isAuthenticated) {
+    if (!showLoginFromLanding) {
+      return (
+        <Suspense fallback={<ViewLoadingFallback />}>
+          <KovaProductLandingPage
+            isAuthenticated={false}
+            onOpenLogin={() => setShowLoginFromLanding(true)}
+          />
+          <OfflineIndicator lang={lang} />
+        </Suspense>
+      );
+    }
     return (
       <>
         <AuthGate
@@ -1234,6 +1313,10 @@ function KovaCRMWorkspace() {
           onToggleLang={handleToggleLang}
           onToggleTheme={handleToggleTheme}
           onMemberLoginSuccess={handleMemberLoginSuccess}
+          onOpenLanding={() => {
+            setShowLoginFromLanding(false);
+            setLandingMode(true);
+          }}
         />
         <OfflineIndicator lang={lang} />
       </>
@@ -1347,8 +1430,20 @@ function KovaCRMWorkspace() {
           ))}
         </nav>
 
-        {/* Sidebar Footer: Role Switch & Account */}
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+        {/* Sidebar Footer: Commercial Page, Role Switch & Account */}
+        <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setLandingMode(true);
+              window.history.replaceState({}, '', '/');
+            }}
+            className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/40 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors cursor-pointer"
+          >
+            <Globe className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Trang kinh doanh KOVA</span>
+          </button>
+
           {profile?.role === 'manager' && (
             <button
               onClick={() => {
@@ -1493,6 +1588,19 @@ function KovaCRMWorkspace() {
             </nav>
 
             <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setLandingMode(true);
+                  window.history.replaceState({}, '', '/');
+                }}
+                className="w-full min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/40 text-xs font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer"
+              >
+                <Globe className="w-3.5 h-3.5 shrink-0" />
+                <span>Trang kinh doanh KOVA</span>
+              </button>
+
               {/* Mobile Quick Utilities Grid (declutters top header on narrow phones) */}
               <div className="grid grid-cols-2 gap-2">
                 <button

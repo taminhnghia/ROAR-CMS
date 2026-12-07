@@ -67,13 +67,25 @@ function clampList(items: string[], maxItems: number, maxItemLen: number): strin
 
 function toSortMillis(val: unknown): number {
   if (!val) return 0;
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? val : 0;
+  }
   if (typeof val === 'string') {
     const ms = Date.parse(val);
     return Number.isNaN(ms) ? 0 : ms;
   }
-  if (typeof val === 'object' && val !== null && 'toMillis' in val) {
-    const fn = (val as { toMillis?: () => number }).toMillis;
-    if (typeof fn === 'function') return fn();
+  if (val instanceof Date) {
+    const ms = val.getTime();
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+  if (typeof val === 'object' && val !== null) {
+    const ts = val as { toMillis?: () => number; seconds?: number; nanoseconds?: number };
+    if (typeof ts.toMillis === 'function') {
+      return ts.toMillis();
+    }
+    if (typeof ts.seconds === 'number') {
+      return ts.seconds * 1000 + Math.floor((ts.nanoseconds ?? 0) / 1e6);
+    }
   }
   return 0;
 }
