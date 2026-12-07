@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { signInWithPopup } from 'firebase/auth';
 import {
+  BookOpen,
   Check,
   Copy,
   Eye,
@@ -31,6 +32,7 @@ interface AuthGateProps {
   onMemberLoginSuccess?: (token: string, member: MemberSessionUser) => void;
   onSignOut?: () => void;
   onOpenLanding?: () => void;
+  onOpenWiki?: () => void;
 }
 
 type AuthTab = 'member' | 'google';
@@ -48,6 +50,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   onMemberLoginSuccess,
   onSignOut,
   onOpenLanding,
+  onOpenWiki,
 }) => {
   const t = getT(lang);
   const [authTab, setAuthTab] = useState<AuthTab>('member');
@@ -287,6 +290,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           </span>
         </div>
         <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+          {onOpenWiki && (
+            <button
+              type="button"
+              onClick={onOpenWiki}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span>{lang === 'vi' ? 'Hướng dẫn' : 'Wiki Guide'}</span>
+            </button>
+          )}
           {onOpenLanding && (
             <button
               type="button"

@@ -4,6 +4,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import {
   BarChart3,
   Bell,
+  BookOpen,
   Boxes,
   Briefcase,
   CalendarClock,
@@ -192,6 +193,11 @@ const KovaProductLandingPage = lazy(() =>
     default: m.KovaProductLandingPage,
   }))
 );
+const KovaWikiGuidePage = lazy(() =>
+  import('./components/KovaWikiGuidePage').then((m) => ({
+    default: m.KovaWikiGuidePage,
+  }))
+);
 
 const ViewLoadingFallback: React.FC = () => (
   <div className="min-h-[260px] flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -236,9 +242,23 @@ function KovaCRMWorkspace() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [widgetOpen, setWidgetOpen] = useState(false);
 
+  // Public Wiki User Guide Mode (?wiki=1&guide=<slug> | /huong-dan)
+  const [wikiMode, setWikiMode] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('wiki') === '1' || window.location.pathname === '/huong-dan';
+  });
+  const [wikiInitialSlug, setWikiInitialSlug] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const g = params.get('guide') || params.get('article');
+    return g ? g.trim() : null;
+  });
+
   // Commercial SaaS Product Landing Page (default entry at /, plus ?landing=1 | ?product=1 | /gioi-thieu)
   const [landingMode, setLandingMode] = useState<boolean>(() => {
     const params = new URLSearchParams(window.location.search);
+    if (params.get('wiki') === '1' || window.location.pathname === '/huong-dan') {
+      return false;
+    }
     if (
       params.get('landing') === '1' ||
       params.get('product') === '1' ||
@@ -265,6 +285,7 @@ function KovaCRMWorkspace() {
       'checkin',
       'hub',
       'display',
+      'wiki',
     ];
     if (otherPublicParams.some((key) => Boolean(params.get(key)))) {
       return false;
@@ -1261,6 +1282,37 @@ function KovaCRMWorkspace() {
     );
   }
 
+  if (wikiMode) {
+    return (
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <KovaWikiGuidePage
+          isAuthenticated={isAuthenticated}
+          initialSlug={wikiInitialSlug}
+          onOpenLogin={() => {
+            setWikiMode(false);
+            setLandingMode(false);
+            setShowLoginFromLanding(true);
+            window.history.replaceState({}, '', '/?login=1');
+          }}
+          onOpenLanding={() => {
+            setWikiMode(false);
+            setLandingMode(true);
+            window.history.replaceState({}, '', '/');
+          }}
+          onBackToApp={
+            isAuthenticated
+              ? () => {
+                  setWikiMode(false);
+                  setLandingMode(false);
+                  window.history.replaceState({}, '', '/?app=1');
+                }
+              : undefined
+          }
+        />
+      </Suspense>
+    );
+  }
+
   if (landingMode) {
     return (
       <Suspense fallback={<ViewLoadingFallback />}>
@@ -1270,6 +1322,12 @@ function KovaCRMWorkspace() {
             setLandingMode(false);
             setShowLoginFromLanding(true);
             window.history.replaceState({}, '', '/?login=1');
+          }}
+          onOpenWiki={() => {
+            setLandingMode(false);
+            setWikiInitialSlug(null);
+            setWikiMode(true);
+            window.history.replaceState({}, '', '/?wiki=1');
           }}
           onBackToApp={
             isAuthenticated
@@ -1299,6 +1357,12 @@ function KovaCRMWorkspace() {
           <KovaProductLandingPage
             isAuthenticated={false}
             onOpenLogin={() => setShowLoginFromLanding(true)}
+            onOpenWiki={() => {
+              setLandingMode(false);
+              setWikiInitialSlug(null);
+              setWikiMode(true);
+              window.history.replaceState({}, '', '/?wiki=1');
+            }}
           />
           <OfflineIndicator lang={lang} />
         </Suspense>
@@ -1316,6 +1380,14 @@ function KovaCRMWorkspace() {
           onOpenLanding={() => {
             setShowLoginFromLanding(false);
             setLandingMode(true);
+            window.history.replaceState({}, '', '/');
+          }}
+          onOpenWiki={() => {
+            setShowLoginFromLanding(false);
+            setLandingMode(false);
+            setWikiInitialSlug(null);
+            setWikiMode(true);
+            window.history.replaceState({}, '', '/?wiki=1');
           }}
         />
         <OfflineIndicator lang={lang} />
@@ -1430,19 +1502,35 @@ function KovaCRMWorkspace() {
           ))}
         </nav>
 
-        {/* Sidebar Footer: Commercial Page, Role Switch & Account */}
+        {/* Sidebar Footer: Commercial Page, Wiki Guide, Role Switch & Account */}
         <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              setLandingMode(true);
-              window.history.replaceState({}, '', '/');
-            }}
-            className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/40 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors cursor-pointer"
-          >
-            <Globe className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Trang kinh doanh KOVA</span>
-          </button>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setLandingMode(true);
+                window.history.replaceState({}, '', '/');
+              }}
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/40 px-2 py-1.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors cursor-pointer"
+              title="Mở trang giới thiệu & bảng giá KOVA"
+            >
+              <Globe className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Giới thiệu</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setWikiInitialSlug(null);
+                setWikiMode(true);
+                window.history.replaceState({}, '', '/?wiki=1');
+              }}
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-2 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              title="Mở tài liệu Hướng dẫn sử dụng (Wiki)"
+            >
+              <BookOpen className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+              <span className="truncate">Wiki HDSD</span>
+            </button>
+          </div>
 
           {profile?.role === 'manager' && (
             <button
@@ -1588,18 +1676,33 @@ function KovaCRMWorkspace() {
             </nav>
 
             <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setLandingMode(true);
-                  window.history.replaceState({}, '', '/');
-                }}
-                className="w-full min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/40 text-xs font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer"
-              >
-                <Globe className="w-3.5 h-3.5 shrink-0" />
-                <span>Trang kinh doanh KOVA</span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setLandingMode(true);
+                    window.history.replaceState({}, '', '/');
+                  }}
+                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/40 text-xs font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer"
+                >
+                  <Globe className="w-3.5 h-3.5 shrink-0" />
+                  <span>Giới thiệu</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setWikiInitialSlug(null);
+                    setWikiMode(true);
+                    window.history.replaceState({}, '', '/?wiki=1');
+                  }}
+                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                  <span>Wiki HDSD</span>
+                </button>
+              </div>
 
               {/* Mobile Quick Utilities Grid (declutters top header on narrow phones) */}
               <div className="grid grid-cols-2 gap-2">

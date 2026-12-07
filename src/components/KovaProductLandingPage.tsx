@@ -41,6 +41,7 @@ import { KovaSuiteLivePreview } from './KovaSuiteLivePreview';
 export interface KovaProductLandingPageProps {
   isAuthenticated: boolean;
   onOpenLogin: () => void;
+  onOpenWiki?: () => void;
   onBackToApp?: () => void;
 }
 
@@ -792,6 +793,7 @@ function formatVnd(amount: number): string {
 export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
   isAuthenticated,
   onOpenLogin,
+  onOpenWiki,
   onBackToApp,
 }) => {
   const [activeSuite, setActiveSuite] = useState<SuiteKey>('crm');
@@ -978,13 +980,23 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
             >
               Bảng giá
             </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('hoi-dap')}
-              className="whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
-            >
-              Hỏi đáp
-            </button>
+            {onOpenWiki ? (
+              <button
+                type="button"
+                onClick={onOpenWiki}
+                className="whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+              >
+                Hướng dẫn (Wiki)
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => scrollToSection('hoi-dap')}
+                className="whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+              >
+                Hỏi đáp
+              </button>
+            )}
           </nav>
 
           {/* Zone 3: Auth text button + 1 Primary CTA */}
@@ -1043,6 +1055,18 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                 {label}
               </button>
             ))}
+            {onOpenWiki && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenWiki();
+                }}
+                className="block w-full text-left py-2 px-2 text-sm font-semibold text-indigo-600 dark:text-indigo-400 cursor-pointer"
+              >
+                Hướng dẫn sử dụng (Wiki)
+              </button>
+            )}
             <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
@@ -2402,6 +2426,22 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               className="hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
             >
               Bảng giá
+            </button>
+            {onOpenWiki && (
+              <button
+                type="button"
+                onClick={onOpenWiki}
+                className="hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+              >
+                Hướng dẫn (Wiki)
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => scrollToSection('hoi-dap')}
+              className="hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+            >
+              Hỏi đáp
             </button>
             <button
               type="button"
