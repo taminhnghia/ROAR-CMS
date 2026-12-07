@@ -2,19 +2,31 @@ import React from 'react';
 import {
   ArrowUpRight,
   Barcode,
+  CalendarClock,
   CheckCircle2,
   ClipboardCheck,
   FileCheck2,
   GitBranch,
+  Globe,
   MapPin,
   MessageSquare,
   QrCode,
+  Receipt,
   Sparkles,
+  Store,
   Target,
   Truck,
+  Wallet,
+  Wrench,
 } from 'lucide-react';
 
-export type PreviewSuiteKey = 'crm' | 'dms' | 'workspace' | 'posFinance';
+export type PreviewSuiteKey =
+  | 'crm'
+  | 'dms'
+  | 'workspace'
+  | 'posSupply'
+  | 'financeTax'
+  | 'servicePortals';
 
 interface KovaSuiteLivePreviewProps {
   suite: PreviewSuiteKey;
@@ -22,10 +34,12 @@ interface KovaSuiteLivePreviewProps {
 
 export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suite }) => {
   const windowTitleMap: Record<PreviewSuiteKey, string> = {
-    crm: 'KOVA CRM · Phễu bán hàng, Chia số tự động & Đa kênh (chuẩn Getfly)',
-    dms: 'KOVA DMS · Tuyến bán hàng GPS, Viếng thăm NPP & Kiểm kệ (chuẩn Mobiwork)',
-    workspace: 'KOVA Nội bộ · OKR, Dự án, Phê duyệt Request & HRM (chuẩn Base)',
-    posFinance: 'KOVA POS & Tài chính · Quầy Camera, Đa chi nhánh & HĐĐT ND123',
+    crm: 'KOVA · CRM 360°, Chia số tự động, VoIP & Automation Bán hàng',
+    dms: 'KOVA · DMS Tuyến thị trường GPS, Kiểm kệ & Hệ thống Đại lý B2B',
+    workspace: 'KOVA · OKR, Dự án, Phê duyệt đa cấp, SOP & Bảng lương HRM',
+    posSupply: 'KOVA · POS Camera, Kho Đa chi nhánh, Đóng gói & Chuỗi cung ứng',
+    financeTax: 'KOVA · Báo cáo P&L, Duyệt chi chứng từ, Công nợ & HĐĐT ND123',
+    servicePortals: 'KOVA · Thẻ liệu trình, Bảo hành, Điều phối KTV & 10 Cổng Công khai',
   };
 
   return (
@@ -56,7 +70,7 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
                   64 khách
                 </div>
                 <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                  Chống trùng · Chia đều 8 Sales
+                  Chống trùng · Chia 8 Sales
                 </div>
               </div>
               <div>
@@ -65,23 +79,23 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
                   218,5 tr
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  14 cơ hội giai đoạn chốt
+                  14 cơ hội đang chốt
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Tỷ lệ giữ chân RFM</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Tỷ lệ tái mua RFM</div>
                 <div className="mt-0.5 font-display font-mono-num tabular-nums text-xl font-extrabold text-slate-900 dark:text-white">
                   41,6%
                 </div>
                 <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                  Kịch bản chăm sóc tự động
+                  ROAS quảng cáo 5,4×
                 </div>
               </div>
             </div>
 
             <div className="space-y-2.5">
               <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
-                <span>Luồng chăm sóc & Chốt đơn đa kênh</span>
+                <span>Luồng chăm sóc, VoIP QA & Chốt đơn đa kênh</span>
                 <span>Điểm tiềm năng · Kênh</span>
               </div>
               {[
@@ -100,10 +114,10 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
                   accent: 'text-indigo-600 dark:text-indigo-400',
                 },
                 {
-                  customer: 'Nhóm 18 khách VIP sắp đến chu kỳ tái mua (RFM)',
-                  stage: 'Automation gửi ưu đãi sinh nhật & nhắc lịch gọi lại',
+                  customer: '18 khách VIP sắp đến chu kỳ tái mua (Radar RFM)',
+                  stage: 'Tự động gửi voucher sinh nhật, tích điểm & nhắc gọi lại',
                   value: 'Ước tính 85 tr',
-                  meta: 'Tự động hóa · Opt-in Drip',
+                  meta: 'Nuôi dưỡng tự động',
                   accent: 'text-slate-700 dark:text-slate-300',
                 },
               ].map((row) => (
@@ -133,7 +147,7 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
             <div className="pt-1 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
               <span className="inline-flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                Tích hợp sẵn chia số theo đội, chống trùng khách, VoIP QA & dự báo hoa hồng
+                Gồm đấu trường luyện tư vấn, đo hiệu quả quảng cáo, hoa hồng CTV & tạo ảnh voucher
               </span>
               <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
             </div>
@@ -158,11 +172,11 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
                   346,8 tr
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  38 đại lý & cửa hàng tạp hóa
+                  38 đại lý & cửa hàng
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Chụp trưng bày & Tồn kệ</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Ảnh trưng bày & Quét kệ</div>
                 <div className="mt-0.5 font-display font-mono-num tabular-nums text-xl font-extrabold text-slate-900 dark:text-white">
                   98 ảnh
                 </div>
@@ -173,23 +187,19 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
             </div>
 
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
-                <span>Nhật ký Sales thị trường & Tuyến giao NPP theo thời gian thực</span>
-                <span>Tọa độ · Kết quả</span>
-              </div>
               {[
                 {
                   icon: MapPin,
                   title: 'NVKD Trần Quốc Bảo · NPP Hoàng Gia (Quận Tân Bình)',
-                  detail: 'Check-in GPS 09:14 (lệch 12m) · Đã chụp 3 ảnh kệ trưng bày & kiểm tồn lô',
+                  detail: 'Check-in GPS 09:14 (lệch 12m) · Chụp 3 ảnh kệ trưng bày & quét tồn lô',
                   rightTop: '42.500.000đ',
-                  rightSub: 'Lên đơn sỉ cấp 1',
+                  rightSub: 'Đơn sỉ chiết khấu cấp 1',
                   rightCls: 'text-emerald-600 dark:text-emerald-400',
                 },
                 {
                   icon: Truck,
                   title: 'Tuyến giao hàng Miền Đông #T04 · 14 điểm đại lý',
-                  detail: 'Đã giao 11/14 điểm · Đối soát hàng ký gửi & thu tiền mặt COD tại điểm bán',
+                  detail: 'Đã giao 11/14 điểm · Đối soát hàng ký gửi & thu hộ tiền mặt tại điểm bán',
                   rightTop: '78,6% lộ trình',
                   rightSub: 'Đang giao điểm #12',
                   rightCls: 'text-indigo-600 dark:text-indigo-400',
@@ -197,7 +207,7 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
                 {
                   icon: CheckCircle2,
                   title: 'Cổng B2B Tự đặt hàng · Đại lý Phương Nam (Cần Thơ)',
-                  detail: 'Tự đặt đơn ngoài giờ theo bảng giá chiết khấu 18% · Kiểm tra hạn mức công nợ đạt',
+                  detail: 'Đặt đơn ngoài giờ theo bảng giá sỉ riêng · Tự kiểm tra hạn mức công nợ',
                   rightTop: '68.000.000đ',
                   rightSub: 'Chờ kho tổng xuất',
                   rightCls: 'text-slate-700 dark:text-slate-300',
@@ -215,9 +225,7 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
                         <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                           {item.title}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400">
-                          {item.detail}
-                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">{item.detail}</div>
                       </div>
                     </div>
                     <div className="sm:text-right shrink-0">
@@ -242,25 +250,25 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
                   78,4%
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  4 phòng ban · 16 KR
+                  4 phòng ban · 16 mục tiêu
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Đề xuất & Phê duyệt</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Đề xuất chờ duyệt</div>
                 <div className="mt-0.5 font-display font-mono-num tabular-nums text-xl font-extrabold text-slate-900 dark:text-white">
-                  5 phiếu chờ
+                  5 phiếu
                 </div>
                 <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
                   Duyệt trung bình 18 phút
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Chấm công QR & Nhân sự</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Chấm công QR hôm nay</div>
                 <div className="mt-0.5 font-display font-mono-num tabular-nums text-xl font-extrabold text-emerald-600 dark:text-emerald-400">
                   46 / 48
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  2 nghỉ phép đã duyệt
+                  2 đơn phép đã duyệt
                 </div>
               </div>
             </div>
@@ -269,24 +277,24 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
               {[
                 {
                   icon: Target,
-                  title: 'OKR Công ty · Mở rộng 150 điểm đại lý mới tại khu vực phía Nam',
-                  detail: 'Phòng Kinh doanh & DMS · Tự cập nhật số liệu thực đạt từ đơn hàng',
+                  title: 'Cây mục tiêu OKR · Mở rộng 150 điểm đại lý mới khu vực phía Nam',
+                  detail: 'Tự động cập nhật tỷ lệ hoàn thành từ doanh số và đơn hàng thực tế',
                   rightTop: '82% đạt mục tiêu',
                   rightSub: 'Đúng tiến độ',
                   rightCls: 'text-emerald-600 dark:text-emerald-400',
                 },
                 {
                   icon: ClipboardCheck,
-                  title: 'Đề xuất Phê duyệt #RQ-408 · Tạm ứng chi phí hội nghị khách hàng',
-                  detail: 'Trưởng phòng Marketing gửi → Kế toán trưởng đã duyệt → Chờ Giám đốc ký',
+                  title: 'Phiếu đề xuất #DX-408 · Tạm ứng chi phí hội nghị khách hàng',
+                  detail: 'Trưởng phòng gửi → Kế toán trưởng đã duyệt → Chờ Giám đốc phê duyệt',
                   rightTop: '15.000.000đ',
-                  rightSub: 'Duyệt 1 chạm',
+                  rightSub: 'Phê duyệt 1 chạm',
                   rightCls: 'text-amber-600 dark:text-amber-400',
                 },
                 {
                   icon: GitBranch,
-                  title: 'Dự án Ra mắt bộ sản phẩm Q3 (Wework) & Quy trình SOP Nhập kho',
-                  detail: '24/28 đầu việc hoàn thành · Tự tách 6 việc mới từ biên bản họp sáng thứ Hai',
+                  title: 'Dự án Ra mắt bộ sản phẩm Q3 & Quy trình chuẩn hóa SOP Nhập kho',
+                  detail: '24/28 đầu việc hoàn thành · Tự tách 6 đầu việc từ biên bản họp giao ban',
                   rightTop: '85,7% xong',
                   rightSub: '0 việc quá hạn',
                   rightCls: 'text-indigo-600 dark:text-indigo-400',
@@ -304,9 +312,7 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
                         <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                           {item.title}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400">
-                          {item.detail}
-                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">{item.detail}</div>
                       </div>
                     </div>
                     <div className="sm:text-right shrink-0">
@@ -323,43 +329,31 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
             <div className="pt-1 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
               <span className="inline-flex items-center gap-1.5">
                 <QrCode className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                Gồm đầy đủ OKR, Dự án, Đề xuất phê duyệt, SOP, Truyền thông nội bộ, Tài sản & Bảng lương
+                Tích hợp truyền thông nội bộ, quản lý tài sản, bảng lương, nhật ký kiểm toán & sao lưu
               </span>
               <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
             </div>
           </div>
         )}
 
-        {suite === 'posFinance' && (
+        {suite === 'posSupply' && (
           <div className="space-y-5">
             <div className="grid grid-cols-3 gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
-              <div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Doanh thu toàn chuỗi</div>
-                <div className="mt-0.5 font-display font-mono-num tabular-nums text-xl font-extrabold text-slate-900 dark:text-white">
-                  1,84 tỷ
+              {[
+                { name: 'CN Quận 1 (HCM)', rev: '64,2 tr', stock: '1.284 SP' },
+                { name: 'CN Cầu Giấy (HN)', rev: '51,8 tr', stock: '942 SP' },
+                { name: 'Kho Tổng Bình Dương', rev: '3 phiếu chuyển', stock: '4.610 SP' },
+              ].map((b) => (
+                <div key={b.name}>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{b.name}</div>
+                  <div className="mt-0.5 font-display font-mono-num tabular-nums text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+                    {b.rev}
+                  </div>
+                  <div className="text-[11px] font-mono-num tabular-nums text-indigo-600 dark:text-indigo-400 font-medium">
+                    Tồn {b.stock}
+                  </div>
                 </div>
-                <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                  Biên lãi ròng 26,8%
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Hóa đơn ND123</div>
-                <div className="mt-0.5 font-display font-mono-num tabular-nums text-xl font-extrabold text-indigo-600 dark:text-indigo-400">
-                  312 số
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Đã ký & gửi CQT tự động
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Tồn 5 chi nhánh</div>
-                <div className="mt-0.5 font-display font-mono-num tabular-nums text-xl font-extrabold text-slate-900 dark:text-white">
-                  6.836 SP
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  3 phiếu luân chuyển kho
-                </div>
-              </div>
+              ))}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -367,7 +361,7 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
                 <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
                     <Barcode className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                    Quét Camera POS · #KV-8841
+                    Quầy POS Camera · #KV-8841
                   </span>
                   <span className="font-mono-num tabular-nums text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
                     15 giây/đơn
@@ -375,17 +369,17 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
                 </div>
                 <div className="space-y-1.5 text-xs">
                   <div className="flex justify-between text-slate-700 dark:text-slate-200">
-                    <span>Tinh chất phục hồi 50ml × 2</span>
+                    <span>Combo Chăm sóc Da (Lô HSD 11/27)</span>
                     <span className="font-mono-num tabular-nums font-semibold">1.780.000đ</span>
                   </div>
                   <div className="flex justify-between text-slate-700 dark:text-slate-200">
-                    <span>Thẻ liệu trình 10 buổi (Trừ tự động)</span>
-                    <span className="font-mono-num tabular-nums font-semibold">4.500.000đ</span>
+                    <span>Máy soi da (Seri #SN924)</span>
+                    <span className="font-mono-num tabular-nums font-semibold">3.450.000đ</span>
                   </div>
                   <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex justify-between font-bold text-slate-900 dark:text-white">
-                    <span>Thanh toán VietQR</span>
+                    <span>Màn hình phụ VietQR</span>
                     <span className="font-mono-num tabular-nums text-indigo-600 dark:text-indigo-400">
-                      6.280.000đ
+                      5.230.000đ
                     </span>
                   </div>
                 </div>
@@ -394,25 +388,192 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
               <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
-                    <FileCheck2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                    HĐĐT ND123 & Quỹ tiền mặt
+                    <Store className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    Đóng gói & Luân chuyển kho
                   </span>
                   <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                    Đã đối soát
+                    Khớp 100%
                   </span>
                 </div>
                 <div className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Tự động kết nối đơn bán sang hóa đơn VAT 8%/10%, đối soát sao kê ngân hàng và duyệt chi chứng từ tiền mặt trong 1 chạm.
+                  Biên bản bàn giao 42 vận đơn hôm nay · Dự báo 3 mã sắp hết hàng trong 7 ngày tới & 4 mã tồn chậm cần xả combo.
                 </div>
                 <div className="pt-1 flex items-center justify-between text-[11px]">
-                  <span className="text-slate-500 dark:text-slate-400">
-                    Công nợ 2 chiều & Lãi lỗ P&L
-                  </span>
-                  <span className="font-semibold text-indigo-600 dark:text-indigo-400">
-                    Cập nhật theo phút
-                  </span>
+                  <span className="text-slate-500 dark:text-slate-400">In tem mã vạch & Đơn nhập PO</span>
+                  <span className="font-semibold text-indigo-600 dark:text-indigo-400">Tạo đơn nhập</span>
                 </div>
               </div>
+            </div>
+          </div>
+        )}
+
+        {suite === 'financeTax' && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-3 gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Doanh thu tháng này</div>
+                <div className="mt-0.5 font-display font-mono-num tabular-nums text-xl font-extrabold text-slate-900 dark:text-white">
+                  1,84 tỷ
+                </div>
+                <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                  Đã thu thực 94,6%
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Biên lợi nhuận ròng</div>
+                <div className="mt-0.5 font-display font-mono-num tabular-nums text-xl font-extrabold text-emerald-600 dark:text-emerald-400">
+                  26,8%
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Sau giá vốn & quảng cáo
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Hóa đơn ND123</div>
+                <div className="mt-0.5 font-display font-mono-num tabular-nums text-xl font-extrabold text-indigo-600 dark:text-indigo-400">
+                  312 số
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Đã ký & đối soát VAT
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              {[
+                {
+                  icon: FileCheck2,
+                  title: 'HĐĐT #0000312 · Công ty TNHH An Thịnh',
+                  meta: 'Thuế suất 8% · Xuất thẳng từ đơn bán & tự đối soát sao kê ngân hàng',
+                  amount: '48.600.000đ',
+                  status: 'Đã cấp mã CQT',
+                  statusCls: 'text-emerald-600 dark:text-emerald-400',
+                },
+                {
+                  icon: Wallet,
+                  title: 'Duyệt chi quỹ tiền mặt · Phí vận chuyển lô Hà Nội',
+                  meta: 'Quét ảnh hóa đơn bằng camera tự trích số tiền · Chờ quản lý duyệt',
+                  amount: '2.350.000đ',
+                  status: 'Chờ duyệt 1 chạm',
+                  statusCls: 'text-amber-600 dark:text-amber-400',
+                },
+                {
+                  icon: Receipt,
+                  title: 'Báo cáo tuổi nợ 2 chiều & Hợp đồng tái gia hạn định kỳ',
+                  meta: '4 đối tác đến hạn thanh toán tuần này · Tự tạo bảng sao kê công nợ',
+                  amount: '96.400.000đ',
+                  status: 'Đang theo dõi',
+                  statusCls: 'text-indigo-600 dark:text-indigo-400',
+                },
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.title}
+                    className="p-3.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <Icon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                          {item.title}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                          {item.meta}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="sm:text-right shrink-0">
+                      <div className="font-mono-num tabular-nums text-sm font-bold text-slate-900 dark:text-white">
+                        {item.amount}
+                      </div>
+                      <div className={`text-[11px] font-semibold ${item.statusCls}`}>{item.status}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {suite === 'servicePortals' && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-3 gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Thẻ gói đang hoạt động</div>
+                <div className="mt-0.5 font-display font-mono-num tabular-nums text-xl font-extrabold text-indigo-600 dark:text-indigo-400">
+                  164 thẻ
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Tự trừ buổi khi check-in
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Cổng công khai online</div>
+                <div className="mt-0.5 font-display font-mono-num tabular-nums text-xl font-extrabold text-slate-900 dark:text-white">
+                  10 cổng
+                </div>
+                <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                  Không cần khách cài app
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Điểm hài lòng CSAT</div>
+                <div className="mt-0.5 font-display font-mono-num tabular-nums text-xl font-extrabold text-emerald-600 dark:text-emerald-400">
+                  4,9 / 5
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Khảo sát tự động sau mua
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              {[
+                {
+                  icon: CalendarClock,
+                  title: 'Điều phối Phòng VIP 02 · KTV Trần Bảo Ngọc (09:30 — 11:00)',
+                  detail: 'Khách: Chị Lê Phương Anh · Thẻ gói Chăm sóc chuyên sâu (Buổi 6/10)',
+                  rightTop: 'Đang phục vụ',
+                  rightCls: 'text-emerald-600 dark:text-emerald-400',
+                },
+                {
+                  icon: Wrench,
+                  title: 'Phiếu sửa chữa #RP-2409 & Lịch nhắc bảo dưỡng định kỳ 90 ngày',
+                  detail: 'Khách quét mã tra cứu trực tiếp tiến độ sửa chữa & hạn bảo hành theo số Seri',
+                  rightTop: 'Đã hoàn tất',
+                  rightCls: 'text-indigo-600 dark:text-indigo-400',
+                },
+                {
+                  icon: Globe,
+                  title: 'Bộ 10 cổng công khai: Đặt lịch, Tra cứu đơn, Ký báo giá, Cổng sỉ B2B',
+                  detail: 'Gửi thẳng link qua Zalo để khách tự thao tác 24/7 và đồng bộ về KOVA tức thì',
+                  rightTop: 'Hoạt động 24/7',
+                  rightCls: 'text-slate-700 dark:text-slate-300',
+                },
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.title}
+                    className="p-3.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <Icon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                          {item.title}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">{item.detail}</div>
+                      </div>
+                    </div>
+                    <span className={`inline-flex items-center gap-1 text-xs font-semibold shrink-0 ${item.rightCls}`}>
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {item.rightTop}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

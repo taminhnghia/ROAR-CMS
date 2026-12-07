@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Building2,
+  CalendarClock,
   Camera,
   Check,
   ChevronDown,
@@ -10,21 +11,26 @@ import {
   CreditCard,
   EyeOff,
   FileSignature,
+  FileText,
   GitBranch,
+  Globe,
   Layers,
   MapPin,
   Menu,
   Mic,
   MonitorPlay,
+  PackageCheck,
   PhoneCall,
   QrCode,
   ShieldCheck,
+  ShoppingBag,
   Smartphone,
   Sparkles,
   Store,
   Target,
   Tv,
   Users,
+  Wrench,
   X,
 } from 'lucide-react';
 import heroWorkspaceImg from '../assets/images/kova_saas_hero_workspace_1796614117800.jpg';
@@ -38,7 +44,7 @@ export interface KovaProductLandingPageProps {
   onBackToApp?: () => void;
 }
 
-type SuiteKey = 'crm' | 'dms' | 'workspace' | 'posFinance';
+type SuiteKey = 'crm' | 'dms' | 'workspace' | 'posSupply' | 'financeTax' | 'servicePortals';
 type UtilityCategory = 'all' | 'crmDms' | 'internal' | 'smart' | 'mobile';
 type PlanId = 'starter' | 'growth' | 'enterprise';
 type BillingCycle = 'monthly' | 'annual';
@@ -73,6 +79,14 @@ interface PracticalUtilityItem {
   benefit: string;
 }
 
+interface PublicPortalItem {
+  code: string;
+  icon: React.FC<{ className?: string }>;
+  name: string;
+  audience: string;
+  description: string;
+}
+
 interface PricingTier {
   id: PlanId;
   name: string;
@@ -90,257 +104,364 @@ const SUITE_DATA: SuiteConfig[] = [
   {
     id: 'crm',
     index: '01',
-    shortTag: 'CRM chuẩn Getfly',
-    label: 'CRM & Automation Bán hàng',
-    benchmark: 'Quản trị khách hàng & tự động hóa bán hàng toàn diện như Getfly',
+    shortTag: 'CRM & Bán hàng',
+    label: 'CRM & Tự động hóa Đa kênh',
+    benchmark: 'Quản trị khách hàng 360°, nuôi dưỡng tự động & tăng trưởng doanh số',
     headline:
-      'Quản lý khách hàng 360°, chia số tự động, nuôi dưỡng kịch bản và chốt đơn đa kênh trên một phễu thống nhất.',
+      'Tập trung toàn bộ khách tiềm năng, hội thoại đa kênh, tổng đài VoIP và kịch bản chăm sóc về một phễu thống nhất.',
     summary:
-      'Giải quyết triệt để tình trạng thất thoát data, trùng lặp số điện thoại và bỏ quên chăm sóc khách cũ. Từ tin nhắn Facebook, Zalo OA, tổng đài VoIP đến báo giá ký số và phân tích giữ chân RFM đều tự động kết nối.',
+      'Chấm dứt thất thoát dữ liệu khách hàng, trùng số điện thoại và bỏ quên lịch chăm sóc. KOVA kết nối chặt chẽ từ khâu đo hiệu quả quảng cáo, chia số tự động, luyện kịch bản bán hàng đến báo giá ký số và giữ chân khách hàng trung thành.',
     metricValue: '+38%',
     metricLabel: 'Tỷ lệ chuyển đổi khách tiềm năng & tái mua sau 60 ngày',
     highlights: [
-      'Chấm điểm tiềm năng (Lead Scoring), chống trùng số tự động và chia khách công bằng theo đội nhóm Sales.',
-      'Hộp thư hợp nhất Zalo/Facebook, tổng đài VoIP kiểm soát chất lượng cuộc gọi và chuỗi chăm sóc nhỏ giọt (Drip Automation).',
-      'Báo giá ký số online, phòng giao dịch chung (Deal Room), phân tích RFM giữ chân khách sắp rời bỏ & tính hoa hồng tự động.',
+      'Chấm điểm tiềm năng (Lead Scoring), gộp trùng số điện thoại tự động và chia khách công bằng theo từng đội kinh doanh.',
+      'Hộp thư hợp nhất Facebook/Zalo OA, tổng đài VoIP kiểm soát chất lượng cuộc gọi, chốt đơn Livestream và đấu trường nhập vai luyện kỹ năng tư vấn.',
+      'Kịch bản nuôi dưỡng nhỏ giọt (Drip), radar sinh nhật, phân tích RFM giữ chân khách sắp rời bỏ, bán chéo theo tệp, thẻ tích điểm, ví voucher, hoa hồng CTV và đo ROAS quảng cáo.',
     ],
     modules: [
       {
         name: 'Hồ sơ 360°, Chia số & Chống trùng',
-        scope: 'Lead Scoring, phân bổ tự động theo đội, gộp trùng số điện thoại',
-        outcome: 'Không sót khách, không chồng chéo giữa nhân viên',
+        scope: 'Lead Scoring, phân tuyến theo đội Sales, lọc trùng số & nhật ký tương tác',
+        outcome: 'Không thất thoát khách, không chồng chéo giữa nhân viên',
       },
       {
-        name: 'Hộp thư Đa kênh, VoIP & Livestream',
-        scope: 'Zalo, Facebook Inbox, ghi âm kiểm soát cuộc gọi & chốt đơn Live',
-        outcome: 'Phản hồi khách dưới 2 phút, quản lý chất lượng tư vấn',
+        name: 'Hộp thư Đa kênh, VoIP QA & Livestream',
+        scope: 'Zalo OA, Facebook Inbox, ghi âm cuộc gọi, chốt đơn phiên phát trực tiếp',
+        outcome: 'Phản hồi khách dưới 2 phút, chuẩn hóa chất lượng tư vấn',
       },
       {
-        name: 'Automation Marketing & Phân tích RFM',
-        scope: 'Kịch bản nuôi dưỡng nhỏ giọt, nhắc sinh nhật & radar giữ chân khách',
-        outcome: 'Tăng doanh thu tái mua tự động từ tệp khách hiện có',
+        name: 'Automation RFM, Voucher & Tích điểm',
+        scope: 'Nuôi dưỡng nhỏ giọt, radar khách sắp rời bỏ, sinh nhật & bán chéo tệp',
+        outcome: 'Khai thác đều đặn nguồn doanh thu tái mua từ khách cũ',
       },
       {
-        name: 'Báo giá Ký số, Hợp đồng & Hoa hồng',
-        scope: 'Ký báo giá trên điện thoại, Deal Room B2B & dự báo doanh số Sales',
-        outcome: 'Rút ngắn chu kỳ chốt giao dịch xuống còn 1/3',
+        name: 'Luyện Sales, Hoa hồng CTV & Đo ROAS',
+        scope: 'Kịch bản xử lý từ chối, dự báo doanh số, hoa hồng giới thiệu & ROI quảng cáo',
+        outcome: 'Biết chính xác kênh nào ra đơn lãi cao để tập trung ngân sách',
       },
     ],
   },
   {
     id: 'dms',
     index: '02',
-    shortTag: 'DMS chuẩn Mobiwork',
-    label: 'DMS & Hệ thống Phân phối',
-    benchmark: 'Quản trị đội ngũ sales thị trường, tuyến bán hàng & nhà phân phối như Mobiwork',
+    shortTag: 'DMS Thị trường',
+    label: 'DMS & Phân phối Đại lý B2B',
+    benchmark: 'Quản trị đội ngũ kinh doanh thị trường, tuyến bán hàng & nhà phân phối',
     headline:
       'Giám sát tuyến viếng thăm GPS, chụp ảnh trưng bày kệ hàng và đặt đơn sỉ ngay tại điểm bán theo thời gian thực.',
     summary:
-      'Thiết kế chuyên sâu cho doanh nghiệp phân phối hàng tiêu dùng, vật tư, mỹ phẩm và hệ thống đại lý. Quản lý chặt lộ trình đi tuyến của nhân viên thị trường, tồn kho tại điểm bán, hàng ký gửi và cổng tự đặt sỉ B2B.',
+      'Thiết kế chuyên sâu cho doanh nghiệp phân phối hàng tiêu dùng, vật tư, mỹ phẩm và hệ thống đại lý nhiều cấp. Theo dõi chặt hành trình ngoài tuyến của nhân viên thị trường, tồn kho điểm bán, hàng ký gửi và công nợ đại lý.',
     metricValue: '94%+',
     metricLabel: 'Độ phủ tuyến viếng thăm điểm bán đúng kế hoạch hằng tuần',
     highlights: [
-      'Nhân viên thị trường check-in GPS chống gian lận tọa độ, chụp ảnh trưng bày kệ hàng và quét tồn kệ ngay trên điện thoại.',
-      'Thiết lập lộ trình tuyến bán hàng & tuyến giao nhận theo khu vực, theo dõi trạng thái giao hàng và thu COD từng điểm bán.',
-      'Quản lý bảng giá chiết khấu đa cấp đại lý, mô phỏng biên lợi nhuận sỉ, hàng ký gửi và cổng tự đặt hàng B2B 24/7.',
+      'Nhân viên thị trường check-in GPS chống gian lận tọa độ, chụp ảnh trưng bày đóng dấu thời gian và quét kiểm kê kệ hàng bằng camera.',
+      'Hoạch định lộ trình tuyến bán hàng và tuyến giao nhận theo khu vực, theo dõi tiến độ giao hàng và thu hộ COD từng điểm bán.',
+      'Bảng giá chiết khấu đa cấp đại lý, công cụ mô phỏng biên lợi nhuận phân phối, quản lý hàng ký gửi và cổng tự đặt sỉ B2B hoạt động 24/7.',
     ],
     modules: [
       {
         name: 'Check-in GPS & Viếng thăm điểm bán',
-        scope: 'Chấm điểm viếng thăm đúng tọa độ, nhật ký hành trình Sales thị trường',
-        outcome: 'Nắm rõ năng suất thực tế từng nhân viên ngoài tuyến',
+        scope: 'Điểm danh đúng tọa độ đại lý, nhật ký hành trình & độ phủ tuyến',
+        outcome: 'Nắm chính xác năng suất thực tế từng nhân sự ngoài tuyến',
       },
       {
-        name: 'Chụp trưng bày & Quét kệ bằng Camera',
-        scope: 'Ảnh chụp trưng bày có đóng dấu thời gian, kiểm tồn nhanh tại điểm bán',
-        outcome: 'Kiểm soát trưng bày POSM & phát hiện điểm sắp đứt hàng',
+        name: 'Chụp trưng bày & Camera Quét kệ hàng',
+        scope: 'Ảnh chụp trưng bày POSM có giờ chụp, kiểm tồn nhanh tại điểm bán',
+        outcome: 'Kiểm soát trưng bày chuẩn và phát hiện sớm điểm sắp đứt hàng',
       },
       {
-        name: 'Lộ trình Giao hàng & Hàng Ký gửi',
-        scope: 'Phân tuyến giao vận theo khu vực, đối soát hàng ký gửi & thu hồi công nợ',
-        outcome: 'Tối ưu quãng đường giao và minh bạch tồn ký gửi đại lý',
+        name: 'Tuyến Giao hàng & Quản lý Hàng Ký gửi',
+        scope: 'Lộ trình giao vận theo khu vực, đối soát hàng ký gửi & thu hồi công nợ',
+        outcome: 'Tối ưu quãng đường vận chuyển và minh bạch tồn ký gửi',
       },
       {
-        name: 'Đại lý NPP, Bảng giá Sỉ & Cổng B2B',
-        scope: 'Cấp cổng đặt sỉ riêng cho đại lý, chiết khấu theo hạng & hạn mức nợ',
-        outcome: 'Đại lý chủ động lên đơn bất cứ lúc nào không chờ nhập tay',
+        name: 'Đại lý NPP, Mô phỏng Lãi Sỉ & Cổng B2B',
+        scope: 'Chiết khấu theo hạng đại lý, hạn mức công nợ & cổng đại lý tự đặt hàng',
+        outcome: 'Đại lý chủ động lên đơn bất cứ lúc nào, không chờ nhập tay',
       },
     ],
   },
   {
     id: 'workspace',
     index: '03',
-    shortTag: 'Vận hành chuẩn Base',
-    label: 'Vận hành Nội bộ & Nhân sự',
-    benchmark: 'Quản trị mục tiêu OKR, dự án, phê duyệt đề xuất, SOP & nhân sự như Base',
+    shortTag: 'Nội bộ & HRM',
+    label: 'Vận hành Nội bộ, OKR & Nhân sự',
+    benchmark: 'Quản trị mục tiêu, dự án, phê duyệt đa cấp, SOP & bảng lương tự động',
     headline:
-      'Hợp nhất cây mục tiêu OKR, quản lý dự án Wework, quy trình phê duyệt Request, chuẩn hóa SOP và bảng lương HRM.',
+      'Hợp nhất cây mục tiêu OKR, quản lý dự án, luồng phê duyệt đề xuất nội bộ, quy trình SOP và bảng lương HRM.',
     summary:
-      'Loại bỏ cảnh giao việc trôi trong nhóm chat và trình ký giấy tờ chậm trễ. Toàn bộ mục tiêu phòng ban, dự án liên chức năng, đề xuất tạm ứng/nghỉ phép, tài sản nội bộ và chấm công tính lương vận hành kỷ luật trên một trục.',
+      'Xây dựng kỷ luật thực thi rõ ràng giữa các phòng ban thay cho việc giao việc trôi tin nhắn và trình ký giấy tờ chậm trễ. Mọi mục tiêu, dự án, tài sản cấp phát, ca làm việc và nhật ký kiểm toán bảo mật đều vận hành trên một trục thống nhất.',
     metricValue: '-65%',
-    metricLabel: 'Thời gian xử lý đề xuất phê duyệt, theo dõi tiến độ & chốt lương',
+    metricLabel: 'Thời gian chờ ký duyệt nội bộ, tổng hợp báo cáo & chốt bảng lương',
     highlights: [
-      'Cây mục tiêu OKR / KPI gắn trực tiếp với số liệu doanh số thực tế — ban giám đốc nhìn rõ tiến độ từng phòng ban.',
-      'Quản lý dự án & bảng công việc, tự tách đầu việc từ biên bản họp, kèm quy trình chuẩn hóa SOP cho từng vị trí.',
-      'Hệ thống Đề xuất & Phê duyệt đa cấp (tạm ứng, chi phí, nghỉ phép, mua sắm), truyền thông nội bộ, quản lý tài sản & chấm công QR tính lương.',
+      'Cây mục tiêu OKR / KPI gắn trực tiếp với số liệu kinh doanh thực tế, kết hợp bảng chạy nước rút doanh số hằng ngày (Daily Sprint).',
+      'Quản lý dự án và đầu việc liên phòng ban, tự tách việc từ biên bản họp giao ban và ban hành quy trình vận hành chuẩn SOP cho từng vị trí.',
+      'Hệ thống đề xuất và phê duyệt đa cấp (chi phí, tạm ứng, nghỉ phép, mua sắm), bản tin truyền thông nội bộ, quản lý tài sản cố định, chấm công QR động, bảng lương tự động, nhật ký kiểm toán & sao lưu dữ liệu.',
     ],
     modules: [
       {
-        name: 'Cây Mục tiêu OKR & KPI (như Goal)',
-        scope: 'Phân bổ mục tiêu công ty → phòng ban → cá nhân, đo lường tự động',
-        outcome: 'Mọi nhân sự làm đúng trọng tâm chiến lược của lãnh đạo',
+        name: 'Cây Mục tiêu OKR, KPI & Daily Sprint',
+        scope: 'Phân bổ mục tiêu công ty → phòng ban → cá nhân, đo lường theo dữ liệu thật',
+        outcome: 'Toàn công ty nhìn chung một hướng, minh bạch hiệu suất',
       },
       {
-        name: 'Dự án, Công việc & SOP (như Wework/Workflow)',
-        scope: 'Bảng tiến độ dự án, tách việc từ biên bản họp & quy trình SOP chuẩn',
-        outcome: 'Rõ người làm, rõ hạn chót, nhân sự mới bắt nhịp ngay',
+        name: 'Dự án, Tách việc Biên bản họp & SOP',
+        scope: 'Tiến độ dự án, tự rút trích đầu việc từ ghi chú họp & thư viện SOP chuẩn',
+        outcome: 'Rõ người chịu trách nhiệm, nhân sự mới bắt nhịp ngay',
       },
       {
-        name: 'Đề xuất & Phê duyệt Nội bộ (như Request)',
-        scope: 'Trình ký chi phí, tạm ứng, nghỉ phép, phê duyệt đa cấp 1 chạm',
-        outcome: 'Không còn chờ ký giấy, minh bạch toàn bộ lịch sử duyệt',
+        name: 'Đề xuất & Phê duyệt Đa cấp Nội bộ',
+        scope: 'Trình ký tạm ứng, chi phí, mua sắm, nghỉ phép 1 chạm trên di động',
+        outcome: 'Loại bỏ giấy tờ chờ ký, lưu vết đầy đủ lịch sử phê duyệt',
       },
       {
-        name: 'Truyền thông, Tài sản & HRM (như Inside/HRM)',
-        scope: 'Quản lý tài sản cấp phát, chấm công QR động, phân ca & bảng lương',
-        outcome: 'Chốt lương 50+ nhân sự chính xác chỉ trong vài phút',
+        name: 'Truyền thông, Tài sản, Chấm công QR & Lương',
+        scope: 'Cấp phát tài sản, phân ca, chấm công QR đổi mã, tính lương & kiểm toán',
+        outcome: 'Chốt lương chính xác trong vài phút, kiểm soát an toàn dữ liệu',
       },
     ],
   },
   {
-    id: 'posFinance',
+    id: 'posSupply',
     index: '04',
-    shortTag: 'POS & Thuế ND123',
-    label: 'POS Đa chi nhánh & Tài chính',
-    benchmark: 'Bán lẻ tại quầy, kiểm soát kho chuỗi, dịch vụ bảo dưỡng & hóa đơn điện tử',
+    shortTag: 'POS & Chuỗi Kho',
+    label: 'POS Bán lẻ & Chuỗi Cung ứng',
+    benchmark: 'Quầy thu ngân tốc độ cao, quản lý đa chi nhánh, đóng gói & dự báo tồn kho',
     headline:
-      'Bán hàng tại quầy trong 15 giây, điều phối đa chi nhánh, quản trị lãi lỗ ròng P&L và xuất hóa đơn ND123.',
+      'Tính tiền tại quầy trong 15 giây, điều phối đa kho chi nhánh, quản lý lô hạn — seri và tối ưu vòng quay tồn kho.',
     summary:
-      'Nối thẳng khâu bán lẻ & dịch vụ tại cửa hàng với hệ thống kho tổng và kế toán quản trị. Tích hợp quét mã vạch bằng camera, luân chuyển kho liên chi nhánh, thẻ liệu trình dịch vụ, duyệt chi chứng từ và đối soát ngân hàng VAT.',
-    metricValue: '100%',
-    metricLabel: 'Khớp số liệu giữa quầy thu ngân, tồn kho đa cơ sở & sổ quỹ tài chính',
+      'Nối liền quầy thu ngân với kho tổng, bộ phận đóng gói vận đơn và nhà cung cấp. Kiểm soát chặt từ tem mã vạch, đổi trả, đặt cọc, combo sản phẩm đến dự báo hết hàng và kế hoạch xả hàng tồn chậm giải phóng vốn.',
+    metricValue: '15 giây',
+    metricLabel: 'Hoàn tất một đơn tại quầy kèm trừ kho, in bill & hiển thị VietQR',
     highlights: [
-      'POS quét mã vạch bằng camera điện thoại, đổi trả hàng, màn hình phụ hiển thị VietQR cho khách & quản lý tồn lô hạn/seri.',
-      'Bảng điều hành đa chi nhánh, lập phiếu luân chuyển hàng liên kho, quản lý thẻ gói liệu trình, điều phối kỹ thuật viên & bảo dưỡng định kỳ.',
-      'Báo cáo Lãi/Lỗ P&L thực theo ngày, duyệt chi tiền mặt kèm ảnh hóa đơn, đối soát sao kê ngân hàng và xuất hóa đơn điện tử ND123.',
+      'POS quét mã vạch bằng camera, đổi trả hàng tại quầy, thu cọc, kết ca minh bạch, in tem mã vạch — vận đơn và màn hình phụ hiển thị VietQR cho khách.',
+      'Quản lý đa chi nhánh & đa kho, lập phiếu luân chuyển hàng liên kho hai đầu, kiểm kê theo đợt, quản lý combo sản phẩm, lô hạn sử dụng và số seri/IMEI.',
+      'Phiên đóng gói kiểm đếm kèm biên bản bàn giao đơn vị vận chuyển, đồng bộ vận chuyển sàn TMĐT, quản lý nhà cung cấp/đơn mua PO, dự báo hết hàng và kế hoạch xả tồn chậm.',
     ],
     modules: [
       {
-        name: 'Quầy POS Camera & Màn hình phụ',
-        scope: 'Quét mã vạch, đổi trả, thu cọc, VietQR tự động & chế độ ngoại tuyến',
-        outcome: 'Tính tiền nhanh tại quầy, giảm 70% sai sót thu ngân',
+        name: 'Quầy POS Camera, Đổi trả & Màn hình phụ',
+        scope: 'Quét mã vạch, đặt cọc, đổi hàng, kết ca & hiển thị VietQR quay ra khách',
+        outcome: 'Giảm 70% sai sót thu ngân, thanh toán nhanh không chờ đợi',
       },
       {
-        name: 'Kho Đa chi nhánh, Lô hạn & Số Seri',
-        scope: 'Điều chuyển kho 2 đầu, cảnh báo cận hạn, truy vết seri & bảo hành',
-        outcome: 'Cân bằng hàng bán chạy toàn chuỗi, không thất thoát kho',
+        name: 'Đa chi nhánh, Đa kho & Luân chuyển Kho',
+        scope: 'So sánh doanh thu từng cơ sở, điều chuyển hàng 2 đầu & kiểm kê theo đợt',
+        outcome: 'Cân bằng hàng bán chạy toàn chuỗi, không đọng hàng cục bộ',
       },
       {
-        name: 'Dịch vụ, Thẻ liệu trình & Điều phối KTV',
-        scope: 'Thẻ gói trừ buổi tự động, lịch kỹ thuật viên & nhắc bảo dưỡng định kỳ',
-        outcome: 'Tối ưu công suất phòng dịch vụ và tăng khách quay lại',
+        name: 'Lô hạn, Số Seri, Combo & Xả tồn chậm',
+        scope: 'Cảnh báo cận hạn, truy vết seri, tạo gói combo & giải phóng vốn tồn lâu',
+        outcome: 'Giảm hao hụt hết hạn và tăng tốc độ xoay vòng vốn lưu động',
       },
       {
-        name: 'Tài chính P&L, Duyệt chi & HĐĐT ND123',
-        scope: 'Báo cáo lãi lỗ thực, đối soát ngân hàng, công nợ 2 chiều & thuế ND123',
-        outcome: 'Nắm dòng tiền thực theo giờ, tuân thủ đầy đủ pháp lý thuế',
+        name: 'Đóng gói, Bàn giao Vận đơn & Nhà cung cấp',
+        scope: 'Kiểm đếm đóng hàng, biên bản giao bưu tá, vận đơn sàn TMĐT & đơn mua PO',
+        outcome: 'Không nhầm đơn giao, chủ động đặt hàng trước khi đứt kho',
       },
     ],
+  },
+  {
+    id: 'financeTax',
+    index: '05',
+    shortTag: 'Tài chính & Thuế',
+    label: 'Tài chính Quản trị & Pháp lý ND123',
+    benchmark: 'Báo cáo lãi lỗ P&L thực, đối soát ngân hàng, công nợ 2 chiều & hóa đơn điện tử',
+    headline:
+      'Nhìn rõ dòng tiền thực, biên lợi nhuận ròng theo ngày và phát hành hóa đơn điện tử Nghị định 123 đồng bộ.',
+    summary:
+      'Chấm dứt cảnh bán chạy nhưng cuối tháng không rõ lãi thật bao nhiêu. KOVA tự động ghép doanh thu, giá vốn, chi phí quảng cáo, duyệt chi tiền mặt, công nợ hai chiều và hóa đơn VAT thành bức tranh tài chính minh bạch theo từng giờ.',
+    metricValue: '100%',
+    metricLabel: 'Khớp số liệu giữa sổ quỹ, sao kê ngân hàng, công nợ & hóa đơn thuế',
+    highlights: [
+      'Báo cáo Lãi/Lỗ (P&L) & Dòng tiền thu chi tự động theo từng ngày, từng kênh bán hàng và từng chi nhánh.',
+      'Phát hành hóa đơn điện tử chuẩn Nghị định 123/2020/NĐ-CP và quản trị tuân thủ thuế trực tiếp từ đơn bán lẻ lẫn đơn sỉ.',
+      'Quét hóa đơn giấy & phiếu chuyển khoản bằng camera tự hạch toán, duyệt chi quỹ tiền mặt kèm ảnh chứng từ, theo dõi tạm ứng nhân viên, đối soát ngân hàng — VAT, tuổi nợ 2 chiều & hợp đồng tái gia hạn định kỳ.',
+    ],
+    modules: [
+      {
+        name: 'Báo cáo Lãi/Lỗ P&L & Dòng tiền Thực',
+        scope: 'Tổng hợp doanh thu, giá vốn, chi phí vận hành & chi phí quảng cáo theo ngày',
+        outcome: 'Lãnh đạo nắm lợi nhuận thực tức thì, không phải đợi cuối tháng',
+      },
+      {
+        name: 'Hóa đơn Điện tử ND123 & Tuân thủ Thuế',
+        scope: 'Lập hóa đơn VAT 8%/10% từ đơn hàng, quản lý mã số thuế & tờ khai',
+        outcome: 'Giảm sai sót kế toán và tuân thủ trọn vẹn quy định pháp luật',
+      },
+      {
+        name: 'Camera Quét chứng từ & Duyệt chi Tiền mặt',
+        scope: 'Chụp ảnh hóa đơn giấy/ủy nhiệm chi, đề nghị chi quỹ & quản lý tạm ứng',
+        outcome: 'Kiểm soát minh bạch từng khoản chi nhỏ tại mọi chi nhánh',
+      },
+      {
+        name: 'Tuổi nợ 2 chiều, Đối soát VAT & Hợp đồng Định kỳ',
+        scope: 'Sao kê công nợ khách, công nợ nhà cung cấp, đối soát ngân hàng & gia hạn',
+        outcome: 'Thu hồi công nợ đúng hạn, không bỏ quên kỳ thu phí định kỳ',
+      },
+    ],
+  },
+  {
+    id: 'servicePortals',
+    index: '06',
+    shortTag: 'Dịch vụ & 10 Cổng',
+    label: 'Dịch vụ Hậu mãi & Cổng Trực tuyến',
+    benchmark: 'Vận hành spa/kỹ thuật bảo hành & hệ sinh thái 10 cổng tự phục vụ cho khách',
+    headline:
+      'Quản trị trọn vòng đời dịch vụ sau bán và trao cho khách hàng, đại lý 10 cổng thao tác trực tuyến không cần cài app.',
+    summary:
+      'Mảnh ghép tạo nên sự khác biệt dài hạn cho doanh nghiệp dịch vụ, kỹ thuật và bán lẻ hiện đại: vừa vận hành mượt thẻ liệu trình, điều phối kỹ thuật viên, bảo hành — vừa để khách tự đặt lịch, ký báo giá, tra cứu đơn và đánh giá chất lượng 24/7.',
+    metricValue: '10 cổng',
+    metricLabel: 'Cổng giao dịch trực tuyến sẵn dùng cho khách lẻ, đại lý & kỹ thuật viên',
+    highlights: [
+      'Thẻ gói dịch vụ/liệu trình tự động khấu trừ buổi, lịch điều phối kỹ thuật viên và phòng máy theo khung giờ tránh trùng lịch.',
+      'Phiếu tiếp nhận sửa chữa — bảo hành theo số Seri, chu kỳ nhắc bảo dưỡng định kỳ (30–90–180 ngày), quản lý phiếu hỗ trợ (Tickets) và khảo sát hài lòng sau bán (CSAT).',
+      'Bộ 10 cổng công khai gửi link qua Zalo/QR: đặt hàng nhanh, tra cứu đơn & điểm thưởng, ký báo giá/hợp đồng, đặt lịch hẹn, tra cứu tiến độ sửa chữa, đặt sỉ B2B, phòng giao dịch, tài liệu theo dõi lượt xem & danh thiếp số.',
+    ],
+    modules: [
+      {
+        name: 'Thẻ Gói Liệu trình & Điều phối KTV',
+        scope: 'Khấu trừ buổi tự động, phân bổ kỹ thuật viên & phòng dịch vụ theo giờ',
+        outcome: 'Tối ưu công suất phục vụ và giữ chân khách hàng dịch vụ',
+      },
+      {
+        name: 'Bảo hành Seri, Sửa chữa & Bảo dưỡng Định kỳ',
+        scope: 'Phiếu nhận máy sửa, lịch nhắc bảo trì định kỳ & mã tra cứu tiến độ online',
+        outcome: 'Tạo nguồn doanh thu hậu mãi ổn định, tăng uy tín thương hiệu',
+      },
+      {
+        name: 'Tiếp nhận Hỗ trợ (Tickets) & Khảo sát CSAT',
+        scope: 'Quản lý khiếu nại theo cam kết thời gian, tự gửi link chấm điểm sau mua',
+        outcome: 'Phát hiện sớm điểm chưa hài lòng để giữ chân khách hàng',
+      },
+      {
+        name: 'Hệ sinh thái 10 Cổng Trực tuyến Công khai',
+        scope: 'Đặt lịch, tự đặt đơn, ký số, cổng khách VIP, cổng sỉ B2B & Deal Room',
+        outcome: 'Giảm 50% thao tác thủ công cho đội ngũ bán hàng & CSKH',
+      },
+    ],
+  },
+];
+
+const PUBLIC_PORTALS_SHOWCASE: PublicPortalItem[] = [
+  {
+    code: '01',
+    icon: ShoppingBag,
+    name: 'Trang Đặt hàng Nhanh & VietQR',
+    audience: 'Khách mua lẻ',
+    description: 'Gửi link sản phẩm qua Zalo/Facebook để khách tự chọn số lượng, lên đơn và quét mã chuyển khoản chuẩn số tiền.',
+  },
+  {
+    code: '02',
+    icon: Users,
+    name: 'Cổng Khách hàng Tự phục vụ',
+    audience: 'Khách thành viên',
+    description: 'Tra cứu toàn bộ lịch sử mua, điểm thưởng, hạn mức ưu đãi, số buổi thẻ liệu trình còn lại và công nợ cá nhân.',
+  },
+  {
+    code: '03',
+    icon: FileSignature,
+    name: 'Trang Ký Báo giá & Hợp đồng Điện tử',
+    audience: 'Khách B2B & Dự án',
+    description: 'Khách xem chi tiết báo giá, ký tay xác nhận trực tuyến trên điện thoại và chuyển thẳng sang đơn hàng có hiệu lực.',
+  },
+  {
+    code: '04',
+    icon: CalendarClock,
+    name: 'Trang Đặt lịch hẹn Trực tuyến',
+    audience: 'Spa · Tư vấn · Showroom',
+    description: 'Khách tự chọn khung giờ trống, dịch vụ và chi nhánh mong muốn — lịch tự đẩy vào bảng điều phối của cửa hàng.',
+  },
+  {
+    code: '05',
+    icon: Wrench,
+    name: 'Cổng Tra cứu Tiến độ Sửa chữa & Bảo hành',
+    audience: 'Khách bảo hành',
+    description: 'Nhập mã phiếu hoặc quét QR để xem máy đang ở bước kiểm tra, chờ linh kiện hay đã sẵn sàng bàn giao.',
+  },
+  {
+    code: '06',
+    icon: Store,
+    name: 'Cổng Đặt hàng Sỉ Đại lý B2B',
+    audience: 'Đại lý & Nhà phân phối',
+    description: 'Đại lý đăng nhập theo mã riêng, xem đúng bảng giá chiết khấu của mình và tự đặt đơn bổ sung 24/7.',
+  },
+  {
+    code: '07',
+    icon: FileText,
+    name: 'Phòng Giao dịch (Deal Room) & Tài liệu Số',
+    audience: 'Khách doanh nghiệp',
+    description: 'Chia sẻ hồ sơ năng lực, bảng giá, tiến độ giao hàng và nhận thông báo tức thì khi khách mở xem tài liệu.',
+  },
+  {
+    code: '08',
+    icon: CreditCard,
+    name: 'Danh thiếp Điện tử NFC/QR (Sales e-Card)',
+    audience: 'Đội ngũ Kinh doanh',
+    description: 'Thay danh thiếp giấy bằng trang hồ sơ số gắn sẵn danh mục sản phẩm, nút gọi nhanh và mã ghi nhận hoa hồng.',
+  },
+  {
+    code: '09',
+    icon: Globe,
+    name: 'Biểu mẫu Thu thập Khách hàng (Opt-in Form)',
+    audience: 'Website & Quảng cáo',
+    description: 'Tạo form đăng ký tư vấn, nhận tài liệu hoặc ưu đãi — dữ liệu khách đổ thẳng vào phễu CRM và chia số tự động.',
+  },
+  {
+    code: '10',
+    icon: Sparkles,
+    name: 'Trang Khảo sát Hài lòng Sau mua (CSAT)',
+    audience: 'Chăm sóc hậu mãi',
+    description: 'Tự động gửi liên kết đánh giá ngay khi hoàn tất đơn hàng hoặc buổi dịch vụ để đo lường chất lượng từng nhân viên.',
   },
 ];
 
 const UNIFIED_COMPARISON = [
   {
-    pillar: '01 · CRM & Bán hàng',
-    replaces: 'Phần mềm CRM rời (như Getfly)',
+    pillar: '01 · CRM & Tự động hóa',
+    replaces: 'Phần mềm CRM & Chăm sóc khách rời',
     kovaDelivers:
-      'Quản lý khách 360°, chia số tự động, chống trùng, VoIP, hộp thư Zalo/FB, Automation RFM, báo giá ký số & tính hoa hồng.',
-    advantage: 'Dữ liệu khách liên thông thẳng sang đơn sỉ, kho & kế toán.',
+      'Hồ sơ 360°, chia số, chống trùng, VoIP QA, hộp thư Zalo/FB, Automation RFM, luyện Sales, hoa hồng CTV & đo ROAS.',
+    advantage: 'Dữ liệu khách liên thông thẳng sang đơn hàng, kho & kế toán.',
   },
   {
     pillar: '02 · DMS Thị trường',
-    replaces: 'Phần mềm DMS rời (như Mobiwork)',
+    replaces: 'Phần mềm Quản lý tuyến thị trường rời',
     kovaDelivers:
-      'Check-in GPS điểm bán, chụp trưng bày & quét kệ bằng camera, lộ trình tuyến giao hàng, đại lý NPP, hàng ký gửi & cổng đặt sỉ B2B.',
-    advantage: 'Đơn Sales thị trường đặt xong trừ kho & xuất hóa đơn ngay.',
+      'Check-in GPS điểm bán, chụp trưng bày & quét kệ bằng camera, lộ trình giao hàng, hàng ký gửi & cổng đặt sỉ B2B.',
+    advantage: 'Đơn nhân viên thị trường đặt xong trừ kho & xuất hóa đơn ngay.',
   },
   {
-    pillar: '03 · Vận hành Nội bộ',
-    replaces: 'Bộ ứng dụng nội bộ rời (như Base)',
+    pillar: '03 · Nội bộ & Nhân sự',
+    replaces: 'Bộ công cụ OKR, Dự án, Duyệt đơn & Chấm công rời',
     kovaDelivers:
-      'Cây mục tiêu OKR, quản lý dự án Wework, đề xuất phê duyệt đa cấp Request, quy trình SOP, quản lý tài sản, chấm công QR & bảng lương.',
-    advantage: 'OKR & lương thưởng cập nhật tự động từ kết quả kinh doanh thực.',
+      'Cây mục tiêu OKR, dự án, tách việc biên bản họp, phê duyệt đa cấp, quy trình SOP, tài sản, chấm công QR & bảng lương.',
+    advantage: 'OKR và hoa hồng tự động cập nhật từ kết quả bán hàng thực tế.',
   },
   {
-    pillar: '04 · POS & Tài chính',
-    replaces: 'POS bán lẻ & Sổ sách rời rạc',
+    pillar: '04 · POS & Chuỗi Kho',
+    replaces: 'Phần mềm POS bán lẻ & Quản lý kho rời',
     kovaDelivers:
-      'POS quét camera, màn hình phụ cho khách, đa chi nhánh & luân chuyển kho, thẻ liệu trình, P&L thực, duyệt chi chứng từ & HĐĐT ND123.',
-    advantage: 'Chủ doanh nghiệp xem trọn vẹn lãi lỗ toàn công ty trên 1 màn hình.',
+      'POS Camera, màn hình phụ VietQR, đa chi nhánh, luân chuyển kho, lô hạn, số seri, đóng gói vận đơn & dự báo hết hàng.',
+    advantage: 'Cân bằng tồn kho toàn chuỗi, không lo lệch số giữa quầy và kho.',
+  },
+  {
+    pillar: '05 · Tài chính & ND123',
+    replaces: 'Bảng tính thu chi & Công cụ hóa đơn rời',
+    kovaDelivers:
+      'Báo cáo P&L theo ngày, camera quét chứng từ, duyệt chi tiền mặt, đối soát ngân hàng VAT, tuổi nợ 2 chiều & HĐĐT ND123.',
+    advantage: 'Chủ doanh nghiệp nhìn rõ lợi nhuận thực theo giờ không chờ cuối tháng.',
+  },
+  {
+    pillar: '06 · Dịch vụ & 10 Cổng',
+    replaces: 'Phần mềm đặt lịch, bảo hành & web đặt hàng rời',
+    kovaDelivers:
+      'Thẻ gói liệu trình, điều phối kỹ thuật viên, phiếu sửa chữa bảo hành, nhắc bảo dưỡng, CSAT & 10 cổng trực tuyến công khai.',
+    advantage: 'Nâng tầm trải nghiệm khách hàng 24/7 không tốn chi phí làm web riêng.',
   },
 ];
 
 const PRACTICAL_UTILITIES: PracticalUtilityItem[] = [
-  {
-    id: 'gps-dms',
-    category: 'crmDms',
-    categoryLabel: 'CRM & DMS Thị trường',
-    icon: MapPin,
-    title: 'Check-in GPS & Chụp trưng bày kệ hàng DMS',
-    description:
-      'Nhân viên kinh doanh thị trường điểm danh theo tọa độ đại lý, chụp ảnh trưng bày đóng dấu thời gian và dùng camera quét nhanh tồn kho trên kệ ngay tại điểm bán.',
-    benefit: 'Chống báo cáo ảo, kiểm soát 100% tuyến thị trường',
-  },
-  {
-    id: 'esign-quote',
-    category: 'crmDms',
-    categoryLabel: 'CRM & DMS Thị trường',
-    icon: FileSignature,
-    title: 'Báo giá Ký số, Hợp đồng & Cổng đặt sỉ B2B',
-    description:
-      'Gửi báo giá ký tay trực tuyến qua Zalo kèm mã VietQR; cấp đường dẫn riêng cho từng đại lý NPP tự lên đơn theo bảng giá chiết khấu và hạn mức công nợ.',
-    benefit: 'Chốt đơn B2B & đại lý nhanh gấp 3 lần',
-  },
-  {
-    id: 'sales-ecard',
-    category: 'crmDms',
-    categoryLabel: 'CRM & DMS Thị trường',
-    icon: CreditCard,
-    title: 'Danh thiếp số NFC/QR & Cộng tác viên',
-    description:
-      'Mỗi nhân viên kinh doanh có danh thiếp điện tử gắn sẵn danh mục sản phẩm; cộng tác viên có mã giới thiệu riêng tự động ghi nhận hoa hồng khi phát sinh đơn.',
-    benefit: 'Mở rộng kênh bán hàng không tăng định phí',
-  },
-  {
-    id: 'okr-request',
-    category: 'internal',
-    categoryLabel: 'Vận hành Nội bộ',
-    icon: Target,
-    title: 'Cây OKR liên kết số liệu & Duyệt đề xuất 1 chạm',
-    description:
-      'Phân bổ mục tiêu OKR từ ban giám đốc tới từng nhân viên, kết hợp luồng trình ký đề xuất tạm ứng, chi phí, nghỉ phép và quy trình phê duyệt đa cấp ngay trên điện thoại.',
-    benefit: 'Giảm 65% thời gian chờ ký duyệt & họp báo cáo',
-  },
-  {
-    id: 'meeting-sop',
-    category: 'internal',
-    categoryLabel: 'Vận hành Nội bộ',
-    icon: GitBranch,
-    title: 'Tách việc từ Biên bản họp & Quy trình SOP',
-    description:
-      'Dán ghi chú họp giao ban hoặc tin nhắn trao đổi để tự động rút trích danh sách đầu việc, người phụ trách, hạn chót và gắn với bộ quy trình SOP chuẩn của phòng ban.',
-    benefit: 'Không bỏ sót việc giao sau mỗi cuộc họp',
-  },
-  {
-    id: 'qr-payroll',
-    category: 'internal',
-    categoryLabel: 'Vận hành Nội bộ',
-    icon: QrCode,
-    title: 'Chấm công QR Đổi mã & Bảng lương Tự động',
-    description:
-      'Mã QR chấm công tự xoay vòng chống chấm công hộ, đồng bộ dữ liệu ca làm việc, ngày phép, tạm ứng và hoa hồng bán hàng ra bảng lương cuối tháng tự động.',
-    benefit: 'Chốt bảng lương 50+ nhân sự trong vài phút',
-  },
   {
     id: 'voice-crm',
     category: 'smart',
@@ -356,30 +477,90 @@ const PRACTICAL_UTILITIES: PracticalUtilityItem[] = [
     category: 'smart',
     categoryLabel: 'Giọng nói & Camera',
     icon: Camera,
-    title: 'Quét mã vạch POS, Danh thiếp & Phiếu chi',
+    title: 'Quét mã vạch POS, Danh thiếp & Chứng từ Chi',
     description:
-      'Dùng ngay camera điện thoại để quét mã vạch tính tiền tại quầy, chụp danh thiếp nạp khách mới, quét chứng từ chi tiền mặt vào sổ quỹ và kiểm kê kho.',
-    benefit: '0đ chi phí đầu tư máy quét cồng kềnh',
+      'Dùng ngay camera điện thoại để quét mã vạch tính tiền tại quầy, chụp danh thiếp nạp khách mới, quét hóa đơn giấy/phiếu chuyển khoản vào sổ quỹ và kiểm kê kho.',
+    benefit: '0đ chi phí đầu tư đầu đọc chuyên dụng',
+  },
+  {
+    id: 'voucher-roleplay',
+    category: 'smart',
+    categoryLabel: 'Giọng nói & Camera',
+    icon: Sparkles,
+    title: 'Studio Tạo ảnh Voucher & Đấu trường Luyện Sales',
+    description:
+      'Tự thiết kế nhanh thiệp ưu đãi khuyến mãi mang thương hiệu riêng để gửi khách, đồng thời cho nhân sự mới thực hành xử lý tình huống từ chối ngay trên hệ thống.',
+    benefit: 'Đội kinh doanh mới chốt đơn tự tin từ tuần đầu',
+  },
+  {
+    id: 'gps-dms',
+    category: 'crmDms',
+    categoryLabel: 'CRM & DMS Thị trường',
+    icon: MapPin,
+    title: 'Check-in GPS & Camera Quét kệ Trưng bày DMS',
+    description:
+      'Nhân viên thị trường điểm danh theo tọa độ đại lý, chụp ảnh trưng bày đóng dấu thời gian và quét kiểm kê kệ hàng ngay tại điểm bán để lên đơn bổ sung.',
+    benefit: 'Chống báo cáo ảo, kiểm soát 100% tuyến thị trường',
+  },
+  {
+    id: 'esign-quote',
+    category: 'crmDms',
+    categoryLabel: 'CRM & DMS Thị trường',
+    icon: FileSignature,
+    title: 'Báo giá Ký số, Hợp đồng & Cổng đặt sỉ B2B',
+    description:
+      'Gửi báo giá ký tay trực tuyến qua Zalo kèm mã VietQR; cấp cổng đặt sỉ riêng cho đại lý tự lên đơn theo bảng giá chiết khấu và hạn mức tín dụng.',
+    benefit: 'Rút ngắn thời gian chốt đơn B2B xuống 1 phút',
+  },
+  {
+    id: 'packing-slowstock',
+    category: 'crmDms',
+    categoryLabel: 'CRM & DMS Thị trường',
+    icon: PackageCheck,
+    title: 'Đóng gói Vận đơn & Kế hoạch Xả hàng Tồn chậm',
+    description:
+      'Kiểm đếm đóng gói theo mã vận đơn kèm biên bản bàn giao bưu tá có chữ ký, đồng thời tự lọc mặt hàng tồn kho lâu ngày để tạo combo thu hồi dòng tiền.',
+    benefit: 'Không giao nhầm hàng, giải phóng vốn đọng trong kho',
+  },
+  {
+    id: 'okr-request',
+    category: 'internal',
+    categoryLabel: 'Vận hành Nội bộ',
+    icon: Target,
+    title: 'Cây OKR tự cập nhật & Phê duyệt Đề xuất 1 chạm',
+    description:
+      'Phân bổ mục tiêu OKR từ lãnh đạo tới từng phòng ban gắn liền doanh số thực, kết hợp luồng duyệt tạm ứng, chi phí, mua sắm và nghỉ phép đa cấp ngay trên di động.',
+    benefit: 'Giảm 65% thời gian chờ ký duyệt & họp báo cáo',
+  },
+  {
+    id: 'meeting-sop',
+    category: 'internal',
+    categoryLabel: 'Vận hành Nội bộ',
+    icon: GitBranch,
+    title: 'Tách việc từ Biên bản họp & Thư viện SOP',
+    description:
+      'Dán ghi chú họp giao ban để tự động rút trích danh sách đầu việc, người phụ trách, hạn chót kèm phát giọng nói nhắc việc và quy trình chuẩn SOP cho từng vị trí.',
+    benefit: 'Không trôi việc sau họp, chuẩn hóa cách làm toàn đội',
+  },
+  {
+    id: 'qr-payroll',
+    category: 'internal',
+    categoryLabel: 'Vận hành Nội bộ',
+    icon: QrCode,
+    title: 'Chấm công QR Đổi mã & Bảng lương Tự động',
+    description:
+      'Mã QR chấm công tự xoay vòng chống chấm công hộ, đồng bộ dữ liệu ca làm việc, ngày phép, tạm ứng và hoa hồng bán hàng ra phiếu lương cuối tháng tự động.',
+    benefit: 'Chốt bảng lương 50+ nhân sự chính xác trong vài phút',
   },
   {
     id: 'dual-pos',
-    category: 'smart',
-    categoryLabel: 'Giọng nói & Camera',
+    category: 'mobile',
+    categoryLabel: 'Điều hành & Di động',
     icon: MonitorPlay,
     title: 'Màn hình Phụ cho Khách tại Quầy POS',
     description:
-      'Biến bất kỳ máy tính bảng nào thành màn hình quay về phía khách tại quầy thu ngân, hiển thị rõ từng sản phẩm, chiết khấu và mã VietQR thanh toán tức thì.',
+      'Biến bất kỳ máy tính bảng nào thành màn hình quay về phía khách tại quầy thu ngân, hiển thị rõ từng món hàng, chiết khấu và mã VietQR thanh toán tức thì.',
     benefit: 'Tăng tính minh bạch & chuyên nghiệp tại điểm bán',
-  },
-  {
-    id: 'client-portal',
-    category: 'mobile',
-    categoryLabel: 'Điều hành & Di động',
-    icon: Users,
-    title: 'Cổng Khách hàng Tự phục vụ & Thẻ Liệu trình',
-    description:
-      'Khách tự tra cứu lịch sử đơn, điểm tích lũy, tiến độ bảo hành sửa chữa, số buổi thẻ dịch vụ còn lại và tự đặt lịch hẹn 24/7 qua liên kết riêng.',
-    benefit: 'Giảm 50% tin nhắn hỏi lặp lại cho đội CSKH',
   },
   {
     id: 'tv-warroom',
@@ -388,8 +569,8 @@ const PRACTICAL_UTILITIES: PracticalUtilityItem[] = [
     icon: Tv,
     title: 'TV War-Room, Bản tin Chốt ngày & Ẩn số liệu',
     description:
-      'Trình chiếu bảng xếp hạng doanh số lên TV văn phòng, tự tổng hợp báo cáo chốt ngày cho lãnh đạo, kèm nút làm mờ toàn bộ doanh thu khi mở máy nơi công cộng.',
-    benefit: 'Nắm trọn nhịp kinh doanh, bảo mật tối đa số liệu',
+      'Trình chiếu bảng xếp hạng doanh số lên TV văn phòng, tự tổng hợp báo cáo chốt ngày cho lãnh đạo, kèm nút làm mờ toàn bộ con số doanh thu khi mở máy nơi công cộng.',
+    benefit: 'Truyền lửa cho đội ngũ & bảo mật số liệu nhạy cảm',
   },
   {
     id: 'offline-pwa',
@@ -398,8 +579,8 @@ const PRACTICAL_UTILITIES: PracticalUtilityItem[] = [
     icon: Smartphone,
     title: 'Cài đặt như Ứng dụng (PWA) & Chạy Ngoại tuyến',
     description:
-      'Cài thẳng lên màn hình chính iPhone, Android và máy tính không cần qua kho ứng dụng. Tối ưu thao tác một tay cho sales thị trường, vẫn lưu dữ liệu khi mất Wi-Fi.',
-    benefit: 'Vận hành liên tục cả tại kho hàng & tuyến tỉnh',
+      'Cài thẳng lên màn hình chính iPhone, Android và máy tính không qua kho ứng dụng. Tối ưu thao tác một tay cho sales ngoài tuyến, vẫn ghi nhận dữ liệu khi mất Wi-Fi.',
+    benefit: 'Vận hành thông suốt cả tại kho hàng & tuyến tỉnh',
   },
 ];
 
@@ -408,36 +589,36 @@ const DAILY_WORKFLOW_COMPARISON = [
     time: '08:00',
     milestone: 'Mở ca, Chấm công QR & Xuất tuyến DMS',
     before:
-      'Chấm công bằng nhóm Zalo, quản lý phải nhắn hỏi từng nhân viên thị trường hôm nay đi tuyến nào và kiểm tra tiến độ công việc trên nhiều bảng Excel.',
+      'Điểm danh bằng nhóm chat, quản lý phải nhắn hỏi từng nhân viên thị trường hôm nay đi tuyến nào và kiểm tra tiến độ công việc trên nhiều tệp Excel rời.',
     after:
-      'Văn phòng & cửa hàng quét QR động vào ca; đội DMS mở sẵn lộ trình điểm bán cần viếng thăm GPS; bảng OKR & việc cần làm hiển thị gọn trên một màn hình.',
+      'Văn phòng & cửa hàng quét QR động vào ca; đội thị trường mở sẵn lộ trình điểm bán GPS; bảng OKR, lịch hẹn và cảnh báo tồn kho hiển thị gọn trên một màn hình.',
     saved: 'Tiết kiệm 40 phút',
   },
   {
     time: '10:30',
     milestone: 'Chốt đơn đa kênh CRM & Lên đơn sỉ ngoài tuyến',
     before:
-      'Sales online chép số từ Facebook vào CRM rời, Sales thị trường chụp đơn giấy gửi Zalo về kho khiến kế toán gõ lại hai lần và hay nhầm bảng giá đại lý.',
+      'Sales online chép số từ Facebook sang sổ riêng, nhân sự thị trường chụp đơn giấy gửi về kho khiến kế toán gõ lại hai lần và hay nhầm bảng giá đại lý.',
     after:
-      'Khách nhắn Zalo/FB được chia số tự động; Sales thị trường check-in GPS, chụp kệ & lên đơn sỉ ngay trên điện thoại; khách nhận báo giá ký số & mã VietQR tức thì.',
+      'Tin nhắn Zalo/FB được chia số tự động; nhân sự đi tuyến check-in GPS, chụp kệ & lên đơn sỉ ngay trên điện thoại; khách tự ký báo giá online & quét VietQR tức thì.',
     saved: 'Nhanh gấp 3 lần',
   },
   {
     time: '15:00',
-    milestone: 'Phê duyệt Request nội bộ & Luân chuyển kho',
+    milestone: 'Phê duyệt Đề xuất nội bộ, Kho & Dịch vụ',
     before:
-      'Nhân viên đi xin chữ ký giấy cho đề nghị tạm ứng/chi phí, kho chi nhánh gọi điện hỏi kho tổng còn bao nhiêu hàng rồi ghi sổ tay phiếu điều chuyển.',
+      'Nhân viên đi xin chữ ký giấy cho đề nghị tạm ứng/chi phí, các chi nhánh gọi điện hỏi tồn kho lẫn nhau và ghi sổ tay số buổi liệu trình hay phiếu bảo hành.',
     after:
-      'Tạo đề xuất Request kèm ảnh chứng từ để lãnh đạo duyệt 1 chạm trên di động; lập phiếu luân chuyển kho 2 đầu cập nhật tồn thực tế toàn chuỗi ngay lập tức.',
+      'Duyệt đề xuất chi phí kèm ảnh hóa đơn trong 1 chạm; luân chuyển kho 2 đầu khớp tồn toàn chuỗi; thẻ liệu trình tự trừ buổi và khách tự tra cứu tiến độ sửa chữa online.',
     saved: 'Giảm 90% sai lệch',
   },
   {
     time: '21:00',
     milestone: 'Chốt sổ, Cập nhật OKR & Xuất hóa đơn ND123',
     before:
-      'Kế toán và quản lý ngồi ghép báo cáo từ phần mềm bán hàng, file chấm công, sổ công nợ đại lý và nhập lại từng hóa đơn VAT mất hàng giờ mỗi tối.',
+      'Kế toán và quản lý ngồi ghép báo cáo từ nhiều công cụ khác nhau, cộng tay bảng công, công nợ đại lý và nhập lại từng hóa đơn VAT mất hàng giờ mỗi tối.',
     after:
-      'Bản tin Chốt ngày tự tổng hợp doanh thu từng kênh/tuyến, lãi lỗ ròng P&L, cập nhật tiến độ OKR và phát hành hóa đơn điện tử ND123 đồng bộ trong 1 chạm.',
+      'Bản tin Chốt ngày tự tổng hợp doanh thu từng kênh/tuyến, lãi lỗ ròng P&L, tự cập nhật tiến độ OKR và phát hành hóa đơn điện tử ND123 đồng bộ trong 1 chạm.',
     saved: 'Tiết kiệm 2,5 giờ/ngày',
   },
 ];
@@ -453,17 +634,17 @@ const PRICING_TIERS: PricingTier[] = [
     branchLimit: '1 chi nhánh vận hành',
     ctaLabel: 'Chọn gói Starter',
     features: [
-      'CRM chuẩn Getfly: hồ sơ 360°, phễu chốt đơn, chống trùng & kịch bản tư vấn',
-      'Vận hành nội bộ cơ bản: quản lý công việc, lịch nhắc & chấm công QR',
-      'POS bán hàng tại quầy, quét mã vạch Camera & VietQR tự động',
+      'CRM 360°: hồ sơ khách hàng, phễu chốt đơn, chống trùng & kịch bản tư vấn',
+      'POS bán hàng tại quầy, quét mã vạch Camera, VietQR & màn hình phụ',
       'Quản lý kho, xuất nhập tồn, công nợ cơ bản & sổ quỹ thu chi',
-      'Tạo đơn bằng giọng nói, ứng dụng PWA ngoại tuyến & hỗ trợ nạp dữ liệu mẫu',
+      'Công việc nội bộ, chấm công QR, tạo đơn giọng nói & PWA ngoại tuyến',
+      '4 cổng trực tuyến cơ bản: đặt hàng nhanh, đặt lịch, e-Card & biểu mẫu thu khách',
     ],
   },
   {
     id: 'growth',
     name: 'KOVA Growth',
-    tagline: 'Trọn bộ 4-trong-1 (CRM + DMS + Vận hành Base + POS ND123) cho doanh nghiệp tăng trưởng.',
+    tagline: 'Trọn bộ 6 trụ cột hợp nhất cho doanh nghiệp tăng trưởng đa kênh, đi tuyến & đa chi nhánh.',
     monthlyPriceVnd: 1590000,
     annualMonthlyPriceVnd: 1290000,
     userLimit: 'Tối đa 35 tài khoản',
@@ -471,11 +652,11 @@ const PRICING_TIERS: PricingTier[] = [
     highlighted: true,
     ctaLabel: 'Dùng thử gói Growth',
     features: [
-      'Đầy đủ CRM Đa kênh (Zalo/FB, VoIP, Automation RFM, Báo giá ký số, CTV)',
-      'Đầy đủ DMS Thị trường (Check-in GPS, Chụp trưng bày kệ, Tuyến giao & Đại lý)',
-      'Đầy đủ Vận hành Nội bộ (OKR, Dự án Wework, Phê duyệt Request, SOP & Bảng lương)',
-      'Đa chi nhánh, luân chuyển kho, lô hạn, số seri, thẻ liệu trình & bảo dưỡng',
-      'Hóa đơn điện tử ND123, duyệt chi chứng từ, P&L thực & TV War-Room',
+      'Đầy đủ CRM Đa kênh (Zalo/FB, VoIP QA, Automation RFM, Báo giá ký số, CTV, ROAS)',
+      'Đầy đủ DMS Thị trường (Check-in GPS, Quét kệ trưng bày, Tuyến giao & Đại lý)',
+      'Đầy đủ Nội bộ & HRM (OKR, Dự án, Phê duyệt đa cấp, SOP, Tài sản & Bảng lương)',
+      'Đa chi nhánh, luân chuyển kho, lô hạn, số seri, thẻ liệu trình & bảo dưỡng định kỳ',
+      'Báo cáo P&L, HĐĐT ND123, duyệt chi chứng từ, TV War-Room & đủ 10 cổng công khai',
     ],
   },
   {
@@ -488,11 +669,11 @@ const PRICING_TIERS: PricingTier[] = [
     branchLimit: 'Không giới hạn chi nhánh / NPP',
     ctaLabel: 'Nhận tư vấn Enterprise',
     features: [
-      'Toàn bộ 4 khối CRM + DMS + Vận hành nội bộ + POS Tài chính không giới hạn',
-      'Cổng đặt hàng sỉ B2B, phòng giao dịch chung & tên miền thương hiệu riêng',
-      'Kết nối API/Webhook mở rộng tới ERP, phần mềm kế toán MISA và sàn TMĐT',
-      'Chuyên viên triển khai riêng đào tạo trực tiếp tại doanh nghiệp & NPP',
-      'Cam kết SLA vận hành 99,9%, nhật ký kiểm toán & sao lưu tự động hằng ngày',
+      'Toàn bộ 6 trụ cột, 30+ phân hệ & 10 cổng trực tuyến không giới hạn quy mô',
+      'Cấu hình tên miền riêng, mẫu báo giá — hóa đơn theo nhận diện doanh nghiệp',
+      'Kết nối API/Webhook mở rộng tới hệ thống kế toán, vận chuyển và sàn TMĐT',
+      'Chuyên viên triển khai riêng đào tạo trực tiếp tại doanh nghiệp & hệ thống đại lý',
+      'Cam kết SLA vận hành 99,9%, nhật ký kiểm toán chuyên sâu & sao lưu mỗi ngày',
     ],
   },
 ];
@@ -516,44 +697,44 @@ const COMPARISON_ROWS: Array<{
     enterprise: 'Không giới hạn',
   },
   {
-    feature: 'CRM & Automation bán hàng (chuẩn Getfly)',
+    feature: 'Trụ cột 01: CRM, VoIP QA, Đa kênh & Automation RFM',
     starter: 'CRM & Phễu chuẩn',
-    growth: 'Đầy đủ đa kênh, VoIP & RFM',
+    growth: 'Đầy đủ đa kênh & RFM',
     enterprise: 'Đầy đủ + Webhook riêng',
   },
   {
-    feature: 'DMS thị trường, GPS & Đại lý (chuẩn Mobiwork)',
+    feature: 'Trụ cột 02: DMS GPS, Quét kệ, Tuyến giao & Đại lý B2B',
     starter: 'Đơn sỉ cơ bản',
-    growth: 'Đầy đủ GPS, Kệ hàng & Tuyến',
+    growth: 'Đầy đủ GPS, Kệ & Tuyến',
     enterprise: 'Toàn chuỗi NPP + Cổng B2B',
   },
   {
-    feature: 'Vận hành nội bộ: OKR, Dự án, Request, SOP, HRM (chuẩn Base)',
+    feature: 'Trụ cột 03: OKR, Dự án, Phê duyệt đa cấp, SOP & Bảng lương',
     starter: 'Công việc & Chấm công QR',
     growth: 'Đầy đủ 5 phân hệ nội bộ',
-    enterprise: 'Đầy đủ + Tùy biến quy trình',
+    enterprise: 'Đầy đủ + Tùy biến luồng',
   },
   {
-    feature: 'POS Camera, Màn hình phụ, P&L & Hóa đơn ND123',
+    feature: 'Trụ cột 04 & 05: POS Camera, Chuỗi kho, P&L & HĐĐT ND123',
     starter: 'POS & Sổ quỹ cơ bản',
     growth: 'Đầy đủ + HĐĐT ND123',
     enterprise: 'Đầy đủ + Đa pháp nhân',
   },
   {
-    feature: 'Triển khai & Hỗ trợ kỹ thuật',
-    starter: 'Giờ hành chính',
-    growth: 'Ưu tiên 7 ngày/tuần',
-    enterprise: 'Chuyên viên đồng hành 1:1',
+    feature: 'Trụ cột 06: Dịch vụ, Bảo hành & 10 Cổng trực tuyến công khai',
+    starter: '4 cổng cơ bản',
+    growth: 'Đầy đủ 10 cổng + Dịch vụ',
+    enterprise: 'Đầy đủ + Tên miền riêng',
   },
 ];
 
 const CASE_STUDIES = [
   {
     metric: 'Tiết kiệm 22 tr/tháng',
-    metricNote: 'Khi gộp 3 phần mềm CRM + DMS + Nội bộ về KOVA',
-    segment: 'PHÂN PHỐI HÀNG TIÊU DÙNG & NPP · TP. HỒ CHÍ MINH',
+    metricNote: 'Khi hợp nhất CRM, DMS, Nội bộ và Kế toán về KOVA',
+    segment: 'PHÂN PHỐI HÀNG TIÊU DÙNG & ĐẠI LÝ · TP. HỒ CHÍ MINH',
     summary:
-      'Trước đây công ty dùng riêng 1 phần mềm DMS cho 18 sales thị trường, 1 phần mềm CRM cho đội telesale và 1 nền tảng phê duyệt nội bộ nên cuối tháng kế toán mất 4 ngày ghép số. Chuyển sang KOVA, từ check-in GPS đại lý, đặt đơn sỉ đến duyệt chi và OKR đều nằm chung một hệ thống.',
+      'Trước đây công ty dùng 3 phần mềm tách biệt cho 18 sales thị trường, đội tư vấn online và văn phòng nên cuối tháng kế toán mất 4 ngày ghép số. Chuyển sang KOVA, từ check-in GPS đại lý, cổng tự đặt sỉ đến duyệt chi, OKR và hóa đơn ND123 đều tự động khớp nhau.',
     person: 'Lê Hoàng Tuấn',
     role: 'Giám đốc Vận hành · Công ty Phân phối Nam Việt',
   },
@@ -562,16 +743,16 @@ const CASE_STUDIES = [
     metricNote: 'Và tăng 94% độ phủ tuyến bán lẻ sau 90 ngày',
     segment: 'MỸ PHẨM, PHỤ KIỆN & ĐA KÊNH · HÀ NỘI',
     summary:
-      'Đội ngũ 26 người áp dụng đồng thời hộp thư Zalo/Facebook, kịch bản chăm sóc RFM và cổng khách hàng tự phục vụ. Tỷ lệ sót khách giảm về 0, nhân sự phê duyệt đề xuất tạm ứng và xem tiến độ OKR ngay trên điện thoại không còn trôi tin nhắn trong nhóm chat.',
+      'Đội ngũ 26 người sử dụng đồng thời hộp thư Zalo/Facebook, kịch bản giữ chân RFM và cổng khách hàng tự phục vụ. Tỷ lệ sót khách giảm về 0, lãnh đạo duyệt đề xuất tạm ứng và theo dõi tiến độ OKR ngay trên điện thoại không còn trôi tin nhắn.',
     person: 'Nguyễn Minh Khang',
     role: 'Giám đốc Kinh doanh · Hệ thống An Phát Group',
   },
   {
     metric: '-65% thời gian kiểm kê',
-    metricNote: 'Đồng bộ 4 chi nhánh POS, thẻ liệu trình & ND123',
+    metricNote: 'Đồng bộ 4 chi nhánh POS, thẻ liệu trình & bảo dưỡng',
     segment: 'CHUỖI SPA & BÁN LẺ CHĂM SÓC SỨC KHỎE · ĐÀ NẴNG',
     summary:
-      'Chuỗi vừa bán sản phẩm theo lô hạn vừa điều phối kỹ thuật viên và thẻ gói 10 buổi. KOVA giúp thu ngân quét camera tính tiền trong 15 giây, tự trừ buổi liệu trình, luân chuyển kho giữa các cơ sở và phát hành hóa đơn điện tử ND123 khớp 100% cuối ngày.',
+      'Chuỗi vừa bán sản phẩm theo lô hạn vừa điều phối kỹ thuật viên và thẻ gói 10 buổi. KOVA giúp thu ngân quét camera tính tiền trong 15 giây, tự trừ buổi liệu trình, luân chuyển kho giữa các cơ sở và để khách tự đặt lịch hẹn 24/7 qua cổng công khai.',
     person: 'Trần Thu Hà',
     role: 'Chủ sáng lập · Chuỗi Mỹ phẩm & Spa Thảo Mộc',
   },
@@ -579,28 +760,28 @@ const CASE_STUDIES = [
 
 const FAQ_ITEMS = [
   {
-    q: 'KOVA có thực sự thay thế được đồng thời CRM (Getfly), DMS (Mobiwork) và Vận hành nội bộ (Base) không?',
-    a: 'Có. KOVA được xây dựng trên kiến trúc dữ liệu thống nhất cho doanh nghiệp Việt Nam: đầy đủ phễu CRM, chia số & Automation marketing; đầy đủ DMS check-in GPS điểm bán, chụp trưng bày, tuyến giao & đại lý B2B; đầy đủ OKR, dự án, phê duyệt Request, SOP, chấm công QR & bảng lương — giúp bạn không phải trả nhiều hóa đơn phần mềm và không mất công đồng bộ thủ công.',
+    q: 'KOVA có nhiều phân hệ như vậy thì nhân viên mới sử dụng có bị rối không?',
+    a: 'Không. KOVA có chế độ hiển thị theo đúng vai trò công việc (Bán hàng, Kho, Kế toán, Quản lý). Nhân viên chỉ nhìn thấy đúng phân hệ liên quan đến công việc hằng ngày của mình, giúp làm quen chỉ sau 30 phút hướng dẫn.',
   },
   {
-    q: 'Doanh nghiệp tôi chỉ cần dùng CRM + Vận hành nội bộ trước, sau này mới bật thêm DMS hoặc POS có được không?',
-    a: 'Hoàn toàn được. Bạn có thể bật gọn đúng các phân hệ phù hợp với phòng ban hiện tại theo chế độ vai trò (Bán hàng, Kho, Kế toán, Quản lý) để nhân viên thao tác đơn giản ngay từ ngày đầu, và mở rộng thêm DMS hoặc đa chi nhánh bất cứ khi nào quy mô tăng trưởng.',
+    q: 'Doanh nghiệp tôi chỉ cần dùng CRM và POS trước, sau này mở rộng thêm DMS hoặc quản trị nội bộ có được không?',
+    a: 'Hoàn toàn được. Bạn có thể bắt đầu gọn nhẹ với những phân hệ cần thiết nhất ở thời điểm hiện tại và bật thêm DMS đi tuyến, cây mục tiêu OKR, phê duyệt nội bộ hay 10 cổng công khai bất cứ khi nào doanh nghiệp mở rộng quy mô — toàn bộ dữ liệu vẫn nằm trên cùng một hệ thống.',
   },
   {
-    q: 'Thời gian triển khai và chuyển dữ liệu từ Excel hoặc phần mềm cũ mất bao lâu?',
-    a: 'Với doanh nghiệp dưới 20 nhân sự, thời gian đưa vào chạy thực tế là 3 đến 5 ngày. Với doanh nghiệp có hệ thống đại lý NPP, nhiều chi nhánh và nhiều phòng ban nội bộ, đội ngũ KOVA hỗ trợ nhập dữ liệu khách hàng, sản phẩm, tồn kho, cơ cấu tổ chức và đào tạo hoàn chỉnh trong 14 ngày.',
+    q: 'Thời gian triển khai và chuyển đổi dữ liệu từ Excel hoặc hệ thống cũ mất bao lâu?',
+    a: 'Với cửa hàng và đội ngũ dưới 20 nhân sự, hệ thống có thể đưa vào vận hành trong 3 đến 5 ngày. Với doanh nghiệp có hệ thống đại lý, nhiều chi nhánh và nhiều phòng ban, đội ngũ KOVA hỗ trợ nhập dữ liệu khách hàng, sản phẩm, tồn kho, cơ cấu tổ chức và đào tạo hoàn chỉnh trong 14 ngày.',
   },
   {
     q: 'Sales đi thị trường ở tỉnh sóng yếu hoặc mất mạng có check-in GPS và lên đơn được không?',
-    a: 'Có. KOVA hỗ trợ cài đặt như ứng dụng di động (PWA) với cơ chế lưu đệm ngoại tuyến. Nhân viên thị trường và thu ngân tại cửa hàng vẫn ghi nhận thông tin bình thường khi mạng chập chờn và hệ thống tự động đồng bộ lên máy chủ ngay khi có kết nối trở lại.',
+    a: 'Có. KOVA hỗ trợ cài đặt như ứng dụng di động (PWA) với cơ chế lưu đệm ngoại tuyến. Nhân viên thị trường và thu ngân tại cửa hàng vẫn ghi nhận đơn hàng bình thường khi mạng chập chờn và hệ thống tự đồng bộ lên máy chủ ngay khi có kết nối trở lại.',
   },
   {
-    q: 'Các tiện ích như tạo đơn giọng nói, quét camera, báo giá ký số và hóa đơn ND123 có tính phụ phí không?',
-    a: 'Không phát sinh phụ phí phần mềm. Toàn bộ tiện ích thực chiến nằm sẵn trong gói dịch vụ bạn chọn — không giới hạn lượt quét mã vạch, không thu thêm theo số lượng phiếu phê duyệt nội bộ hay số lần tạo mã VietQR.',
+    q: 'Bộ 10 cổng trực tuyến công khai và các tiện ích giọng nói, camera quét mã có tính phụ phí không?',
+    a: 'Không thu phụ phí phát sinh. Toàn bộ tiện ích thực chiến và cổng trực tuyến đi kèm sẵn trong gói dịch vụ bạn chọn — không giới hạn lượt quét mã vạch, không thu thêm theo số lượng phiếu phê duyệt hay số lần tạo mã VietQR.',
   },
   {
     q: 'Phân quyền dữ liệu giữa các phòng ban, tuyến thị trường và chi nhánh được kiểm soát thế nào?',
-    a: 'KOVA phân quyền sâu theo 3 cấp Quản trị viên / Quản lý / Nhân viên, tách bạch theo từng chi nhánh và tuyến phụ trách. Nhân viên kinh doanh chỉ xem khách và điểm bán thuộc tuyến của mình; quản trị có thể ẩn giá vốn và kiểm tra toàn bộ lịch sử thao tác qua Nhật ký kiểm toán (Audit Log).',
+    a: 'KOVA phân quyền sâu theo 3 cấp Quản trị viên / Quản lý / Nhân viên, tách bạch theo từng chi nhánh và tuyến phụ trách. Nhân viên kinh doanh chỉ xem khách thuộc tuyến của mình; quản trị có thể ẩn giá vốn và kiểm tra toàn bộ lịch sử thao tác qua Nhật ký kiểm toán.',
   },
 ];
 
@@ -655,9 +836,8 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
     const monthlyTotal =
       billingCycle === 'annual' ? tier.annualMonthlyPriceVnd : tier.monthlyPriceVnd;
     const perUserPerMonth = Math.round(monthlyTotal / Math.max(1, teamSize));
-    // Typical cost when paying separately for CRM + DMS + Internal Workspace + POS in Vietnam
-    const fragmentedEstimate = Math.max(2400000, teamSize * 195000);
-    const monthlySavings = Math.max(800000, fragmentedEstimate - monthlyTotal);
+    const fragmentedEstimate = Math.max(2600000, teamSize * 210000);
+    const monthlySavings = Math.max(900000, fragmentedEstimate - monthlyTotal);
     return {
       recommendedPlan,
       tierName: tier.name,
@@ -775,7 +955,14 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               onClick={() => scrollToSection('he-sinh-thai')}
               className="whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
             >
-              CRM · DMS · Nội bộ
+              6 Trụ cột
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('cong-truc-tuyen')}
+              className="whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+            >
+              10 Cổng trực tuyến
             </button>
             <button
               type="button"
@@ -783,13 +970,6 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               className="whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
             >
               Tiện ích thực chiến
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('giai-phap')}
-              className="whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
-            >
-              Giải pháp ngành
             </button>
             <button
               type="button"
@@ -848,9 +1028,9 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
         {mobileMenuOpen && (
           <div className="lg:hidden border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-4 space-y-2">
             {[
-              ['CRM · DMS · Nội bộ', 'he-sinh-thai'],
+              ['6 Trụ cột KOVA', 'he-sinh-thai'],
+              ['10 Cổng trực tuyến', 'cong-truc-tuyen'],
               ['Tiện ích thực chiến', 'tien-ich'],
-              ['Giải pháp ngành', 'giai-phap'],
               ['Bảng giá', 'bang-gia'],
               ['Hỏi đáp', 'hoi-dap'],
             ].map(([label, target]) => (
@@ -889,25 +1069,25 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               <div className="lg:col-span-6 flex flex-col justify-between py-1">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
-                    Hợp nhất 4-trong-1 · CRM · DMS Thị trường · Vận hành Nội bộ · POS ND123
+                    Nền tảng quản trị doanh nghiệp hợp nhất · 6 Trụ cột · 30+ Phân hệ
                   </p>
                   <h1 className="mt-4 font-display text-[clamp(2.1rem,3.9vw,3.3rem)] font-extrabold leading-[1.08] tracking-[-0.03em] text-slate-900 dark:text-white [text-wrap:balance]">
-                    Một nền tảng KOVA thay thế trọn bộ CRM, DMS thị trường, Vận hành nội bộ và POS Tài chính.
+                    Một nền tảng KOVA vận hành trọn vẹn CRM, DMS thị trường, Quản trị nội bộ, POS Chuỗi, Tài chính ND123 và Dịch vụ hậu mãi.
                   </h1>
                   <p className="mt-5 text-base sm:text-lg leading-relaxed text-slate-600 dark:text-slate-300 max-w-xl">
-                    Thay vì tốn chi phí thuê rời phần mềm CRM như Getfly, phần mềm DMS đi tuyến như Mobiwork và bộ công cụ nội bộ như Base rồi ghép tay từng file Excel — KOVA kết nối xuyên suốt từ khách hàng, đội thị trường, phòng ban nội bộ đến kho chi nhánh và hóa đơn điện tử Nghị định 123.
+                    Chấm dứt cảnh chắp vá nhiều phần mềm rời rạc và ghép tay hàng chục tệp Excel. Mọi dữ liệu từ khách hàng, đội kinh doanh đi tuyến, văn phòng nội bộ, kho chi nhánh đến kế toán thuế và 10 cổng giao dịch cho khách đều chảy xuyên suốt theo thời gian thực.
                   </p>
 
-                  {/* 4 flagship pillars anchor grid */}
-                  <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-5 border-t border-slate-200/80 dark:border-slate-800">
+                  {/* 6 pillars compact scannable grid */}
+                  <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-5 border-t border-slate-200/80 dark:border-slate-800">
                     <div className="flex items-start gap-2.5">
                       <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
                       <div>
                         <div className="text-xs font-bold text-slate-900 dark:text-white">
-                          CRM & Automation (chuẩn Getfly)
+                          CRM & Automation Đa kênh
                         </div>
                         <div className="text-xs text-slate-500 dark:text-slate-400">
-                          Chia số, phễu, VoIP, Zalo/FB & RFM
+                          Chia số, VoIP, Zalo/FB, RFM & ROAS
                         </div>
                       </div>
                     </div>
@@ -915,10 +1095,10 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                       <MapPin className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
                       <div>
                         <div className="text-xs font-bold text-slate-900 dark:text-white">
-                          DMS Thị trường (chuẩn Mobiwork)
+                          DMS Thị trường & Đại lý B2B
                         </div>
                         <div className="text-xs text-slate-500 dark:text-slate-400">
-                          Check-in GPS, chụp kệ, tuyến & NPP
+                          Check-in GPS, quét kệ, tuyến & ký gửi
                         </div>
                       </div>
                     </div>
@@ -926,10 +1106,21 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                       <ClipboardCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
                       <div>
                         <div className="text-xs font-bold text-slate-900 dark:text-white">
-                          Vận hành Nội bộ (chuẩn Base)
+                          Vận hành Nội bộ & HRM
                         </div>
                         <div className="text-xs text-slate-500 dark:text-slate-400">
-                          OKR, dự án, phê duyệt Request, SOP & HRM
+                          OKR, dự án, phê duyệt, SOP & bảng lương
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2.5">
+                      <Store className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
+                      <div>
+                        <div className="text-xs font-bold text-slate-900 dark:text-white">
+                          POS Camera & Chuỗi Kho
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
+                          Đa chi nhánh, lô hạn, seri & đóng gói
                         </div>
                       </div>
                     </div>
@@ -937,10 +1128,21 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                       <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
                       <div>
                         <div className="text-xs font-bold text-slate-900 dark:text-white">
-                          POS Chuỗi & Tài chính ND123
+                          Tài chính P&L & Thuế ND123
                         </div>
                         <div className="text-xs text-slate-500 dark:text-slate-400">
-                          POS Camera, đa kho, P&L & hóa đơn điện tử
+                          Lãi lỗ thực, duyệt chi, công nợ & HĐĐT
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2.5">
+                      <Globe className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
+                      <div>
+                        <div className="text-xs font-bold text-slate-900 dark:text-white">
+                          Dịch vụ Hậu mãi & 10 Cổng Online
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
+                          Thẻ liệu trình, bảo hành & cổng tự phục vụ
                         </div>
                       </div>
                     </div>
@@ -960,12 +1162,12 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                       onClick={() => scrollToSection('he-sinh-thai')}
                       className="inline-flex items-center gap-1.5 h-12 px-4 text-sm sm:text-base font-semibold text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
                     >
-                      Xem chi tiết 4 trụ cột hợp nhất
+                      Khám phá chi tiết 6 trụ cột
                     </button>
                   </div>
 
                   <p className="mt-5 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                    0đ phí khởi tạo · Không cần thẻ thanh toán · Tiết kiệm tới 60% so với thuê 4 phần mềm lẻ
+                    0đ phí khởi tạo · Không cần thẻ thanh toán · Tiết kiệm tới 60% chi phí phần mềm
                   </p>
                 </div>
 
@@ -988,16 +1190,16 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
 
               {/* Right visual showcase column */}
               <div className="lg:col-span-6 flex flex-col">
-                <div className="relative flex-1 min-h-[300px] sm:min-h-[420px] rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
+                <div className="relative flex-1 min-h-[300px] sm:min-h-[430px] rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
                   <img
                     src={heroWorkspaceImg}
-                    alt="Không gian điều hành doanh nghiệp hợp nhất CRM, DMS, vận hành nội bộ và POS trên KOVA"
+                    alt="Không gian điều hành doanh nghiệp hợp nhất trên nền tảng KOVA"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover object-left"
                   />
                 </div>
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                  <span>Vận hành đồng bộ cho Văn phòng, Đội thị trường DMS và Chuỗi cửa hàng</span>
+                  <span>Vận hành đồng bộ cho Văn phòng, Đội thị trường DMS, Chuỗi cửa hàng & Khách hàng</span>
                   <span className="font-mono-num tabular-nums text-slate-700 dark:text-slate-300 font-medium">
                     Web · GPS Mobile · Tablet POS
                   </span>
@@ -1008,10 +1210,10 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
             {/* Proof metric strip */}
             <div className="mt-14 pt-10 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 lg:grid-cols-4 gap-8">
               {[
-                ['4-trong-1', 'Gộp CRM (Getfly), DMS (Mobiwork), Nội bộ (Base) & POS ND123'],
-                ['30+ phân hệ', 'Từ chia số, check-in GPS, OKR, Request, SOP đến bảng lương'],
+                ['6 Trụ cột', 'CRM · DMS · Nội bộ HRM · POS Kho · Tài chính ND123 · Dịch vụ'],
+                ['30+ Phân hệ', 'Và 10 cổng trực tuyến sẵn dùng cho khách lẻ & đại lý B2B'],
                 ['14 ngày', 'Triển khai trọn gói, nạp dữ liệu đầu kỳ và đào tạo từng phòng ban'],
-                ['-60%', 'Chi phí bản quyền phần mềm so với mua rời 3–4 hệ thống khác nhau'],
+                ['-60%', 'Tổng chi phí phần mềm so với đầu tư nhiều công cụ rời rạc'],
               ].map(([value, label]) => (
                 <div key={value}>
                   <div className="font-display font-mono-num tabular-nums text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
@@ -1026,7 +1228,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
           </div>
         </section>
 
-        {/* SECTION 2: HỆ SINH THÁI 4 TRỤ CỘT KOVA SUITE + KHUNG XEM TRƯỚC TRỰC QUAN */}
+        {/* SECTION 2: HỆ SINH THÁI 6 TRỤ CỘT KOVA + KHUNG XEM TRƯỚC TRỰC QUAN */}
         <section
           id="he-sinh-thai"
           className="py-16 sm:py-24 border-b border-slate-200/80 dark:border-slate-800/80"
@@ -1034,18 +1236,18 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="max-w-3xl">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
-                Hệ sinh thái 4 trụ cột KOVA
+                Hệ sinh thái 6 trụ cột toàn diện
               </p>
               <h2 className="mt-3 font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
-                CRM như Getfly · DMS như Mobiwork · Nội bộ như Base · POS & Thuế ND123 — tất cả trên một cơ sở dữ liệu.
+                Đầy đủ mọi phân hệ từ tiền tuyến bán hàng đến hậu phương vận hành, tài chính và hậu mãi.
               </h2>
               <p className="mt-4 text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-                Chọn từng trụ cột bên dưới để xem trực tiếp giao diện vận hành và danh sách phân hệ thực tế có sẵn trong KOVA.
+                Chọn từng trụ cột bên dưới để xem giao diện mô phỏng trực quan và 24 nhóm tính năng chuyên sâu đã tích hợp sẵn trong KOVA.
               </p>
             </div>
 
-            {/* Interactive Suite Segmented Switcher */}
-            <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 p-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+            {/* Interactive 6-Suite Switcher */}
+            <div className="mt-10 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2 p-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
               {SUITE_DATA.map((suite) => {
                 const isActive = suite.id === activeSuite;
                 return (
@@ -1053,16 +1255,18 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                     key={suite.id}
                     type="button"
                     onClick={() => setActiveSuite(suite.id)}
-                    className={`flex flex-col items-start gap-0.5 px-4 py-3 rounded-lg text-left transition-all cursor-pointer ${
+                    className={`flex flex-col items-start gap-0.5 px-3.5 py-3 rounded-lg text-left transition-all cursor-pointer ${
                       isActive
                         ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-xs border border-slate-200/80 dark:border-slate-700'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
                     }`}
                   >
                     <span className="font-mono-num tabular-nums text-[11px] font-semibold uppercase tracking-wider opacity-80">
-                      {suite.index} · {suite.shortTag}
+                      Trụ cột {suite.index}
                     </span>
-                    <span className="text-sm font-bold truncate w-full">{suite.label}</span>
+                    <span className="text-xs sm:text-sm font-bold truncate w-full">
+                      {suite.shortTag}
+                    </span>
                   </button>
                 );
               })}
@@ -1117,7 +1321,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                     onClick={() => scrollToSection('dang-ky')}
                     className="inline-flex items-center gap-1 font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                   >
-                    Đặt lịch demo trực tiếp phân hệ này
+                    Đặt lịch demo trực tiếp trụ cột này
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -1149,29 +1353,29 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               ))}
             </div>
 
-            {/* 4-in-1 Unified Replacement Matrix */}
+            {/* 6-in-1 Unified Value Matrix */}
             <div className="mt-14 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 overflow-hidden">
               <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h3 className="font-display text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
-                    Vì sao doanh nghiệp chọn hợp nhất trên KOVA thay vì ghép 4 phần mềm lẻ?
+                    Lợi thế vượt trội khi hợp nhất 6 trụ cột trên cùng một nền tảng KOVA
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                    Một tài khoản đăng nhập duy nhất — không đứt gãy dữ liệu giữa Kinh doanh, Thị trường, Văn phòng và Kế toán.
+                    Một tài khoản đăng nhập duy nhất — dữ liệu chảy liền mạch giữa Kinh doanh, Thị trường, Văn phòng, Kho, Kế toán và Khách hàng.
                   </p>
                 </div>
                 <span className="font-mono-num tabular-nums text-xs font-bold text-indigo-600 dark:text-indigo-400 shrink-0">
-                  1 Hệ thống · 4 Trụ cột
+                  1 Cơ sở dữ liệu · 6 Trụ cột
                 </span>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[760px]">
+                <table className="w-full text-left border-collapse min-w-[780px]">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs uppercase tracking-[0.1em] text-slate-500 dark:text-slate-400">
                       <th className="py-3.5 px-6 font-semibold">Trụ cột trên KOVA</th>
                       <th className="py-3.5 px-5 font-semibold">Thay thế cho</th>
                       <th className="py-3.5 px-5 font-semibold">Năng lực tích hợp sẵn</th>
-                      <th className="py-3.5 px-6 font-semibold">Lợi thế khi hợp nhất</th>
+                      <th className="py-3.5 px-6 font-semibold">Giá trị khi liên thông</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
@@ -1180,7 +1384,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                         <td className="py-4 px-6 font-bold text-slate-900 dark:text-white whitespace-nowrap">
                           {row.pillar}
                         </td>
-                        <td className="py-4 px-5 text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                        <td className="py-4 px-5 text-slate-600 dark:text-slate-400">
                           {row.replaces}
                         </td>
                         <td className="py-4 px-5 text-slate-700 dark:text-slate-200 leading-relaxed">
@@ -1198,7 +1402,69 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
           </div>
         </section>
 
-        {/* SECTION 3: 12 TIỆN ÍCH THỰC CHIẾN KHÁC BIỆT (HIGH-CONTRAST DARK EDITORIAL BAND) */}
+        {/* SECTION 3: HỆ SINH THÁI 10 CỔNG TRỰC TUYẾN TỰ PHỤC VỤ CHO KHÁCH & ĐỐI TÁC */}
+        <section
+          id="cong-truc-tuyen"
+          className="py-16 sm:py-24 bg-white dark:bg-slate-950 border-b border-slate-200/80 dark:border-slate-800/80"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+              <div className="max-w-3xl">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
+                  Mảnh ghép mở rộng bên ngoài nội bộ · Không cần làm website riêng
+                </p>
+                <h2 className="mt-3 font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
+                  Tích hợp sẵn 10 cổng trực tuyến cho khách hàng và đại lý tương tác 24/7.
+                </h2>
+                <p className="mt-4 text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Không chỉ quản trị nội bộ, KOVA cung cấp sẵn 10 đường dẫn giao dịch công khai gắn nhận diện doanh nghiệp của bạn. Chỉ cần gửi link qua Zalo hoặc in mã QR tại quầy — khách tự thao tác và dữ liệu chảy thẳng về hệ thống.
+                </p>
+              </div>
+              <div className="text-left lg:text-right shrink-0">
+                <div className="font-display font-mono-num tabular-nums text-2xl sm:text-3xl font-extrabold text-indigo-600 dark:text-indigo-400">
+                  10 Cổng sẵn dùng
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Khách không cần cài app hay nhớ mật khẩu
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+              {PUBLIC_PORTALS_SHOWCASE.map((portal) => {
+                const Icon = portal.icon;
+                return (
+                  <div
+                    key={portal.code}
+                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#FAFBFC] dark:bg-slate-900/60 p-5 flex flex-col justify-between hover:border-indigo-400/60 dark:hover:border-indigo-500/60 transition-colors"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/70 dark:border-indigo-800/70 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <span className="font-mono-num tabular-nums text-xs font-bold text-slate-400">
+                          {portal.code}
+                        </span>
+                      </div>
+                      <h3 className="mt-3.5 font-display text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                        {portal.name}
+                      </h3>
+                      <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                        {portal.description}
+                      </p>
+                    </div>
+                    <p className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-[0.08em] text-indigo-600 dark:text-indigo-400">
+                      {portal.audience}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 4: 12 TIỆN ÍCH THỰC CHIẾN KHÁC BIỆT (HIGH-CONTRAST DARK EDITORIAL BAND) */}
         <section
           id="tien-ich"
           className="py-16 sm:py-24 bg-slate-950 text-white border-b border-slate-800"
@@ -1210,10 +1476,10 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                   12 Tiện ích thực chiến tích hợp sẵn
                 </p>
                 <h2 className="mt-3 font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white [text-wrap:balance]">
-                  Từ Sales đi tuyến, nhân sự văn phòng đến thu ngân tại quầy đều có công cụ rút ngắn thao tác.
+                  Từ đội thị trường, văn phòng đến thu ngân tại quầy đều có công cụ rút ngắn thao tác hằng ngày.
                 </h2>
                 <p className="mt-4 text-base leading-relaxed text-slate-300">
-                  Mọi tiện ích thiết thực nhất — từ check-in GPS DMS, phê duyệt Request 1 chạm, tách việc từ biên bản họp đến tạo đơn giọng nói và quét mã bằng camera — đều tích hợp sẵn không thu phụ phí.
+                  Mọi tiện ích thiết thực nhất — từ tạo đơn giọng nói, quét mã & chứng từ bằng camera, check-in GPS, tách việc từ biên bản họp đến TV War-Room và ứng dụng chạy ngoại tuyến — đều đi kèm sẵn không thu phụ phí.
                 </p>
 
                 {/* Interactive Category Filter */}
@@ -1221,9 +1487,9 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                   {(
                     [
                       ['all', 'Tất cả (12)'],
-                      ['crmDms', 'CRM & DMS Thị trường'],
-                      ['internal', 'Vận hành Nội bộ (Base)'],
                       ['smart', 'Giọng nói & Camera'],
+                      ['crmDms', 'CRM & DMS Thị trường'],
+                      ['internal', 'Vận hành Nội bộ'],
                       ['mobile', 'Điều hành & Di động'],
                     ] as const
                   ).map(([key, label]) => {
@@ -1300,7 +1566,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
           </div>
         </section>
 
-        {/* SECTION 4: MỘT NGÀY VẬN HÀNH THỰC TẾ — TRƯỚC ĐÂY VS TRÊN KOVA */}
+        {/* SECTION 5: MỘT NGÀY VẬN HÀNH THỰC TẾ — RỜI RẠC VS HỢP NHẤT TRÊN KOVA */}
         <section
           id="quy-trinh"
           className="py-16 sm:py-24 bg-[#FAFBFC] dark:bg-slate-950 border-b border-slate-200/80 dark:border-slate-800/80"
@@ -1312,7 +1578,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                   Hiệu quả vận hành từng khung giờ
                 </p>
                 <h2 className="mt-3 font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
-                  Một ngày vận hành toàn công ty thay đổi ra sao trên KOVA?
+                  Một ngày vận hành toàn doanh nghiệp thay đổi ra sao trên KOVA?
                 </h2>
               </div>
               <div className="text-left lg:text-right">
@@ -1366,7 +1632,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
           </div>
         </section>
 
-        {/* SECTION 5: GIẢI PHÁP THEO MÔ HÌNH KINH DOANH (BENTO GRID) */}
+        {/* SECTION 6: GIẢI PHÁP THEO MÔ HÌNH KINH DOANH (BENTO GRID) */}
         <section
           id="giai-phap"
           className="py-16 sm:py-24 bg-white dark:bg-slate-950 border-b border-slate-200/80 dark:border-slate-800/80"
@@ -1401,11 +1667,11 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                       Chuỗi Cửa hàng Bán lẻ & Điểm trưng bày
                     </h3>
                     <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                      Đồng bộ bảng giá, khuyến mãi, tồn kho và luân chuyển hàng giữa các chi nhánh theo thời gian thực. Thu ngân quét mã vạch bằng camera, hiển thị VietQR trên màn hình phụ và quản lý theo dõi doanh thu — lãi lỗ từng điểm bán theo giờ.
+                      Đồng bộ bảng giá, khuyến mãi, tồn kho và luân chuyển hàng giữa các chi nhánh theo thời gian thực. Thu ngân quét mã vạch bằng camera, hiển thị VietQR trên màn hình phụ, kiểm kê theo lô hạn và xem lãi lỗ từng cơ sở theo giờ.
                     </p>
                   </div>
                   <p className="mt-5 pt-4 border-t border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300">
-                    POS Camera · Màn hình phụ cho khách · Luân chuyển liên kho · Tích điểm thành viên
+                    POS Camera · Màn hình phụ · Luân chuyển liên kho · Xả tồn chậm · Tích điểm VIP
                   </p>
                 </div>
               </div>
@@ -1417,15 +1683,15 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                     DMS Thị trường · Nhà Phân phối Sỉ B2B
                   </p>
                   <h3 className="mt-2.5 font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
-                    Doanh nghiệp Phân phối, Đại lý & Đội ngũ Sales đi tuyến
+                    Doanh nghiệp Phân phối, Đại lý & Đội ngũ Đi tuyến
                   </h3>
                   <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    Quản trị trọn vẹn đội ngũ thị trường chuẩn Mobiwork: chấm công viếng thăm điểm bán bằng GPS, chụp ảnh trưng bày kệ hàng, lên đơn sỉ theo bảng giá đại lý và đối soát công nợ — hàng ký gửi tức thời.
+                    Quản trị chặt đội ngũ thị trường từ đầu đến cuối: chấm công viếng thăm điểm bán bằng GPS, chụp ảnh trưng bày kệ hàng, lên đơn sỉ theo bảng giá đại lý và đối soát công nợ — hàng ký gửi tức thời.
                   </p>
                   <ul className="mt-5 space-y-2.5 text-sm text-slate-700 dark:text-slate-200">
                     <li className="flex items-start gap-2.5">
                       <Check className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
-                      <span>Giám sát tuyến đi bán hàng & tuyến giao nhận theo bản đồ khu vực</span>
+                      <span>Giám sát tuyến đi bán hàng & tuyến giao nhận theo khu vực</span>
                     </li>
                     <li className="flex items-start gap-2.5">
                       <Check className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
@@ -1438,7 +1704,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                   </ul>
                 </div>
                 <p className="mt-6 pt-4 border-t border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Check-in GPS · Chụp kệ trưng bày · Cổng đặt sỉ B2B · Hóa đơn ND123
+                  Check-in GPS · Quét kệ trưng bày · Cổng đặt sỉ B2B · Hóa đơn ND123
                 </p>
               </div>
 
@@ -1446,17 +1712,17 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               <div className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#FAFBFC] dark:bg-slate-900/60 p-6 sm:p-8 flex flex-col justify-between">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">
-                    Vận hành Nội bộ · Doanh nghiệp SME 20–200 nhân sự
+                    Vận hành Nội bộ · Doanh nghiệp 20–200 nhân sự
                   </p>
                   <h3 className="mt-2.5 font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
-                    Doanh nghiệp Cần chuẩn hóa OKR, Dự án & Phê duyệt (chuẩn Base)
+                    Doanh nghiệp Chuẩn hóa OKR, Dự án, Phê duyệt & HRM
                   </h3>
                   <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    Xây dựng kỷ luật vận hành giữa các phòng ban: triển khai cây mục tiêu OKR, quản lý dự án Wework, quy trình trình ký đề xuất Request đa cấp, bộ SOP chuẩn hóa, quản lý tài sản và tự động tổng hợp bảng lương từ mã chấm công QR động.
+                    Thiết lập kỷ luật vận hành giữa các phòng ban: triển khai cây mục tiêu OKR, quản lý dự án, luồng trình ký phê duyệt đa cấp, bộ SOP chuẩn hóa, quản lý tài sản nội bộ và tự tổng hợp bảng lương từ mã chấm công QR động.
                   </p>
                 </div>
                 <p className="mt-6 pt-4 border-t border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300">
-                  OKR Goal · Dự án Wework · Phê duyệt Request · SOP & Bảng lương HRM
+                  OKR & KPI · Quản lý Dự án · Phê duyệt đa cấp · SOP & Bảng lương
                 </p>
               </div>
 
@@ -1464,24 +1730,24 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               <div className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#FAFBFC] dark:bg-slate-900/60 p-6 sm:p-8 flex flex-col justify-between">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">
-                    CRM Đa kênh · Spa · Dịch vụ & Kỹ thuật Bảo hành
+                    CRM Đa kênh · Spa · Dịch vụ & Bảo hành Kỹ thuật
                   </p>
                   <h3 className="mt-2.5 font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
-                    Đội Kinh doanh Online, Livestream & Chuỗi Dịch vụ — Bảo dưỡng
+                    Đội Kinh doanh Online, Livestream & Chuỗi Dịch vụ — Hậu mãi
                   </h3>
                   <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    Hợp nhất hộp thư Zalo/Facebook, tổng đài VoIP và chia số tự động chuẩn Getfly; đồng thời tích hợp thẻ gói liệu trình khấu trừ buổi, điều phối phòng máy — kỹ thuật viên theo khung giờ và chu kỳ nhắc bảo dưỡng định kỳ giúp duy trì nguồn doanh thu lặp lại ổn định.
+                    Hợp nhất hộp thư Zalo/Facebook, tổng đài VoIP QA và chia số tự động; tích hợp thẻ gói liệu trình khấu trừ buổi, điều phối phòng máy — kỹ thuật viên theo khung giờ, lịch nhắc bảo dưỡng định kỳ và cổng cho khách tự đặt lịch — tra cứu bảo hành 24/7.
                   </p>
                 </div>
                 <p className="mt-6 pt-4 border-t border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Chia số CRM & VoIP · Thẻ gói liệu trình · Điều phối KTV · Hoa hồng CTV
+                  Chia số CRM & VoIP · Thẻ liệu trình · Điều phối KTV · Đặt lịch & Bảo hành online
                 </p>
               </div>
             </div>
           </div>
         </section>
 
-        {/* SECTION 6: BẢNG GIÁ MINH BẠCH & MÁY TÍNH CHI PHÍ */}
+        {/* SECTION 7: BẢNG GIÁ MINH BẠCH & MÁY TÍNH CHI PHÍ */}
         <section
           id="bang-gia"
           className="py-16 sm:py-24 border-b border-slate-200/80 dark:border-slate-800/80"
@@ -1493,7 +1759,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                   Bảng giá minh bạch
                 </p>
                 <h2 className="mt-3 font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
-                  Một mức giá trọn gói cho cả CRM, DMS, Vận hành nội bộ và POS.
+                  Một mức giá trọn gói cho cả 6 trụ cột và 10 cổng trực tuyến.
                 </h2>
                 <p className="mt-3 text-base text-slate-600 dark:text-slate-300">
                   Bao gồm lưu trữ đám mây, sao lưu tự động, ứng dụng di động PWA và đào tạo triển khai.
@@ -1585,7 +1851,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                       {formatVnd(estimator.monthlySavings)}/tháng
                     </div>
                     <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
-                      So với thuê riêng CRM + DMS + Nội bộ
+                      So với thuê riêng nhiều phần mềm lẻ
                     </div>
                   </div>
                 </div>
@@ -1663,11 +1929,11 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
             {/* Compact Feature Comparison Table */}
             <div className="mt-10 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[640px]">
+                <table className="w-full text-left border-collapse min-w-[680px]">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
                       <th className="py-3.5 px-5 text-xs font-semibold uppercase tracking-[0.1em] text-slate-500 dark:text-slate-400">
-                        So sánh chi tiết theo gói
+                        So sánh chi tiết theo 6 trụ cột
                       </th>
                       <th className="py-3.5 px-5 text-sm font-bold text-slate-900 dark:text-white">
                         Starter
@@ -1704,7 +1970,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
           </div>
         </section>
 
-        {/* SECTION 7: HIỆU QUẢ TRIỂN KHAI THỰC TẾ */}
+        {/* SECTION 8: HIỆU QUẢ TRIỂN KHAI THỰC TẾ */}
         <section
           id="khach-hang"
           className="py-16 sm:py-24 bg-white dark:bg-slate-950 border-b border-slate-200/80 dark:border-slate-800/80"
@@ -1715,7 +1981,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                 Hiệu quả triển khai thực tế
               </p>
               <h2 className="mt-3 font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
-                Kết quả đo lường được từ các doanh nghiệp đã chuyển từ phần mềm rời sang KOVA.
+                Kết quả đo lường được từ các doanh nghiệp đã hợp nhất vận hành trên KOVA.
               </h2>
             </div>
 
@@ -1754,7 +2020,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
           </div>
         </section>
 
-        {/* SECTION 8: CÂU HỎI THƯỜNG GẶP */}
+        {/* SECTION 9: CÂU HỎI THƯỜNG GẶP */}
         <section
           id="hoi-dap"
           className="py-16 sm:py-24 border-b border-slate-200/80 dark:border-slate-800/80"
@@ -1801,7 +2067,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
           </div>
         </section>
 
-        {/* SECTION 9: ĐĂNG KÝ DÙNG THỬ & TƯ VẤN TRIỂN KHAI */}
+        {/* SECTION 10: ĐĂNG KÝ DÙNG THỬ & TƯ VẤN TRIỂN KHAI */}
         <section id="dang-ky" className="py-16 sm:py-24 bg-white dark:bg-slate-950">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
@@ -1814,7 +2080,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                   Nhận tài khoản dùng thử 14 ngày và lịch demo 1:1 theo đúng mô hình của bạn.
                 </h2>
                 <p className="mt-4 text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Chuyên viên giải pháp KOVA sẽ liên hệ trong vòng 30 phút làm việc để cấu hình sẵn phân hệ CRM, DMS, Vận hành nội bộ hoặc POS phù hợp nhất.
+                  Chuyên viên giải pháp KOVA sẽ liên hệ trong vòng 30 phút làm việc để cấu hình đúng phân hệ theo ngành nghề kinh doanh của bạn.
                 </p>
 
                 <ol className="mt-8 space-y-5 border-t border-slate-200 dark:border-slate-800 pt-8">
@@ -1822,7 +2088,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                     [
                       '01',
                       'Khảo sát quy trình 30 phút',
-                      'Rà soát quy trình bán hàng, tuyến DMS thị trường, phê duyệt nội bộ và tồn kho hiện tại.',
+                      'Rà soát quy trình bán hàng, tuyến DMS thị trường, phê duyệt nội bộ, tồn kho và hậu mãi hiện tại.',
                     ],
                     [
                       '02',
@@ -1832,7 +2098,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                     [
                       '03',
                       'Đào tạo đội ngũ & vận hành thực tế',
-                      'Đồng hành cùng bộ phận Sales, đi tuyến DMS, văn phòng và kế toán tới khi chạy ổn định.',
+                      'Đồng hành cùng bộ phận Sales, đi tuyến DMS, văn phòng, thu ngân và kế toán tới khi chạy ổn định.',
                     ],
                   ].map(([step, title, desc]) => (
                     <li key={step} className="flex items-start gap-4">
@@ -2006,8 +2272,8 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                               Phân phối & DMS Thị trường
                             </option>
                             <option value="Chuỗi bán lẻ & Showroom">Chuỗi bán lẻ & Showroom</option>
-                            <option value="Doanh nghiệp SME (CRM + Vận hành nội bộ)">
-                              CRM + Vận hành nội bộ SME
+                            <option value="Doanh nghiệp đa phòng ban (CRM + Nội bộ)">
+                              CRM + Vận hành nội bộ
                             </option>
                             <option value="Dịch vụ, Spa & Bảo hành">Dịch vụ, Spa & Bảo hành</option>
                             <option value="Bán hàng Đa kênh & Livestream">
@@ -2056,7 +2322,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                           rows={3}
                           value={needs}
                           onChange={(e) => setNeeds(e.target.value)}
-                          placeholder="Ví dụ: Cần triển khai DMS GPS cho 15 sales thị trường, CRM chia số Zalo/FB, phê duyệt Request nội bộ và xuất hóa đơn ND123..."
+                          placeholder="Ví dụ: Cần triển khai DMS GPS cho 15 sales thị trường, CRM chia số Zalo/FB, phê duyệt đề xuất nội bộ, thẻ liệu trình và xuất hóa đơn ND123..."
                           className="w-full p-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
                         />
                       </div>
@@ -2103,7 +2369,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                 KOVA
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Nền tảng hợp nhất CRM · DMS Thị trường · Vận hành Nội bộ · POS & Tài chính ND123.
+                Nền tảng hợp nhất CRM · DMS Thị trường · Vận hành Nội bộ · POS Kho · Tài chính ND123 & Dịch vụ Hậu mãi.
               </p>
             </div>
           </div>
@@ -2114,7 +2380,14 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               onClick={() => scrollToSection('he-sinh-thai')}
               className="hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
             >
-              CRM · DMS · Nội bộ
+              6 Trụ cột
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('cong-truc-tuyen')}
+              className="hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+            >
+              10 Cổng trực tuyến
             </button>
             <button
               type="button"
@@ -2129,13 +2402,6 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               className="hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
             >
               Bảng giá
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('hoi-dap')}
-              className="hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
-            >
-              Hỏi đáp
             </button>
             <button
               type="button"
