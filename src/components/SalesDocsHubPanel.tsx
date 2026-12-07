@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Eye,
   FileText,
+  Pencil,
   Plus,
   Trash2,
   X,
@@ -38,8 +39,10 @@ export const SalesDocsHubPanel: React.FC<SalesDocsHubPanelProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const [editingDocId, setEditingDocId] = useState<string | null>(null);
+  const [inlineReadingDoc, setInlineReadingDoc] = useState<SalesDocItem | null>(null);
 
-  // Create form
+  // Create / Edit form
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<SalesDocCategory>('catalogue');
   const [summary, setSummary] = useState('');
@@ -97,7 +100,29 @@ export const SalesDocsHubPanel: React.FC<SalesDocsHubPanelProps> = ({
     }
   };
 
-  const handleCreateDoc = async (e: React.FormEvent) => {
+  const openCreateModal = () => {
+    setEditingDocId(null);
+    setTitle('');
+    setCategory('catalogue');
+    setSummary('');
+    setContent('');
+    setHighlightsRaw('');
+    setExternalUrl('');
+    setShowModal(true);
+  };
+
+  const openEditModal = (doc: SalesDocItem) => {
+    setEditingDocId(doc.id);
+    setTitle(doc.title);
+    setCategory(doc.category);
+    setSummary(doc.summary || '');
+    setContent(doc.content || '');
+    setHighlightsRaw((doc.highlights || []).join('\n'));
+    setExternalUrl(doc.externalUrl || '');
+    setShowModal(true);
+  };
+
+  const handleSaveDoc = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !content.trim()) return;
     setSaving(true);
@@ -106,8 +131,9 @@ export const SalesDocsHubPanel: React.FC<SalesDocsHubPanelProps> = ({
         .split('\n')
         .map((line) => line.trim())
         .filter(Boolean);
-      const res = await fetch('/api/sales-docs', {
-        method: 'POST',
+      const endpoint = editingDocId ? `/api/sales-docs/${encodeURIComponent(editingDocId)}` : '/api/sales-docs';
+      const res = await fetch(endpoint, {
+        method: editingDocId ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: title.trim(),
@@ -115,12 +141,13 @@ export const SalesDocsHubPanel: React.FC<SalesDocsHubPanelProps> = ({
           summary: summary.trim(),
           content: content.trim(),
           highlights,
-          externalUrl: externalUrl.trim() || undefined,
+          externalUrl: externalUrl.trim(),
         }),
       });
       const data = await res.json();
       if (res.ok && Array.isArray(data.items)) {
         setDocs(data.items as SalesDocItem[]);
+        setEditingDocId(null);
         setTitle('');
         setSummary('');
         setContent('');
@@ -158,11 +185,11 @@ export const SalesDocsHubPanel: React.FC<SalesDocsHubPanelProps> = ({
         </div>
         <button
           type="button"
-          onClick={() => setShowModal(true)}
+          onClick={openCreateModal}
           className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          <span>{lang === 'vi' ? 'Thêm Tài liệu / Catalogue' : 'Add Sales Document'}</span>
+          <span>{lang === 'vi' ? 'Thêm Tài liệu / Spec / POSM' : 'Add Sales Document'}</span>
         </button>
       </div>
 
@@ -300,16 +327,29 @@ export const SalesDocsHubPanel: React.FC<SalesDocsHubPanelProps> = ({
                           : 'Copy Tracked Link'}
                     </span>
                   </button>
-                  {onOpenDocPreview && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenDocPreview(doc.id, viewerDraft.trim() || undefined)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>{lang === 'vi' ? 'Mở xem thử' : 'Preview'}</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onOpenDocPreview) {
+                        onOpenDocPreview(doc.id, viewerDraft.trim() || undefined);
+                      } else {
+                        setInlineReadingDoc(doc);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>{lang === 'vi' ? 'Mở xem ngay' : 'Open Now'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(doc)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                    title="Chỉnh sửa nội dung hoặc cập nhật đường dẫn PDF / Drive"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>{lang === 'vi' ? 'Sửa link' : 'Edit'}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setExpandedId(isExpanded ? null : doc.id)}
@@ -389,21 +429,86 @@ export const SalesDocsHubPanel: React.FC<SalesDocsHubPanelProps> = ({
         })}
       </div>
 
-      {/* Add Document Modal */}
+      {/* Inline Reader Modal Fallback */}
+      {inlineReadingDoc && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+          onClick={() => setInlineReadingDoc(null)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div>
+                <div className="font-mono-num text-xs font-bold text-blue-600 dark:text-blue-400">
+                  {inlineReadingDoc.docCode}
+                </div>
+                <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white mt-0.5">
+                  {inlineReadingDoc.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInlineReadingDoc(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {inlineReadingDoc.summary && (
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                {inlineReadingDoc.summary}
+              </p>
+            )}
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 text-xs text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
+              {inlineReadingDoc.content}
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {inlineReadingDoc.externalUrl && (
+                <a
+                  href={inlineReadingDoc.externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Mở đường dẫn đính kèm</span>
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setInlineReadingDoc(null)}
+                className="rounded-lg bg-slate-900 dark:bg-blue-600 px-4 py-2 text-xs font-medium text-white cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit Document Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <form
-            onSubmit={handleCreateDoc}
+            onSubmit={handleSaveDoc}
             className="w-full max-w-lg rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-                {lang === 'vi' ? 'Tạo Tài liệu / Catalogue Theo dõi' : 'Create Trackable Sales Doc'}
+                {editingDocId
+                  ? lang === 'vi'
+                    ? 'Cập nhật Tài liệu / Sửa đường dẫn đính kèm'
+                    : 'Edit Sales Document & Link'
+                  : lang === 'vi'
+                    ? 'Tạo Tài liệu / Spec Sheet / POSM Theo dõi'
+                    : 'Create Trackable Sales Doc'}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -415,7 +520,7 @@ export const SalesDocsHubPanel: React.FC<SalesDocsHubPanelProps> = ({
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder={lang === 'vi' ? 'Tiêu đề tài liệu / Catalogue *' : 'Document Title *'}
+                placeholder={lang === 'vi' ? 'Tiêu đề tài liệu / Spec Sheet / POSM *' : 'Document Title *'}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
               />
               <div className="grid grid-cols-2 gap-3">
@@ -436,7 +541,7 @@ export const SalesDocsHubPanel: React.FC<SalesDocsHubPanelProps> = ({
                   type="url"
                   value={externalUrl}
                   onChange={(e) => setExternalUrl(e.target.value)}
-                  placeholder="Link PDF / Google Drive (https://...)"
+                  placeholder="Link PDF / Google Drive (để trống nếu xem trực tiếp trên KOVA)"
                   className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-white"
                 />
               </div>
@@ -452,7 +557,7 @@ export const SalesDocsHubPanel: React.FC<SalesDocsHubPanelProps> = ({
                 required
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
-                placeholder={lang === 'vi' ? 'Nội dung chi tiết sản phẩm / chính sách / kịch bản *' : 'Detailed document content *'}
+                placeholder={lang === 'vi' ? 'Nội dung chi tiết sản phẩm / thông số kỹ thuật / POSM *' : 'Detailed document content *'}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-white"
               />
               <textarea
@@ -472,7 +577,7 @@ export const SalesDocsHubPanel: React.FC<SalesDocsHubPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300"
+                className="rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer"
               >
                 {lang === 'vi' ? 'Hủy' : 'Cancel'}
               </button>
@@ -481,7 +586,13 @@ export const SalesDocsHubPanel: React.FC<SalesDocsHubPanelProps> = ({
                 disabled={saving}
                 className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
               >
-                {lang === 'vi' ? 'Lưu & Tạo link theo dõi' : 'Save & Publish'}
+                {editingDocId
+                  ? lang === 'vi'
+                    ? 'Lưu cập nhật tài liệu'
+                    : 'Save Changes'
+                  : lang === 'vi'
+                    ? 'Lưu & Tạo link theo dõi'
+                    : 'Save & Publish'}
               </button>
             </div>
           </form>

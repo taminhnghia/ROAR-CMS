@@ -26,7 +26,9 @@ export const PublicDocViewerPage: React.FC<PublicDocViewerPageProps> = ({
   source,
   onExit,
 }) => {
+  const [activeDocId, setActiveDocId] = useState(docId);
   const [doc, setDoc] = useState<PublicDocPayload | null>(null);
+  const [fallbackDocs, setFallbackDocs] = useState<Array<{ id: string; docCode: string; title: string }>>([]);
   const [storeName, setStoreName] = useState('Kova Store');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -41,22 +43,35 @@ export const PublicDocViewerPage: React.FC<PublicDocViewerPageProps> = ({
   const [formErr, setFormErr] = useState('');
 
   useEffect(() => {
+    setActiveDocId(docId);
+  }, [docId]);
+
+  useEffect(() => {
+    setLoading(true);
+    setError('');
     const params = new URLSearchParams();
     if (viewerName) params.set('viewer', viewerName);
     if (source) params.set('src', source);
-    fetch(`/api/public/docs/${encodeURIComponent(docId)}?${params.toString()}`)
+    fetch(`/api/public/docs/${encodeURIComponent(activeDocId)}?${params.toString()}`)
       .then(async (r) => {
         const data = await r.json();
-        if (!r.ok) throw new Error(data.error || 'Không tìm thấy tài liệu.');
+        if (!r.ok) {
+          if (Array.isArray(data.availableDocs)) {
+            setFallbackDocs(data.availableDocs);
+          }
+          throw new Error(data.error || 'Không tìm thấy tài liệu.');
+        }
         setDoc(data.doc as PublicDocPayload);
+        setFallbackDocs([]);
         if (data.storeName) setStoreName(String(data.storeName));
         if (data.viewEventId) viewEventIdRef.current = String(data.viewEventId);
       })
       .catch((err) => {
+        setDoc(null);
         setError(err instanceof Error ? err.message : 'Không thể tải tài liệu.');
       })
       .finally(() => setLoading(false));
-  }, [docId, viewerName, source]);
+  }, [activeDocId, viewerName, source]);
 
   // Report live read dwell-time every 10s while visible
   useEffect(() => {
@@ -122,9 +137,33 @@ export const PublicDocViewerPage: React.FC<PublicDocViewerPageProps> = ({
             Đang mở tài liệu trực tuyến...
           </div>
         ) : error || !doc ? (
-          <div className="rounded-xl border border-red-200 dark:border-red-900 bg-white dark:bg-slate-900 p-10 text-center space-y-2">
-            <FileText className="w-8 h-8 mx-auto text-red-500" />
-            <p className="text-sm font-medium text-red-600 dark:text-red-400">{error}</p>
+          <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-white dark:bg-slate-900 p-8 text-center space-y-4">
+            <FileText className="w-8 h-8 mx-auto text-amber-500" />
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">{error}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Chọn nhanh một tài liệu mới nhất đang hoạt động trong kho KOVA bên dưới:
+              </p>
+            </div>
+            {fallbackDocs.length > 0 && (
+              <div className="max-w-md mx-auto space-y-2 text-left pt-2">
+                {fallbackDocs.map((fd) => (
+                  <button
+                    key={fd.id}
+                    type="button"
+                    onClick={() => setActiveDocId(fd.id)}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-left hover:border-blue-500 hover:bg-blue-50/40 dark:hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                      {fd.title}
+                    </span>
+                    <span className="font-mono-num text-[11px] text-blue-600 dark:text-blue-400 shrink-0">
+                      {fd.docCode}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         ) : (
           <>

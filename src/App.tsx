@@ -81,8 +81,10 @@ import {
   bridgeFirebaseManagerToken,
   clearMemberSession,
   isMemberOnlyMode,
+  memberAuthFetch,
   setMemberSession,
 } from './utils/memberAuth';
+import type { ErpModulesConfig, ErpSubModuleId } from './types/erpTypes';
 import { useAdminPolicy } from './utils/staffPermissions';
 import { emitSubTabJump } from './utils/quickJump';
 
@@ -206,6 +208,16 @@ const KovaLegalDocsPage = lazy(() =>
     default: m.KovaLegalDocsPage,
   }))
 );
+const ErpSuiteWorkspaceView = lazy(() =>
+  import('./components/ErpSuiteWorkspaceView').then((m) => ({
+    default: m.ErpSuiteWorkspaceView,
+  }))
+);
+const ErpAppLauncherModal = lazy(() =>
+  import('./components/ErpAppLauncherModal').then((m) => ({
+    default: m.ErpAppLauncherModal,
+  }))
+);
 
 const ViewLoadingFallback: React.FC = () => (
   <div className="min-h-[260px] flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -224,6 +236,7 @@ type NavTab =
   | 'inventory'
   | 'tasks'
   | 'operations'
+  | 'erp'
   | 'automation'
   | 'reports'
   | 'settings';
@@ -244,6 +257,13 @@ function KovaCRMWorkspace() {
   const [lang, setLang] = useState<Language>('vi');
   const [theme, setTheme] = useState<ThemeMode>('light');
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [erpSubModule, setErpSubModule] = useState<ErpSubModuleId>('mrp_qc');
+  const [erpLauncherOpen, setErpLauncherOpen] = useState(false);
+  const [erpModulesConfig, setErpModulesConfig] = useState<ErpModulesConfig>({
+    preset: 'all',
+    disabledModules: [],
+    updatedAt: '',
+  });
   const [workspaceMode, setWorkspaceMode] = useState<RoleWorkspaceMode>('all');
   const [staffPreviewMode, setStaffPreviewMode] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -886,6 +906,22 @@ function KovaCRMWorkspace() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    memberAuthFetch('/api/erp/modules-config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.config) {
+          setErpModulesConfig(data.config);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
+
   const adminPolicy = useAdminPolicy();
   const effectiveRole: UserRole =
     profile?.role === 'manager' && !staffPreviewMode ? 'manager' : 'staff';
@@ -935,10 +971,11 @@ function KovaCRMWorkspace() {
       },
       {
         id: 'erp',
-        title: lang === 'vi' ? 'IV. Kho vận & Điều hành' : 'IV. Warehouse & DMS',
+        title: lang === 'vi' ? 'IV. Kho vận & ERP Doanh nghiệp' : 'IV. Warehouse & ERP Suite',
         items: [
           { id: 'inventory', label: lang === 'vi' ? 'Kho & Đa chi nhánh' : 'Inventory & Branches', icon: Boxes, roles: ['all', 'warehouse', 'accounting'] },
           { id: 'operations', label: lang === 'vi' ? 'Đội ngũ Bán hàng & Vận hành' : 'Teams & Operations', icon: Briefcase, roles: ['all', 'sales', 'warehouse', 'accounting'] },
+          { id: 'erp', label: lang === 'vi' ? 'Trung tâm ERP Doanh nghiệp' : 'Enterprise ERP Suite', icon: LayoutGrid, roles: ['all', 'sales', 'warehouse', 'accounting'] },
         ],
       },
       {
@@ -1934,6 +1971,19 @@ function KovaCRMWorkspace() {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => setErpLauncherOpen(true)}
+              className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
+              title="Danh mục Ứng dụng KOVA ERP (8 nhóm)"
+              aria-label="Ứng dụng ERP"
+            >
+              <LayoutGrid className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden lg:inline">
+                {lang === 'vi' ? 'Ứng dụng ERP' : 'ERP Apps'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setVoiceCrmOpen(true)}
               className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg bg-blue-600 hover:bg-blue-700 px-2.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
               title={lang === 'vi' ? 'Đọc giọng nói chốt đơn nhanh' : 'Voice-to-CRM'}
@@ -2260,6 +2310,16 @@ function KovaCRMWorkspace() {
               />
             )}
 
+            {activeTab === 'erp' && (
+              <ErpSuiteWorkspaceView
+                activeSubModule={erpSubModule}
+                onSelectSubModule={(sub) => setErpSubModule(sub)}
+                modulesConfig={erpModulesConfig}
+                onOpenAppLauncher={() => setErpLauncherOpen(true)}
+                isManager={effectiveRole === 'manager' || isSuperAdmin}
+              />
+            )}
+
             {activeTab === 'automation' && (
               <AutomationHubView
                 uid={activeUid}
@@ -2485,6 +2545,25 @@ function KovaCRMWorkspace() {
             leads={leads}
             orders={orders}
             monthlyTargetVnd={targetConfig.teamTargetVnd}
+          />
+        </Suspense>
+      )}
+
+      {/* 8-Group ERP App Launcher & Module Switcher */}
+      {erpLauncherOpen && (
+        <Suspense fallback={null}>
+          <ErpAppLauncherModal
+            open={erpLauncherOpen}
+            onClose={() => setErpLauncherOpen(false)}
+            config={erpModulesConfig}
+            onConfigUpdated={(next) => setErpModulesConfig(next)}
+            canConfigure={effectiveRole === 'manager' || isSuperAdmin}
+            onSelectTarget={(target) => {
+              setActiveTab(target.tab);
+              if (target.erpSubModule) {
+                setErpSubModule(target.erpSubModule);
+              }
+            }}
           />
         </Suspense>
       )}

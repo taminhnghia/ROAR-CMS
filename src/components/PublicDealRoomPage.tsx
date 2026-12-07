@@ -269,30 +269,38 @@ export const PublicDealRoomPage: React.FC<PublicDealRoomPageProps> = ({
                 <p className="text-xs text-slate-500">Chưa có tài liệu đính kèm.</p>
               ) : (
                 <div className="space-y-2">
-                  {room.docs.map((d) => (
-                    <div
-                      key={d.id}
-                      className="p-3 rounded-xl border border-slate-200 flex items-start justify-between gap-3"
-                    >
-                      <div>
-                        <div className="text-xs font-bold text-slate-900">{d.title}</div>
-                        {d.summary && (
-                          <div className="text-[11px] text-slate-500 mt-0.5">{d.summary}</div>
-                        )}
-                      </div>
-                      {d.url && (
+                  {room.docs.map((d) => {
+                    const resolvedHref =
+                      d.url ||
+                      (d.category === 'spec'
+                        ? '/?doc=DOC-SPEC2026'
+                        : d.category === 'contract'
+                          ? '/?doc=DOC-POSM2026'
+                          : '/?doc=DOC-CAT2026');
+                    const isExternal = /^https?:\/\//i.test(resolvedHref);
+                    return (
+                      <div
+                        key={d.id}
+                        className="p-3 rounded-xl border border-slate-200 flex items-start justify-between gap-3"
+                      >
+                        <div>
+                          <div className="text-xs font-bold text-slate-900">{d.title}</div>
+                          {d.summary && (
+                            <div className="text-[11px] text-slate-500 mt-0.5">{d.summary}</div>
+                          )}
+                        </div>
                         <a
-                          href={d.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                          href={resolvedHref}
+                          target={isExternal ? '_blank' : '_self'}
+                          rel={isExternal ? 'noopener noreferrer' : undefined}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-semibold hover:bg-indigo-100 shrink-0"
                         >
-                          Mở file
+                          Mở tài liệu
                           <ExternalLink className="w-3 h-3" />
                         </a>
-                      )}
-                    </div>
-                  ))}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

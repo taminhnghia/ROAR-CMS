@@ -50,5 +50,59 @@
     "viewLogs": [],
     "createdAt": "2026-12-03T10:10:36.435Z",
     "updatedAt": "2026-12-03T10:10:36.435Z"
+  },
+  {
+    "id": "DOC-SPEC2026",
+    "docCode": "DOC-SPEC2026",
+    "title": "Spec Sheet Thông Số Kỹ Thuật & Tiêu Chuẩn Bảo Quản Cho Quán / Đại Lý",
+    "category": "catalogue",
+    "summary": "Bảng thông số chi tiết độ rang, độ ẩm, tỷ lệ chiết xuất, hạn sử dụng, quy cách đóng thùng và chứng nhận VSATTP cho từng SKU.",
+    "content": "1. Thông số kỹ thuật dòng Espresso & Pha phin:\n• Độ ẩm hạt thành phẩm: < 4.5% | Tỷ lệ hạt vỡ < 1.5%\n• Quy cách đóng gói: Túi van 1 chiều 500g / 1kg — Thùng tiêu chuẩn 10kg (20 gói x 500g)\n• Hạn sử dụng: 12 tháng kể từ ngày rang in trên tem QR\n\n2. Công thức chiết xuất khuyến nghị cho Quán:\n• Espresso Double Shot: 18g cà phê → 36–40ml trong 25–28 giây (92°C, áp suất 9 bar)\n• Pha phin truyền thống: 25g cà phê + 75ml nước sôi 94°C\n\n3. Chứng từ đi kèm mỗi lô giao:\n• Bản công bố chất lượng sản phẩm, phiếu kiểm nghiệm định kỳ và hóa đơn điện tử VAT.",
+    "highlights": [
+      "Chuẩn độ ẩm < 4.5%, hương vị ổn định giữa mọi lô rang",
+      "Đầy đủ công thức chiết xuất chuẩn cho Barista & Quán",
+      "Có mã QR truy xuất ngày rang & kiểm định chất lượng"
+    ],
+    "totalViews": 5,
+    "totalDwellSeconds": 135,
+    "lastViewedAt": "2026-12-07T10:57:03.874Z",
+    "viewLogs": [
+      {
+        "id": "vw_mxd5oebm_2d3b",
+        "viewerName": "Khách hàng",
+        "source": "direct",
+        "openedAt": "2026-12-07T10:57:03.874Z",
+        "dwellSeconds": 5
+      }
+    ],
+    "createdAt": "2026-12-07T10:57:03.874Z",
+    "updatedAt": "2026-12-07T10:57:03.874Z"
+  },
+  {
+    "id": "DOC-POSM2026",
+    "docCode": "DOC-POSM2026",
+    "title": "Bộ Tài Liệu POSM, Standee & Hướng Dẫn Trưng Bày Quầy Kệ Đại Lý",
+    "category": "playbook",
+    "summary": "Danh mục vật phẩm trưng bày POSM hỗ trợ điểm bán (Standee, Tentcard menu, Kệ trưng bày, Biển hiệu) và quy chuẩn chấm điểm trưng bày.",
+    "content": "1. Danh mục POSM cấp phát miễn phí theo hạng đại lý:\n• Hạng Bạc (từ 15kg/tháng): 02 Tentcard mica để bàn + 01 bộ ảnh menu thiết kế sẵn\n• Hạng Vàng (từ 40kg/tháng): 01 Standee chữ X + 01 kệ gỗ trưng bày sản phẩm + 04 Tentcard\n• Hạng Bạch Kim (từ 100kg/tháng): Gói thiết kế biển hộp đèn nhận diện đồng thương hiệu\n\n2. Quy chuẩn trưng bày điểm bán:\n• Đặt kệ trưng bày ở tầm mắt khách hàng ngay cạnh quầy thu ngân\n• Đảm bảo tối thiểu 3 mặt sản phẩm hướng logo ra ngoài, đầy đủ tem giá niêm yết\n• Nhân viên thị trường chụp ảnh trưng bày POSM hàng tháng trên ứng dụng KOVA DMS.",
+    "highlights": [
+      "Hỗ trợ trọn bộ Standee, Tentcard & Kệ trưng bày cho quán đối tác",
+      "Cung cấp file thiết kế chuẩn in ấn & ảnh truyền thông sẵn dùng",
+      "Hướng dẫn chấm điểm POSM chuẩn trên KOVA DMS"
+    ],
+    "totalViews": 4,
+    "totalDwellSeconds": 117,
+    "lastViewedAt": "2026-12-07T10:57:03.891Z",
+    "viewLogs": [
+      {
+        "id": "vw_mxd5oec3_a2c6",
+        "viewerName": "Khách hàng",
+        "source": "direct",
+        "openedAt": "2026-12-07T10:57:03.891Z",
+        "dwellSeconds": 5
+      }
+    ],
+    "createdAt": "2026-12-07T10:57:03.874Z",
+    "updatedAt": "2026-12-07T10:57:03.874Z"
   }
 ]

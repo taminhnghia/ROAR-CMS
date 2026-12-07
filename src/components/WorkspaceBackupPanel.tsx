@@ -79,6 +79,8 @@ const STORE_LABELS: Record<string, { vi: string; en: string }> = {
   alertRules: { vi: 'Quy tắc Cảnh báo Chủ DN', en: 'Smart Owner Alerts' },
   tenants: { vi: 'Không gian Đa doanh nghiệp', en: 'Multi-Tenant Workspaces' },
   customerInteractionLogs: { vi: 'Nhật ký chăm sóc khách 360°', en: 'Customer 360 Logs' },
+  erpSuiteState: { vi: 'Dữ liệu Trung tâm ERP Doanh nghiệp (11 phân hệ)', en: 'Enterprise ERP Suite Data' },
+  erpModulesConfig: { vi: 'Cấu hình Bật/Tắt Phân hệ ERP', en: 'ERP Modules Config' },
 };
 
 export const WorkspaceBackupPanel: React.FC<WorkspaceBackupPanelProps> = ({

@@ -5,6 +5,11 @@ import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { registerErpRoutes } from './serverErpRoutes';
+import {
+  attachMeetWebSocketServer,
+  registerMeetHttpRoutes,
+} from './serverMeetSignaling';
 
 const __filename =
   typeof import.meta?.url === 'string' ? fileURLToPath(import.meta.url) : process.cwd();
@@ -21,7 +26,10 @@ app.use(express.json({ limit: '10mb' }));
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self)');
+  res.setHeader(
+    'Permissions-Policy',
+    'camera=(self), microphone=(self), display-capture=(self), geolocation=(self)'
+  );
   next();
 });
 
@@ -170,6 +178,8 @@ const ALERT_RULES_FILE = path.join(UPLOADS_DIR, 'enterprise-alert-rules.json');
 const TENANTS_FILE = path.join(UPLOADS_DIR, 'enterprise-tenants.json');
 const ENTERPRISE_WEBHOOK_LOGS_FILE = path.join(UPLOADS_DIR, 'enterprise-webhook-logs.json');
 const CUSTOMER_INTERACTION_LOGS_FILE = path.join(UPLOADS_DIR, 'customer-interaction-logs.json');
+const ERP_SUITE_STATE_FILE = path.join(UPLOADS_DIR, 'erp-suite-state.json');
+const ERP_MODULES_CONFIG_FILE = path.join(UPLOADS_DIR, 'erp-modules-config.json');
 
 try {
   fs.mkdirSync(MEDIA_DIR, { recursive: true });
@@ -4134,11 +4144,62 @@ function getDefaultSalesDocs(): StoredSalesDoc[] {
       createdAt: now,
       updatedAt: now,
     },
+    {
+      id: 'DOC-SPEC2026',
+      docCode: 'DOC-SPEC2026',
+      title: 'Spec Sheet Thông Số Kỹ Thuật & Tiêu Chuẩn Bảo Quản Cho Quán / Đại Lý',
+      category: 'catalogue',
+      summary: 'Bảng thông số chi tiết độ rang, độ ẩm, tỷ lệ chiết xuất, hạn sử dụng, quy cách đóng thùng và chứng nhận VSATTP cho từng SKU.',
+      content:
+        '1. Thông số kỹ thuật dòng Espresso & Pha phin:\n• Độ ẩm hạt thành phẩm: < 4.5% | Tỷ lệ hạt vỡ < 1.5%\n• Quy cách đóng gói: Túi van 1 chiều 500g / 1kg — Thùng tiêu chuẩn 10kg (20 gói x 500g)\n• Hạn sử dụng: 12 tháng kể từ ngày rang in trên tem QR\n\n2. Công thức chiết xuất khuyến nghị cho Quán:\n• Espresso Double Shot: 18g cà phê → 36–40ml trong 25–28 giây (92°C, áp suất 9 bar)\n• Pha phin truyền thống: 25g cà phê + 75ml nước sôi 94°C\n\n3. Chứng từ đi kèm mỗi lô giao:\n• Bản công bố chất lượng sản phẩm, phiếu kiểm nghiệm định kỳ và hóa đơn điện tử VAT.',
+      highlights: [
+        'Chuẩn độ ẩm < 4.5%, hương vị ổn định giữa mọi lô rang',
+        'Đầy đủ công thức chiết xuất chuẩn cho Barista & Quán',
+        'Có mã QR truy xuất ngày rang & kiểm định chất lượng',
+      ],
+      totalViews: 4,
+      totalDwellSeconds: 130,
+      lastViewedAt: now,
+      viewLogs: [],
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'DOC-POSM2026',
+      docCode: 'DOC-POSM2026',
+      title: 'Bộ Tài Liệu POSM, Standee & Hướng Dẫn Trưng Bày Quầy Kệ Đại Lý',
+      category: 'playbook',
+      summary: 'Danh mục vật phẩm trưng bày POSM hỗ trợ điểm bán (Standee, Tentcard menu, Kệ trưng bày, Biển hiệu) và quy chuẩn chấm điểm trưng bày.',
+      content:
+        '1. Danh mục POSM cấp phát miễn phí theo hạng đại lý:\n• Hạng Bạc (từ 15kg/tháng): 02 Tentcard mica để bàn + 01 bộ ảnh menu thiết kế sẵn\n• Hạng Vàng (từ 40kg/tháng): 01 Standee chữ X + 01 kệ gỗ trưng bày sản phẩm + 04 Tentcard\n• Hạng Bạch Kim (từ 100kg/tháng): Gói thiết kế biển hộp đèn nhận diện đồng thương hiệu\n\n2. Quy chuẩn trưng bày điểm bán:\n• Đặt kệ trưng bày ở tầm mắt khách hàng ngay cạnh quầy thu ngân\n• Đảm bảo tối thiểu 3 mặt sản phẩm hướng logo ra ngoài, đầy đủ tem giá niêm yết\n• Nhân viên thị trường chụp ảnh trưng bày POSM hàng tháng trên ứng dụng KOVA DMS.',
+      highlights: [
+        'Hỗ trợ trọn bộ Standee, Tentcard & Kệ trưng bày cho quán đối tác',
+        'Cung cấp file thiết kế chuẩn in ấn & ảnh truyền thông sẵn dùng',
+        'Hướng dẫn chấm điểm POSM chuẩn trên KOVA DMS',
+      ],
+      totalViews: 3,
+      totalDwellSeconds: 112,
+      lastViewedAt: now,
+      viewLogs: [],
+      createdAt: now,
+      updatedAt: now,
+    },
   ];
 }
 
+function readSalesDocsWithDefaults(): StoredSalesDoc[] {
+  const defaults = getDefaultSalesDocs();
+  const stored = readJsonFile<StoredSalesDoc[]>(SALES_DOCS_FILE, defaults);
+  // Ensure newly added built-in Spec Sheet / POSM docs are available without overwriting existing production docs
+  const existingIds = new Set(stored.map((d) => d.id.toUpperCase()));
+  const missingBuiltIns = defaults.filter(
+    (d) => (d.id === 'DOC-SPEC2026' || d.id === 'DOC-POSM2026') && !existingIds.has(d.id.toUpperCase())
+  );
+  return missingBuiltIns.length > 0 ? [...stored, ...missingBuiltIns] : stored;
+}
+
 app.get('/api/sales-docs', (_req, res) => {
-  const items = readJsonFile<StoredSalesDoc[]>(SALES_DOCS_FILE, getDefaultSalesDocs());
+  const items = readSalesDocsWithDefaults();
   res.json({ items });
 });
 
@@ -4177,9 +4238,40 @@ app.post('/api/sales-docs', (req, res) => {
   res.status(201).json({ item: docItem, items: next });
 });
 
+app.patch('/api/sales-docs/:id', (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  const existing = readSalesDocsWithDefaults();
+  const idx = existing.findIndex((d) => d.id === id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Không tìm thấy tài liệu cần cập nhật.' });
+    return;
+  }
+  const cur = existing[idx];
+  const nextItem: StoredSalesDoc = {
+    ...cur,
+    title: body.title !== undefined ? String(body.title).trim().slice(0, 160) || cur.title : cur.title,
+    category:
+      body.category !== undefined && VALID_DOC_CATEGORIES.has(String(body.category))
+        ? (String(body.category) as StoredSalesDoc['category'])
+        : cur.category,
+    summary: body.summary !== undefined ? String(body.summary).trim().slice(0, 400) : cur.summary,
+    content: body.content !== undefined ? String(body.content).trim().slice(0, 5000) || cur.content : cur.content,
+    highlights: Array.isArray(body.highlights)
+      ? (body.highlights as unknown[]).map((h) => String(h || '').trim().slice(0, 180)).filter(Boolean).slice(0, 8)
+      : cur.highlights,
+    externalUrl:
+      body.externalUrl !== undefined ? sanitizeSafeHttpUrl(body.externalUrl) : cur.externalUrl,
+    updatedAt: new Date().toISOString(),
+  };
+  const next = existing.map((d, i) => (i === idx ? nextItem : d));
+  writeJsonFile(SALES_DOCS_FILE, next);
+  res.json({ ok: true, item: nextItem, items: next });
+});
+
 app.delete('/api/sales-docs/:id', (req, res) => {
   const { id } = req.params;
-  const existing = readJsonFile<StoredSalesDoc[]>(SALES_DOCS_FILE, getDefaultSalesDocs());
+  const existing = readSalesDocsWithDefaults();
   const next = existing.filter((d) => d.id !== id);
   writeJsonFile(SALES_DOCS_FILE, next);
   res.json({ ok: true, items: next });
@@ -4190,10 +4282,18 @@ app.get('/api/public/docs/:id', (req, res) => {
   const viewerName = String(req.query.viewer || 'Khách hàng').trim().slice(0, 100) || 'Khách hàng';
   const source = String(req.query.src || 'direct').trim().slice(0, 40) || 'direct';
 
-  const existing = readJsonFile<StoredSalesDoc[]>(SALES_DOCS_FILE, getDefaultSalesDocs());
-  const found = existing.find((d) => d.id.toUpperCase() === cleanId);
+  const existing = readSalesDocsWithDefaults();
+  const found = existing.find((d) => d.id.toUpperCase() === cleanId || d.docCode.toUpperCase() === cleanId);
   if (!found) {
-    res.status(404).json({ error: 'Không tìm thấy tài liệu hoặc liên kết đã bị thu hồi.' });
+    res.status(404).json({
+      error: 'Không tìm thấy tài liệu hoặc liên kết đã được cập nhật mã mới.',
+      availableDocs: existing.slice(0, 8).map((d) => ({
+        id: d.id,
+        docCode: d.docCode,
+        title: d.title,
+        category: d.category,
+      })),
+    });
     return;
   }
 
@@ -7137,19 +7237,22 @@ function getDefaultDealRooms(): StoredDealRoom[] {
           id: 'dd_1',
           title: 'Bảng báo giá Đại lý Cấp 1 (Chiết khấu 25%)',
           category: 'quote',
+          url: '/?doc=DOC-CAT2026',
           summary: 'Chi tiết đơn giá 12 SKU kèm chính sách thưởng doanh số quý 3%.',
         },
         {
           id: 'dd_2',
-          title: 'Hồ sơ năng lực & Chứng nhận chất lượng ISO',
-          category: 'profile',
-          summary: 'Giấy công bố chất lượng, hóa đơn VAT mẫu và cam kết đổi trả 7 ngày.',
+          title: 'Spec Sheet Kỹ thuật & Chứng nhận chất lượng ISO',
+          category: 'spec',
+          url: '/?doc=DOC-SPEC2026',
+          summary: 'Giấy công bố chất lượng, thông số bảo quản, hóa đơn VAT mẫu và cam kết đổi trả 7 ngày.',
         },
         {
           id: 'dd_3',
-          title: 'Dự thảo Hợp đồng nguyên tắc 2026',
+          title: 'Bộ POSM Trưng bày & Dự thảo Hợp đồng nguyên tắc 2026',
           category: 'contract',
-          summary: 'Điều khoản thanh toán chuyển khoản 50/50 và SLA giao hàng 24h.',
+          url: '/?doc=DOC-POSM2026',
+          summary: 'Danh mục POSM tài trợ điểm bán, điều khoản thanh toán 50/50 và SLA giao hàng 24h.',
         },
       ],
       comments: [
@@ -9064,6 +9167,8 @@ function buildFullWorkspaceSnapshot() {
       tenants: readJsonFile(TENANTS_FILE, []),
       enterpriseWebhookLogs: readJsonFile(ENTERPRISE_WEBHOOK_LOGS_FILE, []),
       customerInteractionLogs: readJsonFile(CUSTOMER_INTERACTION_LOGS_FILE, []),
+      erpSuiteState: readJsonFile(ERP_SUITE_STATE_FILE, {}),
+      erpModulesConfig: readJsonFile(ERP_MODULES_CONFIG_FILE, {}),
     },
   };
 }
@@ -9214,6 +9319,8 @@ function restoreWorkspaceFromSnapshot(body: Record<string, unknown>): string[] {
     ['onboardingState', ONBOARDING_STATE_FILE],
     ['printTemplates', PRINT_TEMPLATES_FILE],
     ['alertRules', ALERT_RULES_FILE],
+    ['erpSuiteState', ERP_SUITE_STATE_FILE],
+    ['erpModulesConfig', ERP_MODULES_CONFIG_FILE],
   ];
 
   for (const [key, filePath] of objectStoreMap) {
@@ -19379,6 +19486,24 @@ app.post('/api/enterprise/customer-logs', (req, res) => {
   res.status(201).json({ ok: true, item: entry });
 });
 
+// ============================================================================
+// 12. KOVA ENTERPRISE ERP SUITE (APP LAUNCHER, MRP/QC, GL ACCOUNTING, RFQ,
+//     HRM, POS F&B, RENTAL, FLEET, TIMESHEET/BUDGET, DISCUSS, LMS, EVENTS)
+// ============================================================================
+registerErpRoutes(app, {
+  erpSuiteStateFile: ERP_SUITE_STATE_FILE,
+  erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+  requireManagerSession,
+});
+
+registerMeetHttpRoutes(app, {
+  requireMemberSession,
+  verifyAuthToken,
+});
+
 function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     // Serve a clean no-op Vite HMR client shim when HMR is disabled so the browser
@@ -19447,6 +19572,11 @@ export class ErrorOverlay {}
 
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`KovaCRM server running on http://0.0.0.0:${PORT}`);
+  });
+
+  attachMeetWebSocketServer(server, {
+    requireMemberSession,
+    verifyAuthToken,
   });
 
   server.on('error', (err) => {
