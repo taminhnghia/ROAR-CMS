@@ -9,5 +9,16 @@
     "nextTierTargetVnd": 50000000,
     "orders": [],
     "updatedAt": "2026-12-02T14:31:03.140Z"
+  },
+  "0912345678": {
+    "normalizedPhone": "0912345678",
+    "displayPhone": "0912 345 678",
+    "fullName": "Nguyễn Minh Anh",
+    "tier": "bronze",
+    "points": 0,
+    "totalSpentVnd": 0,
+    "nextTierTargetVnd": 5000000,
+    "orders": [],
+    "updatedAt": "2026-12-07T08:22:57.170Z"
   }
 }

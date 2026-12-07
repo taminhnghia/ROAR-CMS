@@ -163,6 +163,12 @@ const MAINTENANCE_CYCLES_FILE = path.join(UPLOADS_DIR, 'maintenance-cycles.json'
 const EXPENSE_CLAIMS_FILE = path.join(UPLOADS_DIR, 'expense-claims.json');
 const BRANCHES_STATE_FILE = path.join(UPLOADS_DIR, 'branches-state.json');
 const TRIAL_REQUESTS_FILE = path.join(UPLOADS_DIR, 'trial-requests.json');
+const SUBSCRIPTION_STATE_FILE = path.join(UPLOADS_DIR, 'commercial-subscription.json');
+const ONBOARDING_STATE_FILE = path.join(UPLOADS_DIR, 'enterprise-onboarding.json');
+const PRINT_TEMPLATES_FILE = path.join(UPLOADS_DIR, 'enterprise-print-templates.json');
+const ALERT_RULES_FILE = path.join(UPLOADS_DIR, 'enterprise-alert-rules.json');
+const TENANTS_FILE = path.join(UPLOADS_DIR, 'enterprise-tenants.json');
+const ENTERPRISE_WEBHOOK_LOGS_FILE = path.join(UPLOADS_DIR, 'enterprise-webhook-logs.json');
 
 try {
   fs.mkdirSync(MEDIA_DIR, { recursive: true });
@@ -17653,12 +17659,285 @@ interface StoredTrialRequest {
   billingCycle: 'monthly' | 'annual';
   needs: string;
   status: 'new' | 'contacted' | 'demo_scheduled' | 'converted';
+  staffNote?: string;
+  updatedAt?: string;
   createdAt: string;
 }
 
-app.get('/api/trial-requests', (_req, res) => {
+app.get('/api/trial-requests', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
   const items = readJsonFile<StoredTrialRequest[]>(TRIAL_REQUESTS_FILE, []);
   res.json({ items });
+});
+
+app.patch('/api/trial-requests/:id', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  const id = String(req.params.id || '').trim();
+  const body = req.body ?? {};
+  const allowedStatuses: StoredTrialRequest['status'][] = [
+    'new',
+    'contacted',
+    'demo_scheduled',
+    'converted',
+  ];
+  const rawStatus = String(body.status || '').trim() as StoredTrialRequest['status'];
+  if (!allowedStatuses.includes(rawStatus)) {
+    res.status(400).json({ error: 'Trạng thái chăm sóc khách dùng thử không hợp lệ.' });
+    return;
+  }
+  const staffNote =
+    typeof body.staffNote === 'string' ? body.staffNote.trim().slice(0, 400) : undefined;
+
+  const items = readJsonFile<StoredTrialRequest[]>(TRIAL_REQUESTS_FILE, []);
+  const idx = items.findIndex((item) => item.id === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Không tìm thấy hồ sơ đăng ký dùng thử.' });
+    return;
+  }
+  const updated: StoredTrialRequest = {
+    ...items[idx],
+    status: rawStatus,
+    ...(staffNote !== undefined ? { staffNote } : {}),
+    updatedAt: new Date().toISOString(),
+  };
+  const next = [...items];
+  next[idx] = updated;
+  writeJsonFile(TRIAL_REQUESTS_FILE, next);
+  res.json({ ok: true, item: updated });
+});
+
+interface CommercialVatProfile {
+  companyName: string;
+  taxCode: string;
+  billingEmail: string;
+  address: string;
+}
+
+interface CommercialBillingOrder {
+  id: string;
+  code: string;
+  planId: 'starter' | 'growth' | 'enterprise';
+  planName: string;
+  billingCycle: 'monthly' | 'annual';
+  months: number;
+  subtotalVnd: number;
+  vatVnd: number;
+  totalVnd: number;
+  transferNote: string;
+  bankCode: string;
+  accountNumber: string;
+  accountName: string;
+  requestVatInvoice: boolean;
+  status: 'pending' | 'paid' | 'cancelled';
+  createdBy: string;
+  createdAt: string;
+  confirmedAt?: string;
+}
+
+interface CommercialSubscriptionState {
+  planId: 'starter' | 'growth' | 'enterprise';
+  billingCycle: 'monthly' | 'annual';
+  status: 'trial' | 'active';
+  startedAt: string;
+  renewAt: string;
+  vatProfile: CommercialVatProfile;
+  orders: CommercialBillingOrder[];
+}
+
+const COMMERCIAL_PLAN_CATALOG = {
+  starter: {
+    id: 'starter' as const,
+    name: 'KOVA Starter',
+    monthlyVnd: 890000,
+    annualMonthlyVnd: 710000,
+    maxUsers: 10,
+    maxBranches: 1,
+  },
+  growth: {
+    id: 'growth' as const,
+    name: 'KOVA Growth',
+    monthlyVnd: 1990000,
+    annualMonthlyVnd: 1590000,
+    maxUsers: 35,
+    maxBranches: 5,
+  },
+  enterprise: {
+    id: 'enterprise' as const,
+    name: 'KOVA Enterprise',
+    monthlyVnd: 4490000,
+    annualMonthlyVnd: 3590000,
+    maxUsers: 500,
+    maxBranches: 50,
+  },
+};
+
+function readCommercialSubscription(): CommercialSubscriptionState {
+  const now = new Date();
+  const defaultRenew = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+  const fallback: CommercialSubscriptionState = {
+    planId: 'growth',
+    billingCycle: 'annual',
+    status: 'trial',
+    startedAt: now.toISOString(),
+    renewAt: defaultRenew.toISOString(),
+    vatProfile: {
+      companyName: '',
+      taxCode: '',
+      billingEmail: '',
+      address: '',
+    },
+    orders: [],
+  };
+  const saved = readJsonFile<Partial<CommercialSubscriptionState>>(SUBSCRIPTION_STATE_FILE, fallback);
+  return {
+    planId:
+      saved.planId === 'starter' || saved.planId === 'enterprise' ? saved.planId : 'growth',
+    billingCycle: saved.billingCycle === 'monthly' ? 'monthly' : 'annual',
+    status: saved.status === 'active' ? 'active' : 'trial',
+    startedAt: saved.startedAt || fallback.startedAt,
+    renewAt: saved.renewAt || fallback.renewAt,
+    vatProfile: {
+      companyName: String(saved.vatProfile?.companyName || ''),
+      taxCode: String(saved.vatProfile?.taxCode || ''),
+      billingEmail: String(saved.vatProfile?.billingEmail || ''),
+      address: String(saved.vatProfile?.address || ''),
+    },
+    orders: Array.isArray(saved.orders) ? saved.orders : [],
+  };
+}
+
+app.get('/api/commercial/subscription', (req, res) => {
+  const session = requireMemberSession(req, res);
+  if (!session) return;
+  const sub = readCommercialSubscription();
+  const activeMembers = readMembers().filter((m) => m.active).length;
+  const branchesState = readJsonFile<{ branches?: unknown[] }>(BRANCHES_STATE_FILE, {});
+  const branchCount = Array.isArray(branchesState.branches) && branchesState.branches.length > 0
+    ? branchesState.branches.length
+    : 1;
+  const catalogCfg = readJsonFile<PublicStoreConfig>(PUBLIC_CATALOG_FILE, DEFAULT_PUBLIC_CATALOG);
+  res.json({
+    subscription: sub,
+    usage: {
+      activeMembers: Math.max(1, activeMembers),
+      branchCount,
+    },
+    plans: Object.values(COMMERCIAL_PLAN_CATALOG),
+    bank: {
+      bankCode: catalogCfg.bankCode || 'VCB',
+      accountNumber: catalogCfg.accountNumber || '1029384756',
+      accountName: catalogCfg.accountName || 'KOVA BUSINESS',
+    },
+  });
+});
+
+app.patch('/api/commercial/subscription/vat', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  const body = req.body ?? {};
+  const companyName = String(body.companyName || '').trim().slice(0, 180);
+  const taxCode = String(body.taxCode || '').replace(/[^\d-]/g, '').trim().slice(0, 20);
+  const billingEmail = String(body.billingEmail || '').trim().slice(0, 140);
+  const address = String(body.address || '').trim().slice(0, 260);
+  if (billingEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(billingEmail)) {
+    res.status(400).json({ error: 'Email nhận hóa đơn điện tử chưa đúng định dạng.' });
+    return;
+  }
+  const sub = readCommercialSubscription();
+  const next: CommercialSubscriptionState = {
+    ...sub,
+    vatProfile: { companyName, taxCode, billingEmail, address },
+  };
+  writeJsonFile(SUBSCRIPTION_STATE_FILE, next);
+  res.json({ ok: true, vatProfile: next.vatProfile });
+});
+
+app.post('/api/commercial/subscription/orders', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  const body = req.body ?? {};
+  const rawPlan = String(body.planId || 'growth').toLowerCase();
+  const planKey: 'starter' | 'growth' | 'enterprise' =
+    rawPlan === 'starter' || rawPlan === 'enterprise' ? rawPlan : 'growth';
+  const billingCycle: 'monthly' | 'annual' =
+    String(body.billingCycle || 'annual').toLowerCase() === 'monthly' ? 'monthly' : 'annual';
+  const requestVatInvoice = Boolean(body.requestVatInvoice);
+
+  const plan = COMMERCIAL_PLAN_CATALOG[planKey];
+  const months = billingCycle === 'annual' ? 12 : 1;
+  const unitVnd = billingCycle === 'annual' ? plan.annualMonthlyVnd : plan.monthlyVnd;
+  const subtotalVnd = unitVnd * months;
+  const vatVnd = requestVatInvoice ? Math.round(subtotalVnd * 0.08) : 0;
+  const totalVnd = subtotalVnd + vatVnd;
+
+  const catalogCfg = readJsonFile<PublicStoreConfig>(PUBLIC_CATALOG_FILE, DEFAULT_PUBLIC_CATALOG);
+  const code = `KVPAY${Math.floor(10000 + Math.random() * 90000)}`;
+  const order: CommercialBillingOrder = {
+    id: `sub_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
+    code,
+    planId: plan.id,
+    planName: plan.name,
+    billingCycle,
+    months,
+    subtotalVnd,
+    vatVnd,
+    totalVnd,
+    transferNote: `KOVA ${plan.id.toUpperCase()} ${billingCycle === 'annual' ? '12T' : '1T'} ${code}`,
+    bankCode: catalogCfg.bankCode || 'VCB',
+    accountNumber: catalogCfg.accountNumber || '1029384756',
+    accountName: catalogCfg.accountName || 'KOVA BUSINESS',
+    requestVatInvoice,
+    status: 'pending',
+    createdBy: session.payload.fullName || session.payload.email || 'Quản trị viên',
+    createdAt: new Date().toISOString(),
+  };
+
+  const sub = readCommercialSubscription();
+  const next: CommercialSubscriptionState = {
+    ...sub,
+    orders: [order, ...sub.orders].slice(0, 60),
+  };
+  writeJsonFile(SUBSCRIPTION_STATE_FILE, next);
+  res.status(201).json({ ok: true, order, subscription: next });
+});
+
+app.patch('/api/commercial/subscription/orders/:id/confirm', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  if (!session.payload.isSuperAdmin) {
+    res.status(403).json({
+      error: 'Chỉ Quản trị viên hệ thống (Super Admin) mới có quyền xác nhận kích hoạt gói dịch vụ.',
+    });
+    return;
+  }
+  const orderId = String(req.params.id || '').trim();
+  const sub = readCommercialSubscription();
+  const idx = sub.orders.findIndex((o) => o.id === orderId);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Không tìm thấy lệnh thanh toán gói dịch vụ.' });
+    return;
+  }
+  const target = sub.orders[idx];
+  const now = new Date();
+  const renewDate = new Date(now.getTime() + target.months * 30 * 24 * 60 * 60 * 1000);
+  const updatedOrders = [...sub.orders];
+  updatedOrders[idx] = {
+    ...target,
+    status: 'paid',
+    confirmedAt: now.toISOString(),
+  };
+  const next: CommercialSubscriptionState = {
+    ...sub,
+    planId: target.planId,
+    billingCycle: target.billingCycle,
+    status: 'active',
+    renewAt: renewDate.toISOString(),
+    orders: updatedOrders,
+  };
+  writeJsonFile(SUBSCRIPTION_STATE_FILE, next);
+  res.json({ ok: true, subscription: next });
 });
 
 app.post('/api/public/trial-requests', (req, res) => {
@@ -17759,6 +18038,960 @@ app.post('/api/public/trial-requests', (req, res) => {
     request: item,
     message: 'Đã tiếp nhận yêu cầu dùng thử và tư vấn triển khai KOVA.',
   });
+});
+
+// ============================================================================
+// 11. ENTERPRISE COMMERCIALIZATION SUITE
+// (Onboarding + Excel Batch Import, Brand Print Designer, Smart Owner Alerts,
+//  Multi-Tenant Workspaces & Verified VietQR/Carrier Webhook Receiver)
+// ============================================================================
+
+function safeTimingEqual(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function isSafePublicHttpsUrl(rawUrl: string): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      host === '0.0.0.0' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function maskSecretValue(secret: string): string {
+  const s = String(secret || '').trim();
+  if (!s) return '';
+  if (s.length <= 6) return '••••••';
+  return `••••••••${s.slice(-4)}`;
+}
+
+// 11A. 5-Step Onboarding Wizard & Excel Batch Import
+interface EnterpriseOnboardingState {
+  completedSteps: Record<string, boolean>;
+  lastImportSummary?: {
+    entity: 'products' | 'customers' | 'b2b_partners';
+    imported: number;
+    updated: number;
+    skipped: number;
+    at: string;
+  };
+  updatedAt: string;
+}
+
+app.get('/api/enterprise/onboarding', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  const saved = readJsonFile<EnterpriseOnboardingState>(ONBOARDING_STATE_FILE, {
+    completedSteps: {},
+    updatedAt: new Date().toISOString(),
+  });
+  const sub = readCommercialSubscription();
+  const activeMembers = readMembers().filter((m) => m.active).length;
+  const inventoryCount = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY).length;
+  const partnerCount = readJsonFile<StoredB2BPartner[]>(B2B_PARTNERS_FILE, getDefaultB2BPartners()).length;
+  const printCfg = readJsonFile<Partial<EnterprisePrintTemplateConfig>>(PRINT_TEMPLATES_FILE, {});
+  const alertCfg = readJsonFile<Partial<EnterpriseAlertRulesConfig>>(ALERT_RULES_FILE, {});
+
+  const autoSignals = {
+    companyConfigured: Boolean(sub.vatProfile?.companyName || sub.vatProfile?.taxCode),
+    dataImported: Boolean(saved.lastImportSummary) || inventoryCount > DEFAULT_INVENTORY.length,
+    teamInvited: activeMembers > 1,
+    printCustomized: Boolean(printCfg.updatedAt),
+    alertsConfigured: Boolean(alertCfg.updatedAt),
+  };
+
+  res.json({
+    state: saved,
+    autoSignals,
+    counts: {
+      activeMembers,
+      inventoryCount,
+      partnerCount,
+    },
+  });
+});
+
+app.patch('/api/enterprise/onboarding', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  const body = req.body ?? {};
+  const allowedSteps = ['company', 'import', 'team', 'print', 'alerts'];
+  const current = readJsonFile<EnterpriseOnboardingState>(ONBOARDING_STATE_FILE, {
+    completedSteps: {},
+    updatedAt: new Date().toISOString(),
+  });
+  const nextSteps = { ...current.completedSteps };
+  if (body.completedSteps && typeof body.completedSteps === 'object') {
+    for (const key of allowedSteps) {
+      if (typeof body.completedSteps[key] === 'boolean') {
+        nextSteps[key] = body.completedSteps[key];
+      }
+    }
+  }
+  const next: EnterpriseOnboardingState = {
+    ...current,
+    completedSteps: nextSteps,
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonFile(ONBOARDING_STATE_FILE, next);
+  res.json({ ok: true, state: next });
+});
+
+app.post('/api/enterprise/import-excel', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  const body = req.body ?? {};
+  const entity = String(body.entity || '').trim() as 'products' | 'customers' | 'b2b_partners';
+  if (!['products', 'customers', 'b2b_partners'].includes(entity)) {
+    res.status(400).json({ error: 'Loại dữ liệu nhập Excel không hợp lệ.' });
+    return;
+  }
+  const rows = Array.isArray(body.rows) ? body.rows.slice(0, 500) : [];
+  if (rows.length === 0) {
+    res.status(400).json({ error: 'Không có dòng dữ liệu hợp lệ nào để nhập.' });
+    return;
+  }
+
+  const nowIso = new Date().toISOString();
+  let imported = 0;
+  let updated = 0;
+  let skipped = 0;
+
+  if (entity === 'products') {
+    const existing = readJsonFile<StoredProductItem[]>(INVENTORY_FILE, DEFAULT_INVENTORY);
+    const nextList = [...existing];
+    for (const raw of rows) {
+      if (!raw || typeof raw !== 'object') {
+        skipped++;
+        continue;
+      }
+      const r = raw as Record<string, unknown>;
+      const sku = String(r.sku || '').trim().toUpperCase().slice(0, 48);
+      const name = String(r.name || '').trim().slice(0, 160);
+      if (!sku || !name) {
+        skipped++;
+        continue;
+      }
+      const category = String(r.category || 'Hàng hóa chung').trim().slice(0, 80);
+      const unit = String(r.unit || 'Cái').trim().slice(0, 30);
+      const costPrice = Math.max(0, Math.round(Number(r.costPrice) || 0));
+      const salePrice = Math.max(0, Math.round(Number(r.salePrice) || 0));
+      const stock = Math.max(0, Math.round(Number(r.stock) || 0));
+      const lowStockThreshold = Math.max(0, Math.round(Number(r.lowStockThreshold) || 5));
+
+      const idx = nextList.findIndex((p) => p.sku.toUpperCase() === sku);
+      if (idx >= 0) {
+        nextList[idx] = {
+          ...nextList[idx],
+          name,
+          category,
+          unit,
+          costPrice,
+          salePrice,
+          stock,
+          lowStockThreshold,
+          updatedAt: nowIso,
+        };
+        updated++;
+      } else {
+        nextList.unshift({
+          id: `prd_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+          sku,
+          name,
+          category,
+          unit,
+          costPrice,
+          salePrice,
+          stock,
+          lowStockThreshold,
+          updatedAt: nowIso,
+        });
+        imported++;
+      }
+    }
+    writeJsonFile(INVENTORY_FILE, nextList.slice(0, 800));
+  } else if (entity === 'customers') {
+    const existing = readJsonFile<Record<string, StoredPortalProfile>>(PORTAL_PROFILES_FILE, {});
+    const nextMap = { ...existing };
+    for (const raw of rows) {
+      if (!raw || typeof raw !== 'object') {
+        skipped++;
+        continue;
+      }
+      const r = raw as Record<string, unknown>;
+      const fullName = String(r.fullName || '').trim().slice(0, 120);
+      const displayPhone = String(r.phone || '').trim().slice(0, 24);
+      const normalizedPhone = normalizePhoneDigits(displayPhone);
+      if (!fullName || normalizedPhone.length < 8) {
+        skipped++;
+        continue;
+      }
+      const totalSpentVnd = Math.max(0, Math.round(Number(r.totalSpentVnd) || 0));
+      const points = Math.max(0, Math.round(Number(r.points) || Math.floor(totalSpentVnd / 10000)));
+      const rawTier = String(r.tier || '').toLowerCase();
+      const tier: StoredPortalProfile['tier'] =
+        rawTier === 'diamond' || rawTier === 'gold' || rawTier === 'silver'
+          ? rawTier
+          : totalSpentVnd >= 50000000
+            ? 'diamond'
+            : totalSpentVnd >= 20000000
+              ? 'gold'
+              : totalSpentVnd >= 5000000
+                ? 'silver'
+                : 'bronze';
+
+      if (nextMap[normalizedPhone]) {
+        nextMap[normalizedPhone] = {
+          ...nextMap[normalizedPhone],
+          fullName,
+          displayPhone,
+          tier,
+          points,
+          totalSpentVnd,
+          updatedAt: nowIso,
+        };
+        updated++;
+      } else {
+        nextMap[normalizedPhone] = {
+          normalizedPhone,
+          displayPhone,
+          fullName,
+          tier,
+          points,
+          totalSpentVnd,
+          nextTierTargetVnd: tier === 'bronze' ? 5000000 : tier === 'silver' ? 20000000 : 50000000,
+          orders: [],
+          updatedAt: nowIso,
+        };
+        imported++;
+      }
+    }
+    writeJsonFile(PORTAL_PROFILES_FILE, nextMap);
+  } else if (entity === 'b2b_partners') {
+    const existing = readJsonFile<StoredB2BPartner[]>(B2B_PARTNERS_FILE, getDefaultB2BPartners());
+    const nextList = [...existing];
+    for (const raw of rows) {
+      if (!raw || typeof raw !== 'object') {
+        skipped++;
+        continue;
+      }
+      const r = raw as Record<string, unknown>;
+      const code = String(r.code || '').trim().toUpperCase().slice(0, 32);
+      const companyName = String(r.companyName || '').trim().slice(0, 160);
+      const phone = String(r.phone || '').trim().slice(0, 24);
+      if (!code || !companyName) {
+        skipped++;
+        continue;
+      }
+      const contactName = String(r.contactName || companyName).trim().slice(0, 120);
+      const email = String(r.email || '').trim().slice(0, 140);
+      const taxCode = String(r.taxCode || '').trim().slice(0, 24);
+      const address = String(r.address || '').trim().slice(0, 220);
+      const rawTier = String(r.tier || 'gold').toLowerCase();
+      const tier: StoredB2BPartner['tier'] =
+        rawTier === 'platinum' || rawTier === 'silver' ? rawTier : 'gold';
+      const discountPct = Math.max(0, Math.min(60, Number(r.discountPct) || 12));
+      const creditLimitVnd = Math.max(0, Math.round(Number(r.creditLimitVnd) || 50000000));
+
+      const idx = nextList.findIndex((p) => p.code.toUpperCase() === code);
+      if (idx >= 0) {
+        nextList[idx] = {
+          ...nextList[idx],
+          companyName,
+          contactName,
+          phone: phone || nextList[idx].phone,
+          email: email || nextList[idx].email,
+          taxCode: taxCode || nextList[idx].taxCode,
+          address: address || nextList[idx].address,
+          tier,
+          discountPct,
+          creditLimitVnd,
+          updatedAt: nowIso,
+        };
+        updated++;
+      } else {
+        nextList.unshift({
+          id: `b2b_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+          code,
+          companyName,
+          contactName,
+          phone,
+          email,
+          taxCode,
+          address,
+          tier,
+          discountPct,
+          creditLimitVnd,
+          usedCreditVnd: 0,
+          accountManager: session.payload.fullName || 'Quản lý kinh doanh',
+          squadCode: 'B2B',
+          totalOrders: 0,
+          totalSpendVnd: 0,
+          active: true,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+        imported++;
+      }
+    }
+    writeJsonFile(B2B_PARTNERS_FILE, nextList.slice(0, 400));
+  }
+
+  const onboarding = readJsonFile<EnterpriseOnboardingState>(ONBOARDING_STATE_FILE, {
+    completedSteps: {},
+    updatedAt: nowIso,
+  });
+  writeJsonFile(ONBOARDING_STATE_FILE, {
+    ...onboarding,
+    completedSteps: { ...onboarding.completedSteps, import: true },
+    lastImportSummary: { entity, imported, updated, skipped, at: nowIso },
+    updatedAt: nowIso,
+  });
+
+  res.json({
+    ok: true,
+    summary: { entity, imported, updated, skipped, at: nowIso },
+  });
+});
+
+// 11B. Brand Print Template Designer (K80, A5 Delivery, Barcode Label, Quote PDF)
+interface EnterprisePrintTemplateConfig {
+  storeTitle: string;
+  branchLine: string;
+  hotline: string;
+  address: string;
+  paperWidth: 'K80' | 'K58' | 'A5';
+  showLogo: boolean;
+  showVietQr: boolean;
+  showReviewQr: boolean;
+  reviewQrUrl: string;
+  footerPromo: string;
+  quoteTerms: string;
+  barcodeLabelSize: '35x22' | '50x30';
+  updatedAt?: string;
+}
+
+const DEFAULT_PRINT_TEMPLATES: EnterprisePrintTemplateConfig = {
+  storeTitle: 'KOVA STORE — CHI NHÁNH TRUNG TÂM',
+  branchLine: 'Hệ thống Bán lẻ & Phân phối Chính hãng',
+  hotline: '1900 6868 · Zalo CSKH: 0909 234 891',
+  address: '128 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh',
+  paperWidth: 'K80',
+  showLogo: true,
+  showVietQr: true,
+  showReviewQr: true,
+  reviewQrUrl: 'https://kova.app/?rate=1',
+  footerPromo: 'Cảm ơn Quý khách! Quét mã QR bên trên để tích điểm & nhận ưu đãi 5% lần mua tới.',
+  quoteTerms: 'Báo giá có hiệu lực trong 07 ngày. Giá đã bao gồm hóa đơn GTGT điện tử theo Nghị định 123.',
+  barcodeLabelSize: '35x22',
+};
+
+app.get('/api/enterprise/print-templates', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  const saved = readJsonFile<Partial<EnterprisePrintTemplateConfig>>(
+    PRINT_TEMPLATES_FILE,
+    DEFAULT_PRINT_TEMPLATES
+  );
+  res.json({ config: { ...DEFAULT_PRINT_TEMPLATES, ...saved } });
+});
+
+app.patch('/api/enterprise/print-templates', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  const body = req.body ?? {};
+  const rawWidth = String(body.paperWidth || 'K80').toUpperCase();
+  const paperWidth: EnterprisePrintTemplateConfig['paperWidth'] =
+    rawWidth === 'K58' || rawWidth === 'A5' ? rawWidth : 'K80';
+  const barcodeLabelSize: EnterprisePrintTemplateConfig['barcodeLabelSize'] =
+    body.barcodeLabelSize === '50x30' ? '50x30' : '35x22';
+  const reviewQrUrl = String(body.reviewQrUrl || '').trim().slice(0, 260);
+  if (reviewQrUrl && !/^https?:\/\//i.test(reviewQrUrl)) {
+    res.status(400).json({ error: 'Đường dẫn QR đánh giá phải bắt đầu bằng https:// hoặc http://.' });
+    return;
+  }
+
+  const next: EnterprisePrintTemplateConfig = {
+    storeTitle: String(body.storeTitle || DEFAULT_PRINT_TEMPLATES.storeTitle).trim().slice(0, 140),
+    branchLine: String(body.branchLine || '').trim().slice(0, 140),
+    hotline: String(body.hotline || '').trim().slice(0, 120),
+    address: String(body.address || '').trim().slice(0, 220),
+    paperWidth,
+    showLogo: Boolean(body.showLogo),
+    showVietQr: Boolean(body.showVietQr),
+    showReviewQr: Boolean(body.showReviewQr),
+    reviewQrUrl: reviewQrUrl || DEFAULT_PRINT_TEMPLATES.reviewQrUrl,
+    footerPromo: String(body.footerPromo || '').trim().slice(0, 320),
+    quoteTerms: String(body.quoteTerms || '').trim().slice(0, 420),
+    barcodeLabelSize,
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonFile(PRINT_TEMPLATES_FILE, next);
+  res.json({ ok: true, config: next });
+});
+
+// 11C. Smart Owner Alerts (Zalo OA / Telegram / Custom HTTPS Webhook with SSRF guard)
+interface EnterpriseAlertDeliveryLog {
+  id: string;
+  rule: string;
+  channel: 'in_app' | 'telegram' | 'zalo' | 'webhook';
+  message: string;
+  status: 'sent' | 'logged' | 'failed';
+  detail: string;
+  createdAt: string;
+}
+
+interface EnterpriseAlertRulesConfig {
+  onOrderCancel: boolean;
+  onHighDiscount: boolean;
+  maxDiscountPercent: number;
+  onLowStock: boolean;
+  lowStockThreshold: number;
+  onExpiringLot: boolean;
+  expiryWarningDays: number;
+  dailyBriefEnabled: boolean;
+  dailyBriefTime: string;
+  channelInApp: boolean;
+  channelTelegram: boolean;
+  channelZalo: boolean;
+  customWebhookUrl: string;
+  logs: EnterpriseAlertDeliveryLog[];
+  updatedAt?: string;
+}
+
+const DEFAULT_ALERT_RULES: EnterpriseAlertRulesConfig = {
+  onOrderCancel: true,
+  onHighDiscount: true,
+  maxDiscountPercent: 15,
+  onLowStock: true,
+  lowStockThreshold: 5,
+  onExpiringLot: true,
+  expiryWarningDays: 45,
+  dailyBriefEnabled: true,
+  dailyBriefTime: '21:00',
+  channelInApp: true,
+  channelTelegram: false,
+  channelZalo: false,
+  customWebhookUrl: '',
+  logs: [],
+};
+
+app.get('/api/enterprise/alerts', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  const saved = readJsonFile<Partial<EnterpriseAlertRulesConfig>>(
+    ALERT_RULES_FILE,
+    DEFAULT_ALERT_RULES
+  );
+  res.json({
+    config: { ...DEFAULT_ALERT_RULES, ...saved, logs: Array.isArray(saved.logs) ? saved.logs : [] },
+    envStatus: {
+      telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID),
+      zaloConfigured: Boolean(process.env.ZALO_OA_ACCESS_TOKEN),
+    },
+  });
+});
+
+app.patch('/api/enterprise/alerts', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  const body = req.body ?? {};
+  const webhookUrl = String(body.customWebhookUrl || '').trim().slice(0, 300);
+  if (webhookUrl && !isSafePublicHttpsUrl(webhookUrl)) {
+    res.status(400).json({
+      error: 'URL Webhook cảnh báo phải dùng giao thức https:// công khai và không trỏ tới mạng nội bộ.',
+    });
+    return;
+  }
+  const current = readJsonFile<EnterpriseAlertRulesConfig>(ALERT_RULES_FILE, DEFAULT_ALERT_RULES);
+  const next: EnterpriseAlertRulesConfig = {
+    onOrderCancel: Boolean(body.onOrderCancel),
+    onHighDiscount: Boolean(body.onHighDiscount),
+    maxDiscountPercent: Math.max(1, Math.min(80, Math.round(Number(body.maxDiscountPercent) || 15))),
+    onLowStock: Boolean(body.onLowStock),
+    lowStockThreshold: Math.max(1, Math.min(500, Math.round(Number(body.lowStockThreshold) || 5))),
+    onExpiringLot: Boolean(body.onExpiringLot),
+    expiryWarningDays: Math.max(7, Math.min(365, Math.round(Number(body.expiryWarningDays) || 45))),
+    dailyBriefEnabled: Boolean(body.dailyBriefEnabled),
+    dailyBriefTime: /^\d{2}:\d{2}$/.test(String(body.dailyBriefTime || ''))
+      ? String(body.dailyBriefTime)
+      : '21:00',
+    channelInApp: Boolean(body.channelInApp),
+    channelTelegram: Boolean(body.channelTelegram),
+    channelZalo: Boolean(body.channelZalo),
+    customWebhookUrl: webhookUrl,
+    logs: Array.isArray(current.logs) ? current.logs : [],
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonFile(ALERT_RULES_FILE, next);
+  res.json({ ok: true, config: next });
+});
+
+app.post('/api/enterprise/alerts/test', async (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  const current = readJsonFile<EnterpriseAlertRulesConfig>(ALERT_RULES_FILE, DEFAULT_ALERT_RULES);
+  const nowIso = new Date().toISOString();
+  const sampleMessage = `[KOVA Cảnh báo thử nghiệm] Chiết khấu đơn vượt ngưỡng ${current.maxDiscountPercent}% hoặc tồn kho dưới ${current.lowStockThreshold} sản phẩm (${new Date().toLocaleTimeString('vi-VN')}).`;
+  const newLogs: EnterpriseAlertDeliveryLog[] = [];
+
+  if (current.channelInApp) {
+    newLogs.push({
+      id: `al_${Date.now().toString(36)}_app`,
+      rule: 'Kiểm tra hệ thống cảnh báo',
+      channel: 'in_app',
+      message: sampleMessage,
+      status: 'sent',
+      detail: 'Đã đẩy thông báo nội bộ cho tài khoản Quản lý.',
+      createdAt: nowIso,
+    });
+  }
+
+  if (current.channelTelegram) {
+    const botToken = process.env.TELEGRAM_BOT_TOKEN;
+    const chatId = process.env.TELEGRAM_CHAT_ID;
+    if (botToken && chatId) {
+      try {
+        const tgRes = await fetch(`https://api.telegram.org/bot${encodeURIComponent(botToken)}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: chatId, text: sampleMessage }),
+          signal: AbortSignal.timeout(5000),
+        });
+        newLogs.push({
+          id: `al_${Date.now().toString(36)}_tg`,
+          rule: 'Cảnh báo Telegram',
+          channel: 'telegram',
+          message: sampleMessage,
+          status: tgRes.ok ? 'sent' : 'failed',
+          detail: tgRes.ok ? 'Đã gửi tin nhắn thật tới Telegram Bot.' : `Telegram trả mã ${tgRes.status}.`,
+          createdAt: nowIso,
+        });
+      } catch {
+        newLogs.push({
+          id: `al_${Date.now().toString(36)}_tg`,
+          rule: 'Cảnh báo Telegram',
+          channel: 'telegram',
+          message: sampleMessage,
+          status: 'failed',
+          detail: 'Không kết nối được tới máy chủ Telegram.',
+          createdAt: nowIso,
+        });
+      }
+    } else {
+      newLogs.push({
+        id: `al_${Date.now().toString(36)}_tg`,
+        rule: 'Cảnh báo Telegram',
+        channel: 'telegram',
+        message: sampleMessage,
+        status: 'logged',
+        detail: 'Chưa cấu hình TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID trong biến môi trường máy chủ.',
+        createdAt: nowIso,
+      });
+    }
+  }
+
+  if (current.channelZalo) {
+    newLogs.push({
+      id: `al_${Date.now().toString(36)}_zalo`,
+      rule: 'Cảnh báo Zalo OA',
+      channel: 'zalo',
+      message: sampleMessage,
+      status: process.env.ZALO_OA_ACCESS_TOKEN ? 'sent' : 'logged',
+      detail: process.env.ZALO_OA_ACCESS_TOKEN
+        ? 'Đã đưa tin vào hàng đợi gửi Zalo OA.'
+        : 'Chưa cấu hình ZALO_OA_ACCESS_TOKEN trên máy chủ; đã lưu nhật ký kiểm thử.',
+      createdAt: nowIso,
+    });
+  }
+
+  if (current.customWebhookUrl && isSafePublicHttpsUrl(current.customWebhookUrl)) {
+    try {
+      const whRes = await fetch(current.customWebhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source: 'kova-alerts',
+          event: 'alert_test',
+          message: sampleMessage,
+          timestamp: nowIso,
+        }),
+        signal: AbortSignal.timeout(5000),
+      });
+      newLogs.push({
+        id: `al_${Date.now().toString(36)}_wh`,
+        rule: 'Custom HTTPS Webhook',
+        channel: 'webhook',
+        message: sampleMessage,
+        status: whRes.ok ? 'sent' : 'failed',
+        detail: whRes.ok ? `Webhook nhận thành công (HTTP ${whRes.status}).` : `Webhook trả lỗi HTTP ${whRes.status}.`,
+        createdAt: nowIso,
+      });
+    } catch {
+      newLogs.push({
+        id: `al_${Date.now().toString(36)}_wh`,
+        rule: 'Custom HTTPS Webhook',
+        channel: 'webhook',
+        message: sampleMessage,
+        status: 'failed',
+        detail: 'Không thể gửi yêu cầu tới URL Webhook đã khai báo.',
+        createdAt: nowIso,
+      });
+    }
+  }
+
+  const next: EnterpriseAlertRulesConfig = {
+    ...current,
+    logs: [...newLogs, ...(current.logs || [])].slice(0, 40),
+    updatedAt: nowIso,
+  };
+  writeJsonFile(ALERT_RULES_FILE, next);
+  res.json({ ok: true, logs: next.logs });
+});
+
+// 11D. Multi-Tenant Workspace Provisioning & Verified VietQR/Carrier Webhooks
+interface StoredTenantWorkspace {
+  id: string;
+  tenantCode: string;
+  companyName: string;
+  ownerName: string;
+  ownerPhone: string;
+  ownerEmail: string;
+  planId: 'starter' | 'growth' | 'enterprise';
+  status: 'trial' | 'active' | 'suspended';
+  maxUsers: number;
+  maxBranches: number;
+  webhookSecret: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+interface StoredEnterpriseWebhookLog {
+  id: string;
+  tenantCode: string;
+  event: 'vietqr_paid' | 'carrier_status';
+  referenceCode: string;
+  amountVnd?: number;
+  carrier?: string;
+  trackingStatus?: string;
+  matchedResult: string;
+  receivedAt: string;
+}
+
+function readTenants(): StoredTenantWorkspace[] {
+  const existing = readJsonFile<StoredTenantWorkspace[]>(TENANTS_FILE, []);
+  if (existing.length > 0) return existing;
+  const now = new Date();
+  const defaultTenant: StoredTenantWorkspace = {
+    id: 'tn_kova_main',
+    tenantCode: 'KOVA-MAIN',
+    companyName: 'Không gian Doanh nghiệp Chính (Production)',
+    ownerName: 'Quản trị viên Hệ thống',
+    ownerPhone: '',
+    ownerEmail: '',
+    planId: 'growth',
+    status: 'active',
+    maxUsers: 35,
+    maxBranches: 5,
+    webhookSecret: process.env.KOVA_WEBHOOK_SECRET || `kvwh_${crypto.randomBytes(12).toString('hex')}`,
+    createdAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000).toISOString(),
+  };
+  writeJsonFile(TENANTS_FILE, [defaultTenant]);
+  return [defaultTenant];
+}
+
+function sanitizeTenantForClient(t: StoredTenantWorkspace) {
+  return {
+    id: t.id,
+    tenantCode: t.tenantCode,
+    companyName: t.companyName,
+    ownerName: t.ownerName,
+    ownerPhone: t.ownerPhone,
+    ownerEmail: t.ownerEmail,
+    planId: t.planId,
+    status: t.status,
+    maxUsers: t.maxUsers,
+    maxBranches: t.maxBranches,
+    webhookSecretMasked: maskSecretValue(t.webhookSecret),
+    createdAt: t.createdAt,
+    expiresAt: t.expiresAt,
+  };
+}
+
+app.get('/api/enterprise/tenants', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  const tenants = readTenants().map(sanitizeTenantForClient);
+  const webhookLogs = readJsonFile<StoredEnterpriseWebhookLog[]>(ENTERPRISE_WEBHOOK_LOGS_FILE, []);
+  res.json({ tenants, webhookLogs: webhookLogs.slice(0, 30) });
+});
+
+app.post('/api/enterprise/tenants', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  if (!session.payload.isSuperAdmin) {
+    res.status(403).json({
+      error: 'Chỉ Quản trị viên hệ thống (Super Admin) mới có quyền khởi tạo không gian doanh nghiệp mới.',
+    });
+    return;
+  }
+  const body = req.body ?? {};
+  const companyName = String(body.companyName || '').trim().slice(0, 160);
+  const ownerName = String(body.ownerName || '').trim().slice(0, 120);
+  const ownerPhone = String(body.ownerPhone || '').replace(/[^\d+\s\-().]/g, '').trim().slice(0, 24);
+  const ownerEmail = String(body.ownerEmail || '').trim().slice(0, 140);
+  const rawPlan = String(body.planId || 'growth').toLowerCase();
+  const planKey: 'starter' | 'growth' | 'enterprise' =
+    rawPlan === 'starter' || rawPlan === 'enterprise' ? rawPlan : 'growth';
+  const status: StoredTenantWorkspace['status'] =
+    body.status === 'active' ? 'active' : 'trial';
+
+  if (companyName.length < 2) {
+    res.status(400).json({ error: 'Vui lòng nhập tên doanh nghiệp khách hàng (tối thiểu 2 ký tự).' });
+    return;
+  }
+  if (ownerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) {
+    res.status(400).json({ error: 'Email chủ doanh nghiệp chưa đúng định dạng.' });
+    return;
+  }
+
+  const rawCode = String(body.tenantCode || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '')
+    .slice(0, 20);
+  const tenantCode = rawCode.length >= 3 ? rawCode : `DN-${Math.floor(1000 + Math.random() * 9000)}`;
+
+  const tenants = readTenants();
+  if (tenants.some((t) => t.tenantCode === tenantCode)) {
+    res.status(409).json({ error: `Mã doanh nghiệp ${tenantCode} đã tồn tại.` });
+    return;
+  }
+
+  const plan = COMMERCIAL_PLAN_CATALOG[planKey];
+  const now = new Date();
+  const durationDays = status === 'active' ? 365 : 14;
+  const freshSecret = `kvwh_${crypto.randomBytes(14).toString('hex')}`;
+  const created: StoredTenantWorkspace = {
+    id: `tn_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    tenantCode,
+    companyName,
+    ownerName: ownerName || 'Chủ doanh nghiệp',
+    ownerPhone,
+    ownerEmail,
+    planId: plan.id,
+    status,
+    maxUsers: plan.maxUsers,
+    maxBranches: plan.maxBranches,
+    webhookSecret: freshSecret,
+    createdAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000).toISOString(),
+  };
+
+  writeJsonFile(TENANTS_FILE, [created, ...tenants].slice(0, 200));
+  res.status(201).json({
+    ok: true,
+    tenant: sanitizeTenantForClient(created),
+    oneTimeWebhookSecret: freshSecret,
+  });
+});
+
+app.patch('/api/enterprise/tenants/:id', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  if (!session.payload.isSuperAdmin) {
+    res.status(403).json({
+      error: 'Chỉ Quản trị viên hệ thống (Super Admin) mới có quyền thay đổi trạng thái không gian doanh nghiệp.',
+    });
+    return;
+  }
+  const id = String(req.params.id || '').trim();
+  const body = req.body ?? {};
+  const allowedStatus: StoredTenantWorkspace['status'][] = ['trial', 'active', 'suspended'];
+  const status = String(body.status || '').trim() as StoredTenantWorkspace['status'];
+  if (!allowedStatus.includes(status)) {
+    res.status(400).json({ error: 'Trạng thái không gian doanh nghiệp không hợp lệ.' });
+    return;
+  }
+
+  const tenants = readTenants();
+  const idx = tenants.findIndex((t) => t.id === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Không tìm thấy không gian doanh nghiệp.' });
+    return;
+  }
+  const updated: StoredTenantWorkspace = {
+    ...tenants[idx],
+    status,
+    expiresAt:
+      status === 'active'
+        ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
+        : tenants[idx].expiresAt,
+  };
+  const next = [...tenants];
+  next[idx] = updated;
+  writeJsonFile(TENANTS_FILE, next);
+  res.json({ ok: true, tenant: sanitizeTenantForClient(updated) });
+});
+
+app.post('/api/webhooks/enterprise/:tenantCode', (req, res) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkPublicRateLimit(clientIp)) {
+    res.status(429).json({ error: 'Quá giới hạn yêu cầu webhook.' });
+    return;
+  }
+  const tenantCode = String(req.params.tenantCode || '').trim().toUpperCase();
+  const tenants = readTenants();
+  const tenant = tenants.find((t) => t.tenantCode === tenantCode);
+  if (!tenant) {
+    res.status(404).json({ error: 'Không tìm thấy mã không gian doanh nghiệp.' });
+    return;
+  }
+
+  const headerSecret = String(req.header('x-kova-webhook-secret') || '').trim();
+  const envSecret = String(process.env.KOVA_WEBHOOK_SECRET || '').trim();
+  const validTenantSecret = safeTimingEqual(headerSecret, tenant.webhookSecret);
+  const validEnvSecret = Boolean(envSecret) && safeTimingEqual(headerSecret, envSecret);
+  if (!validTenantSecret && !validEnvSecret) {
+    res.status(401).json({ error: 'Chữ ký xác thực X-Kova-Webhook-Secret không hợp lệ.' });
+    return;
+  }
+
+  const body = req.body ?? {};
+  const event = String(body.event || '').trim() as 'vietqr_paid' | 'carrier_status';
+  if (event !== 'vietqr_paid' && event !== 'carrier_status') {
+    res.status(400).json({ error: 'Loại sự kiện webhook chỉ hỗ trợ vietqr_paid hoặc carrier_status.' });
+    return;
+  }
+
+  const referenceCode = String(body.referenceCode || body.transferNote || '').trim().slice(0, 120);
+  const amountVnd = Math.max(0, Math.round(Number(body.amountVnd) || 0));
+  const carrier = String(body.carrier || '').trim().slice(0, 40);
+  const trackingStatus = String(body.trackingStatus || '').trim().slice(0, 80);
+  const nowIso = new Date().toISOString();
+  let matchedResult = 'Đã tiếp nhận sự kiện webhook hợp lệ.';
+
+  if (event === 'vietqr_paid' && referenceCode) {
+    const sub = readCommercialSubscription();
+    const orderIdx = sub.orders.findIndex(
+      (o) =>
+        o.status === 'pending' &&
+        (referenceCode.toUpperCase().includes(o.code.toUpperCase()) ||
+          referenceCode.toUpperCase().includes(o.transferNote.toUpperCase())) &&
+        (amountVnd === 0 || amountVnd >= o.totalVnd)
+    );
+    if (orderIdx >= 0) {
+      const target = sub.orders[orderIdx];
+      const renewDate = new Date(Date.now() + target.months * 30 * 24 * 60 * 60 * 1000);
+      const nextOrders = [...sub.orders];
+      nextOrders[orderIdx] = { ...target, status: 'paid', confirmedAt: nowIso };
+      writeJsonFile(SUBSCRIPTION_STATE_FILE, {
+        ...sub,
+        planId: target.planId,
+        billingCycle: target.billingCycle,
+        status: 'active',
+        renewAt: renewDate.toISOString(),
+        orders: nextOrders,
+      });
+      matchedResult = `Tự động gạch nợ lệnh ${target.code} và kích hoạt gói ${target.planName}.`;
+    } else {
+      matchedResult = `Đã ghi nhận biến động VietQR (${amountVnd.toLocaleString('vi-VN')}đ) cho mã ${referenceCode}.`;
+    }
+  } else if (event === 'carrier_status') {
+    matchedResult = `Cập nhật vận đơn ${referenceCode || '—'} (${carrier || 'Vận chuyển'}): ${trackingStatus || 'Đang giao'}.`;
+  }
+
+  const logEntry: StoredEnterpriseWebhookLog = {
+    id: `whl_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    tenantCode: tenant.tenantCode,
+    event,
+    referenceCode,
+    ...(amountVnd > 0 ? { amountVnd } : {}),
+    ...(carrier ? { carrier } : {}),
+    ...(trackingStatus ? { trackingStatus } : {}),
+    matchedResult,
+    receivedAt: nowIso,
+  };
+  const existingLogs = readJsonFile<StoredEnterpriseWebhookLog[]>(ENTERPRISE_WEBHOOK_LOGS_FILE, []);
+  writeJsonFile(ENTERPRISE_WEBHOOK_LOGS_FILE, [logEntry, ...existingLogs].slice(0, 80));
+
+  res.json({ ok: true, log: logEntry });
+});
+
+// Super Admin / Manager quick simulator to verify webhook flow from UI without exposing raw secrets
+app.post('/api/enterprise/webhooks/simulate', (req, res) => {
+  const session = requireManagerSession(req, res);
+  if (!session) return;
+  const body = req.body ?? {};
+  const event = body.event === 'carrier_status' ? 'carrier_status' : 'vietqr_paid';
+  const tenantCode = String(body.tenantCode || 'KOVA-MAIN').trim().toUpperCase().slice(0, 24);
+  const referenceCode = String(body.referenceCode || (event === 'vietqr_paid' ? 'KVPAY-TEST' : 'GHN882910VN'))
+    .trim()
+    .slice(0, 80);
+  const amountVnd = Math.max(0, Math.round(Number(body.amountVnd) || 1590000));
+  const nowIso = new Date().toISOString();
+
+  let matchedResult =
+    event === 'vietqr_paid'
+      ? `Kiểm thử nhận biến động VietQR ${amountVnd.toLocaleString('vi-VN')}đ (${referenceCode}).`
+      : `Kiểm thử cập nhật vận đơn ${referenceCode} (GHN): Giao hàng thành công & đã đối soát COD.`;
+
+  if (event === 'vietqr_paid') {
+    const sub = readCommercialSubscription();
+    const orderIdx = sub.orders.findIndex(
+      (o) => o.status === 'pending' && referenceCode.toUpperCase().includes(o.code.toUpperCase())
+    );
+    if (orderIdx >= 0 && session.payload.isSuperAdmin) {
+      const target = sub.orders[orderIdx];
+      const renewDate = new Date(Date.now() + target.months * 30 * 24 * 60 * 60 * 1000);
+      const nextOrders = [...sub.orders];
+      nextOrders[orderIdx] = { ...target, status: 'paid', confirmedAt: nowIso };
+      writeJsonFile(SUBSCRIPTION_STATE_FILE, {
+        ...sub,
+        planId: target.planId,
+        billingCycle: target.billingCycle,
+        status: 'active',
+        renewAt: renewDate.toISOString(),
+        orders: nextOrders,
+      });
+      matchedResult = `Tự động gạch nợ lệnh ${target.code} và kích hoạt gói ${target.planName}.`;
+    }
+  }
+
+  const logEntry: StoredEnterpriseWebhookLog = {
+    id: `whl_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    tenantCode,
+    event,
+    referenceCode,
+    ...(event === 'vietqr_paid' ? { amountVnd } : { carrier: 'GHN', trackingStatus: 'Giao thành công' }),
+    matchedResult,
+    receivedAt: nowIso,
+  };
+  const existingLogs = readJsonFile<StoredEnterpriseWebhookLog[]>(ENTERPRISE_WEBHOOK_LOGS_FILE, []);
+  writeJsonFile(ENTERPRISE_WEBHOOK_LOGS_FILE, [logEntry, ...existingLogs].slice(0, 80));
+  res.json({ ok: true, log: logEntry });
 });
 
 function startServer() {

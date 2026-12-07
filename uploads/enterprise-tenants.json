@@ -1,0 +1,17 @@
+[
+  {
+    "id": "tn_kova_main",
+    "tenantCode": "KOVA-MAIN",
+    "companyName": "Không gian Doanh nghiệp Chính (Production)",
+    "ownerName": "Quản trị viên Hệ thống",
+    "ownerPhone": "",
+    "ownerEmail": "",
+    "planId": "growth",
+    "status": "active",
+    "maxUsers": 35,
+    "maxBranches": 5,
+    "webhookSecret": "kvwh_ce2de9450008b34356f217a8",
+    "createdAt": "2026-12-07T08:41:40.731Z",
+    "expiresAt": "2027-12-07T08:41:40.731Z"
+  }
+]

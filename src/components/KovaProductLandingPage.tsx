@@ -42,6 +42,7 @@ export interface KovaProductLandingPageProps {
   isAuthenticated: boolean;
   onOpenLogin: () => void;
   onOpenWiki?: () => void;
+  onOpenLegal?: (tab: 'terms' | 'privacy' | 'sla') => void;
   onBackToApp?: () => void;
 }
 
@@ -794,6 +795,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
   isAuthenticated,
   onOpenLogin,
   onOpenWiki,
+  onOpenLegal,
   onBackToApp,
 }) => {
   const [activeSuite, setActiveSuite] = useState<SuiteKey>('crm');
@@ -2368,7 +2370,29 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                       </button>
 
                       <p className="text-xs text-slate-500 dark:text-slate-400 text-center">
-                        Bằng việc đăng ký, bạn đồng ý để KOVA liên hệ tư vấn triển khai. Không gửi thư rác.
+                        Bằng việc đăng ký, bạn đồng ý với{' '}
+                        {onOpenLegal ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onOpenLegal('terms')}
+                              className="underline hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+                            >
+                              Điều khoản sử dụng
+                            </button>{' '}
+                            và{' '}
+                            <button
+                              type="button"
+                              onClick={() => onOpenLegal('privacy')}
+                              className="underline hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+                            >
+                              Chính sách bảo mật
+                            </button>
+                          </>
+                        ) : (
+                          'Điều khoản sử dụng và Chính sách bảo mật'
+                        )}{' '}
+                        của KOVA. Không gửi thư rác.
                       </p>
                     </form>
                   )}
@@ -2450,6 +2474,31 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
             >
               {isAuthenticated ? 'Vào hệ thống' : 'Đăng nhập'}
             </button>
+            {onOpenLegal && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal('terms')}
+                  className="hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+                >
+                  Điều khoản
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal('privacy')}
+                  className="hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+                >
+                  Bảo mật
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal('sla')}
+                  className="hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+                >
+                  SLA 99,9%
+                </button>
+              </>
+            )}
             <span className="text-slate-400 dark:text-slate-500">© 2026 KOVA</span>
           </div>
         </div>

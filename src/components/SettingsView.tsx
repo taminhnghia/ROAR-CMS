@@ -25,6 +25,8 @@ import { WorkspaceBackupPanel } from './WorkspaceBackupPanel';
 import { ReleaseReadinessPanel } from './ReleaseReadinessPanel';
 import { TeamShiftsPermissionsPanel } from './TeamShiftsPermissionsPanel';
 import { MemberAccountsPanel } from './MemberAccountsPanel';
+import { CommercialCenterPanel } from './CommercialCenterPanel';
+import { EnterpriseGrowthSuitePanel } from './EnterpriseGrowthSuitePanel';
 import { isMemberOnlyMode } from '../utils/memberAuth';
 
 interface SettingsViewProps {
@@ -355,6 +357,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </button>
         </div>
       </section>
+
+      {/* Section 3B: Commercial Subscription, VietQR Billing & Trial Leads */}
+      <CommercialCenterPanel
+        lang={lang}
+        effectiveRole={profile.role}
+        isSuperAdmin={isSuperAdmin}
+      />
+
+      {/* Section 3C: Enterprise Rollout, Print Templates, Smart Owner Alerts & Multi-Tenant Hub */}
+      <EnterpriseGrowthSuitePanel
+        lang={lang}
+        effectiveRole={profile.role}
+        isSuperAdmin={isSuperAdmin}
+      />
 
       {/* Section 4: Member Account Management */}
       <MemberAccountsPanel

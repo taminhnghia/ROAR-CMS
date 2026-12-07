@@ -198,6 +198,11 @@ const KovaWikiGuidePage = lazy(() =>
     default: m.KovaWikiGuidePage,
   }))
 );
+const KovaLegalDocsPage = lazy(() =>
+  import('./components/KovaLegalDocsPage').then((m) => ({
+    default: m.KovaLegalDocsPage,
+  }))
+);
 
 const ViewLoadingFallback: React.FC = () => (
   <div className="min-h-[260px] flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -242,6 +247,17 @@ function KovaCRMWorkspace() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [widgetOpen, setWidgetOpen] = useState(false);
 
+  // Public Legal & Compliance Docs Mode (?legal=terms|privacy|sla | /dieu-khoan | /bao-mat | /sla)
+  const [legalTab, setLegalTab] = useState<'terms' | 'privacy' | 'sla' | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const q = (params.get('legal') || '').toLowerCase();
+    if (q === 'terms' || q === 'privacy' || q === 'sla') return q;
+    if (window.location.pathname === '/dieu-khoan') return 'terms';
+    if (window.location.pathname === '/bao-mat') return 'privacy';
+    if (window.location.pathname === '/sla') return 'sla';
+    return null;
+  });
+
   // Public Wiki User Guide Mode (?wiki=1&guide=<slug> | /huong-dan)
   const [wikiMode, setWikiMode] = useState<boolean>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -256,7 +272,14 @@ function KovaCRMWorkspace() {
   // Commercial SaaS Product Landing Page (default entry at /, plus ?landing=1 | ?product=1 | /gioi-thieu)
   const [landingMode, setLandingMode] = useState<boolean>(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('wiki') === '1' || window.location.pathname === '/huong-dan') {
+    if (
+      params.get('wiki') === '1' ||
+      Boolean(params.get('legal')) ||
+      window.location.pathname === '/huong-dan' ||
+      window.location.pathname === '/dieu-khoan' ||
+      window.location.pathname === '/bao-mat' ||
+      window.location.pathname === '/sla'
+    ) {
       return false;
     }
     if (
@@ -286,6 +309,7 @@ function KovaCRMWorkspace() {
       'hub',
       'display',
       'wiki',
+      'legal',
     ];
     if (otherPublicParams.some((key) => Boolean(params.get(key)))) {
       return false;
@@ -1282,6 +1306,44 @@ function KovaCRMWorkspace() {
     );
   }
 
+  if (legalTab) {
+    return (
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <KovaLegalDocsPage
+          initialTab={legalTab}
+          isAuthenticated={isAuthenticated}
+          onOpenLanding={() => {
+            setLegalTab(null);
+            setLandingMode(true);
+            window.history.replaceState({}, '', '/');
+          }}
+          onOpenWiki={() => {
+            setLegalTab(null);
+            setLandingMode(false);
+            setWikiInitialSlug(null);
+            setWikiMode(true);
+            window.history.replaceState({}, '', '/?wiki=1');
+          }}
+          onOpenLogin={() => {
+            setLegalTab(null);
+            setLandingMode(false);
+            setShowLoginFromLanding(true);
+            window.history.replaceState({}, '', '/?login=1');
+          }}
+          onBackToApp={
+            isAuthenticated
+              ? () => {
+                  setLegalTab(null);
+                  setLandingMode(false);
+                  window.history.replaceState({}, '', '/?app=1');
+                }
+              : undefined
+          }
+        />
+      </Suspense>
+    );
+  }
+
   if (wikiMode) {
     return (
       <Suspense fallback={<ViewLoadingFallback />}>
@@ -1329,6 +1391,11 @@ function KovaCRMWorkspace() {
             setWikiMode(true);
             window.history.replaceState({}, '', '/?wiki=1');
           }}
+          onOpenLegal={(tab) => {
+            setLandingMode(false);
+            setLegalTab(tab);
+            window.history.replaceState({}, '', `/?legal=${tab}`);
+          }}
           onBackToApp={
             isAuthenticated
               ? () => {
@@ -1362,6 +1429,11 @@ function KovaCRMWorkspace() {
               setWikiInitialSlug(null);
               setWikiMode(true);
               window.history.replaceState({}, '', '/?wiki=1');
+            }}
+            onOpenLegal={(tab) => {
+              setLandingMode(false);
+              setLegalTab(tab);
+              window.history.replaceState({}, '', `/?legal=${tab}`);
             }}
           />
           <OfflineIndicator lang={lang} />
