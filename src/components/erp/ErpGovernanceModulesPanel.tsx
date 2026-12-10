@@ -302,6 +302,8 @@ export const ErpGovernanceModulesPanel: React.FC<ErpGovernanceModulesPanelProps>
         const statusLabel: Record<ErpApprovalRecord['status'], string> = {
           pending_l1: 'Chờ duyệt Cấp 1',
           pending_l2: 'Chờ duyệt Cấp 2',
+          pending_l3: 'Chờ duyệt Cấp 3',
+          needs_revision: 'Cần điều chỉnh',
           approved: 'Đã phê duyệt',
           rejected: 'Đã từ chối',
         };

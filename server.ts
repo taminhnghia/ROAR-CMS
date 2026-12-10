@@ -1855,76 +1855,230 @@ Instructions:
 });
 
 // ============================================================================
-// NATIVE VIETNAMESE & ENGLISH NEURAL TTS (Gemini 3.8 Flash Lite TTS)
+// NATIVE VIETNAMESE & ENGLISH NEURAL TTS (Gemini Studio Free-Tier TTS)
 // ============================================================================
 
-const ttsCache = new Map<string, string>();
+const ALLOWED_TTS_VOICES = new Set(['Kore', 'Zephyr', 'Aoede', 'Puck', 'Charon', 'Fenrir']);
+const ttsCache = new Map<string, { audioBase64: string; mimeType: string; model: string; voiceName: string }>();
+let cachedTtsClientKey = '';
+let cachedTtsClient: GoogleGenAI | null = null;
+
+function getTtsAiClient(apiKey: string): GoogleGenAI {
+  if (cachedTtsClient && cachedTtsClientKey === apiKey) {
+    return cachedTtsClient;
+  }
+  cachedTtsClientKey = apiKey;
+  cachedTtsClient = new GoogleGenAI({
+    apiKey,
+    apiVersion: 'v1beta',
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+  return cachedTtsClient;
+}
+
+/**
+ * Ensures audio bytes returned by Gemini TTS are browser-playable WAV.
+ * - gemini-3.8-flash-lite-tts unary returns complete RIFF WAV (kept untouched).
+ * - Public free-tier gemini-2.5-flash-preview-tts returns raw 24kHz 16-bit mono PCM
+ *   without a RIFF header — wrap it with a standard 44-byte WAV header so every browser plays it.
+ */
+function ensurePlayableAudio(
+  base64Audio: string,
+  rawMimeType?: string
+): { audioBase64: string; mimeType: string } {
+  const mime = String(rawMimeType || '').toLowerCase();
+  const buf = Buffer.from(base64Audio, 'base64');
+
+  // Already a complete WAV file (RIFF....WAVE)
+  if (buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return { audioBase64: base64Audio, mimeType: 'audio/wav' };
+  }
+  // Already an encoded container format (MP3 / OGG / MP4)
+  if (mime.includes('mpeg') || mime.includes('mp3') || mime.includes('ogg') || mime.includes('mp4')) {
+    return { audioBase64: base64Audio, mimeType: mime.split(';')[0] || 'audio/mpeg' };
+  }
+
+  // Raw PCM (L16, 16-bit LE, mono) -> prepend 44-byte RIFF WAV header
+  const rateMatch = mime.match(/rate=(\d+)/);
+  const sampleRate = rateMatch ? Math.max(8000, Math.min(96000, Number(rateMatch[1]) || 24000)) : 24000;
+  const numChannels = 1;
+  const bitsPerSample = 16;
+  const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+  const blockAlign = numChannels * (bitsPerSample / 8);
+  const dataSize = buf.length;
+
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + dataSize, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16); // Subchunk1Size (PCM)
+  header.writeUInt16LE(1, 20); // AudioFormat (1 = PCM)
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(dataSize, 40);
+
+  return {
+    audioBase64: Buffer.concat([header, buf]).toString('base64'),
+    mimeType: 'audio/wav',
+  };
+}
+
+app.get('/api/ai/tts/status', (_req, res) => {
+  res.json({
+    configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    defaultVoiceVi: 'Kore',
+    defaultVoiceEn: 'Zephyr',
+    availableVoices: Array.from(ALLOWED_TTS_VOICES),
+  });
+});
 
 app.post('/api/ai/tts', async (req, res) => {
   try {
-    const { text = '', language = 'vi' } = req.body || {};
+    const { text = '', language = 'vi', voiceName: requestedVoice = '' } = req.body || {};
     const cleanText = String(text || '').trim().slice(0, 700);
     if (!cleanText) {
-      res.status(400).json({ error: 'Text is required for TTS.' });
+      res.status(400).json({ error: 'Text is required for TTS.', code: 'empty_text' });
       return;
     }
     const lang: 'vi' | 'en' = language === 'en' ? 'en' : 'vi';
-    const cacheKey = `${lang}::${cleanText}`;
+    const voiceName = ALLOWED_TTS_VOICES.has(String(requestedVoice))
+      ? String(requestedVoice)
+      : lang === 'vi'
+        ? 'Kore'
+        : 'Zephyr';
+
+    const cacheKey = `${lang}::${voiceName}::${cleanText}`;
     const cached = ttsCache.get(cacheKey);
     if (cached) {
-      res.json({ audioBase64: cached, mimeType: 'audio/wav', cached: true });
+      res.json({
+        audioBase64: cached.audioBase64,
+        mimeType: cached.mimeType,
+        model: cached.model,
+        voiceName: cached.voiceName,
+        cached: true,
+      });
       return;
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
-      res.status(500).json({ error: 'GEMINI_API_KEY is not configured.' });
+      res.status(503).json({
+        error: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ production.',
+        code: 'missing_api_key',
+      });
       return;
     }
-    const ttsAi = new GoogleGenAI({
-      apiKey,
-      apiVersion: 'v1beta',
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
 
-    const response = await ttsAi.models.generateContent({
-      model: 'gemini-3.8-flash-lite-tts',
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: cleanText }],
-        },
-      ],
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: lang === 'vi' ? 'Kore' : 'Zephyr' },
+    const ttsAi = getTtsAiClient(apiKey);
+    const preferredEnvModel = process.env.GEMINI_TTS_MODEL?.trim();
+    const candidateModels = Array.from(
+      new Set(
+        [
+          preferredEnvModel || '',
+          'gemini-3.8-flash-lite-tts',
+          'gemini-2.5-flash-preview-tts',
+        ].filter(Boolean)
+      )
+    );
+
+    let rawAudioData = '';
+    let rawAudioMime = 'audio/wav';
+    let usedModel = candidateModels[0];
+    let lastErr: unknown = null;
+
+    for (const modelName of candidateModels) {
+      try {
+        const response = await ttsAi.models.generateContent({
+          model: modelName,
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: cleanText }],
+            },
+          ],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName },
+              },
+            },
           },
-        },
-      },
-    });
+        });
 
-    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-    if (!base64Audio) {
-      res.status(502).json({ error: 'No audio returned from TTS model.' });
+        const audioPart = response.candidates?.[0]?.content?.parts?.find(
+          (p) => p?.inlineData?.data
+        );
+        if (audioPart?.inlineData?.data) {
+          rawAudioData = audioPart.inlineData.data;
+          rawAudioMime = audioPart.inlineData.mimeType || 'audio/wav';
+          usedModel = modelName;
+          break;
+        }
+      } catch (modelErr: unknown) {
+        lastErr = modelErr;
+        const msg = String(
+          (modelErr as { message?: string })?.message || modelErr || ''
+        ).toLowerCase();
+        // Only stop immediately on auth / quota errors; otherwise try next free-tier TTS model
+        if (msg.includes('api_key_invalid') || msg.includes('permission_denied') || msg.includes('403')) {
+          res.status(403).json({
+            error: 'GEMINI_API_KEY trên production không hợp lệ hoặc bị từ chối quyền.',
+            code: 'invalid_api_key',
+          });
+          return;
+        }
+        if (msg.includes('resource_exhausted') || msg.includes('429')) {
+          res.status(429).json({
+            error: 'Đã chạm giới hạn lượt đọc miễn phí trong phút. Vui lòng thử lại sau ít giây.',
+            code: 'quota_exceeded',
+          });
+          return;
+        }
+      }
+    }
+
+    if (!rawAudioData) {
+      console.error('AI TTS error across models:', lastErr);
+      res.status(502).json({
+        error: 'Không nhận được dữ liệu âm thanh từ dịch vụ giọng nói Studio.',
+        code: 'tts_upstream_error',
+      });
       return;
     }
 
-    if (ttsCache.size >= 24) {
+    const playable = ensurePlayableAudio(rawAudioData, rawAudioMime);
+
+    if (ttsCache.size >= 64) {
       const oldestKey = ttsCache.keys().next().value;
       if (oldestKey) ttsCache.delete(oldestKey);
     }
-    ttsCache.set(cacheKey, base64Audio);
+    ttsCache.set(cacheKey, {
+      audioBase64: playable.audioBase64,
+      mimeType: playable.mimeType,
+      model: usedModel,
+      voiceName,
+    });
 
-    res.json({ audioBase64: base64Audio, mimeType: 'audio/wav' });
+    res.json({
+      audioBase64: playable.audioBase64,
+      mimeType: playable.mimeType,
+      model: usedModel,
+      voiceName,
+      cached: false,
+    });
   } catch (err) {
     console.error('AI TTS error:', err);
-    res.status(500).json({ error: 'TTS generation failed.' });
+    res.status(500).json({ error: 'TTS generation failed.', code: 'tts_internal_error' });
   }
 });
 

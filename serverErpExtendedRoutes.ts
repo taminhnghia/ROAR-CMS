@@ -3,6 +3,9 @@ import type express from 'express';
 import type {
   ErpActivityLog,
   ErpApprovalRecord,
+  ErpApprovalStepInstance,
+  ErpApprovalWorkflowRule,
+  ErpApprovalWorkflowStep,
   ErpESignDocument,
   ErpEsgMetric,
   ErpMaintenanceEquipment,
@@ -48,6 +51,7 @@ export function getDefaultExtendedErpSlice(): Required<
   Pick<
     ErpSuiteState,
     | 'approvals'
+    | 'approvalWorkflows'
     | 'esignDocs'
     | 'maintenanceEquipment'
     | 'maintenanceRequests'
@@ -68,6 +72,79 @@ export function getDefaultExtendedErpSlice(): Required<
   const nowIso = new Date().toISOString();
 
   return {
+    approvalWorkflows: [
+      {
+        id: 'wf_expense_std',
+        code: 'QT-CP-01',
+        name: 'Quy trình Chi phí vận hành & Tạm ứng',
+        category: 'expense',
+        minAmountVnd: 0,
+        active: true,
+        autoPostJournal: false,
+        allowRequesterEdit: true,
+        description: 'Dưới 3tr duyệt 1 cấp; từ 3tr qua Kế toán trưởng; từ 15tr trình Ban Giám đốc.',
+        steps: [
+          { level: 1, stepName: 'Xác nhận Bộ phận', approverRole: 'Trưởng bộ phận', slaHours: 8, conditionMinVnd: 0, canRequestRevision: true },
+          { level: 2, stepName: 'Kiểm soát Ngân sách', approverRole: 'Kế toán trưởng', slaHours: 16, conditionMinVnd: 3_000_000, canRequestRevision: true },
+          { level: 3, stepName: 'Phê duyệt Chi tiêu lớn', approverRole: 'Ban Giám đốc', slaHours: 24, conditionMinVnd: 15_000_000, canRequestRevision: true },
+        ],
+        updatedBy: 'Ban Giám đốc',
+        updatedAt: nowIso,
+      },
+      {
+        id: 'wf_purchase_pay',
+        code: 'QT-MH-02',
+        name: 'Quy trình Mua sắm & Thanh toán NCC',
+        category: 'purchase',
+        minAmountVnd: 0,
+        active: true,
+        autoPostJournal: true,
+        allowRequesterEdit: true,
+        description: 'Kiểm tra nhu cầu mua hàng → Đối chiếu công nợ/ngân sách → Giám đốc duyệt chi & tự hạch toán Sổ cái.',
+        steps: [
+          { level: 1, stepName: 'Duyệt Nhu cầu Mua', approverRole: 'Trưởng bộ phận Vận hành', slaHours: 8, conditionMinVnd: 0, canRequestRevision: true },
+          { level: 2, stepName: 'Kiểm soát Giá & Ngân sách', approverRole: 'Kế toán trưởng', slaHours: 12, conditionMinVnd: 2_000_000, canRequestRevision: true },
+          { level: 3, stepName: 'Phê duyệt Giải ngân', approverRole: 'Ban Giám đốc', slaHours: 24, conditionMinVnd: 10_000_000, canRequestRevision: true },
+        ],
+        updatedBy: 'Ban Giám đốc',
+        updatedAt: nowIso,
+      },
+      {
+        id: 'wf_contract_b2b',
+        code: 'QT-HD-03',
+        name: 'Quy trình Hợp đồng Đại lý & Chiết khấu',
+        category: 'contract',
+        minAmountVnd: 0,
+        active: true,
+        autoPostJournal: false,
+        allowRequesterEdit: true,
+        description: 'Bắt buộc kiểm tra biên lợi nhuận & điều khoản pháp lý trước khi Tổng Giám đốc phê duyệt.',
+        steps: [
+          { level: 1, stepName: 'Thẩm định Thương mại', approverRole: 'Giám đốc Kinh doanh', slaHours: 12, conditionMinVnd: 0, canRequestRevision: true },
+          { level: 2, stepName: 'Kiểm soát Pháp chế & Tài chính', approverRole: 'Kế toán trưởng / Pháp chế', slaHours: 24, conditionMinVnd: 0, canRequestRevision: true },
+          { level: 3, stepName: 'Phê duyệt Ban hành', approverRole: 'Ban Giám đốc', slaHours: 24, conditionMinVnd: 20_000_000, canRequestRevision: true },
+        ],
+        updatedBy: 'Ban Giám đốc',
+        updatedAt: nowIso,
+      },
+      {
+        id: 'wf_general_all',
+        code: 'QT-CHUNG-04',
+        name: 'Quy trình Chuẩn Chung (Công tác / Nhân sự / Tài sản)',
+        category: 'all',
+        minAmountVnd: 0,
+        active: true,
+        autoPostJournal: false,
+        allowRequesterEdit: true,
+        description: 'Áp dụng cho các đề xuất chưa có quy trình riêng: 1 cấp dưới 5tr, 2 cấp từ 5tr trở lên.',
+        steps: [
+          { level: 1, stepName: 'Quản lý trực tiếp duyệt', approverRole: 'Trưởng bộ phận', slaHours: 8, conditionMinVnd: 0, canRequestRevision: true },
+          { level: 2, stepName: 'Ban Giám đốc phê duyệt', approverRole: 'Ban Giám đốc', slaHours: 24, conditionMinVnd: 5_000_000, canRequestRevision: true },
+        ],
+        updatedBy: 'Ban Giám đốc',
+        updatedAt: nowIso,
+      },
+    ],
     approvals: [
       {
         id: 'apr_001',
@@ -80,7 +157,15 @@ export function getDefaultExtendedErpSlice(): Required<
         neededByDate: plusDays(3),
         description: 'Phục vụ đóng gói đơn đại lý cuối tháng và kiểm kê mã vạch tự động.',
         approverLevel1: 'Trưởng bộ phận Vận hành',
-        approverLevel2: 'Ban Giám đốc',
+        approverLevel2: 'Kế toán trưởng',
+        workflowId: 'wf_purchase_pay',
+        workflowName: 'Quy trình Mua sắm & Thanh toán NCC',
+        currentStepLevel: 1,
+        revisionCount: 0,
+        steps: [
+          { level: 1, stepName: 'Duyệt Nhu cầu Mua', approverRole: 'Trưởng bộ phận Vận hành', slaHours: 8, status: 'current' },
+          { level: 2, stepName: 'Kiểm soát Giá & Ngân sách', approverRole: 'Kế toán trưởng', slaHours: 12, status: 'waiting' },
+        ],
         status: 'pending_l1',
         decisionNotes: [],
         createdAt: nowIso,
@@ -95,7 +180,14 @@ export function getDefaultExtendedErpSlice(): Required<
         amountVnd: 4_500_000,
         neededByDate: plusDays(5),
         description: 'Chi phí di chuyển, lưu trú 2 đêm và quà mẫu trưng bày đại lý.',
-        approverLevel1: 'Ban Giám đốc',
+        approverLevel1: 'Trưởng bộ phận',
+        workflowId: 'wf_general_all',
+        workflowName: 'Quy trình Chuẩn Chung (Công tác / Nhân sự / Tài sản)',
+        currentStepLevel: 1,
+        revisionCount: 0,
+        steps: [
+          { level: 1, stepName: 'Quản lý trực tiếp duyệt', approverRole: 'Trưởng bộ phận', slaHours: 8, status: 'approved', actedBy: 'Ban Giám đốc', actedAt: nowIso, note: 'Đồng ý tạm ứng, quyết toán hóa đơn trong 5 ngày sau công tác.' },
+        ],
         status: 'approved',
         decisionNotes: [
           {
@@ -441,6 +533,10 @@ export function hydrateExtendedState(raw: ErpSuiteState): ErpSuiteState {
   return {
     ...raw,
     approvals: Array.isArray(raw.approvals) ? raw.approvals : extDefaults.approvals,
+    approvalWorkflows:
+      Array.isArray(raw.approvalWorkflows) && raw.approvalWorkflows.length > 0
+        ? raw.approvalWorkflows
+        : extDefaults.approvalWorkflows,
     esignDocs: Array.isArray(raw.esignDocs) ? raw.esignDocs : extDefaults.esignDocs,
     maintenanceEquipment: Array.isArray(raw.maintenanceEquipment)
       ? raw.maintenanceEquipment
@@ -516,125 +612,108 @@ export function registerErpExtendedRoutes(app: express.Express, deps: ErpRouterD
     res.json({ state: readFullState() });
   });
 
-  // --- D12: Approvals ---
-  app.post('/api/erp/approvals', (req, res) => {
-    const session = deps.requireMemberSession(req, res);
-    if (!session) return;
-    const body = req.body ?? {};
-    const title = clampStr(body.title, 180);
-    if (!title) {
-      res.status(400).json({ error: 'Vui lòng nhập tiêu đề yêu cầu phê duyệt.' });
-      return;
+  // --- D12: Configurable Approval Workflows & Multi-Level Approvals ---
+  const VALID_APPROVAL_CATS: ErpApprovalRecord['category'][] = [
+    'expense',
+    'purchase',
+    'payment',
+    'travel',
+    'hr_promotion',
+    'contract',
+    'asset_borrow',
+  ];
+
+  const resolveApprovalSteps = (
+    state: ErpSuiteState,
+    category: ErpApprovalRecord['category'],
+    amountVnd: number,
+    explicitWorkflowId?: string,
+    customApprovers?: { l1?: string; l2?: string; l3?: string }
+  ): {
+    workflow?: ErpApprovalWorkflowRule;
+    steps: ErpApprovalStepInstance[];
+    approverLevel1: string;
+    approverLevel2?: string;
+    approverLevel3?: string;
+  } => {
+    const workflows = (state.approvalWorkflows || []).filter((w) => w.active);
+    let matched = explicitWorkflowId
+      ? workflows.find((w) => w.id === explicitWorkflowId)
+      : undefined;
+    if (!matched) {
+      matched =
+        workflows.find(
+          (w) =>
+            w.category === category &&
+            amountVnd >= (w.minAmountVnd || 0) &&
+            (w.maxAmountVnd === undefined || amountVnd <= w.maxAmountVnd)
+        ) ||
+        workflows.find(
+          (w) =>
+            w.category === 'all' &&
+            amountVnd >= (w.minAmountVnd || 0) &&
+            (w.maxAmountVnd === undefined || amountVnd <= w.maxAmountVnd)
+        ) ||
+        workflows[0];
     }
-    const validCats: ErpApprovalRecord['category'][] = [
-      'expense',
-      'purchase',
-      'payment',
-      'travel',
-      'hr_promotion',
-      'contract',
-      'asset_borrow',
-    ];
-    const category: ErpApprovalRecord['category'] = validCats.includes(body.category)
-      ? body.category
-      : 'expense';
-    const amountVnd = Math.round(clampNum(body.amountVnd, 0));
-    const state = readFullState();
-    const list = state.approvals || [];
-    const item: ErpApprovalRecord = {
-      id: uid('apr'),
-      code: `PD-${new Date().getFullYear()}-${String(list.length + 1).padStart(3, '0')}`,
-      category,
-      title,
-      requesterName: clampStr(body.requesterName, 80) || session.payload.fullName || 'Nhân viên',
-      department: clampStr(body.department, 60) || 'Vận hành',
-      amountVnd,
-      neededByDate: clampStr(body.neededByDate, 20) || new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10),
-      description: clampStr(body.description, 500),
-      approverLevel1: clampStr(body.approverLevel1, 80) || 'Quản lý trực tiếp',
-      approverLevel2: amountVnd >= 5_000_000 ? clampStr(body.approverLevel2, 80) || 'Ban Giám đốc' : undefined,
-      status: 'pending_l1',
-      decisionNotes: [],
-      createdAt: new Date().toISOString(),
+
+    const activeRuleSteps = (matched?.steps || [])
+      .filter((s, idx) => idx === 0 || amountVnd >= (s.conditionMinVnd || 0))
+      .slice(0, 3);
+
+    const steps: ErpApprovalStepInstance[] =
+      activeRuleSteps.length > 0
+        ? activeRuleSteps.map((s, idx) => {
+            const overrideRole =
+              idx === 0
+                ? customApprovers?.l1
+                : idx === 1
+                  ? customApprovers?.l2
+                  : customApprovers?.l3;
+            return {
+              level: idx + 1,
+              stepName: s.stepName || `Duyệt Cấp ${idx + 1}`,
+              approverRole: overrideRole || s.approverRole || `Cấp duyệt ${idx + 1}`,
+              slaHours: s.slaHours || 24,
+              status: idx === 0 ? 'current' : 'waiting',
+            };
+          })
+        : [
+            {
+              level: 1,
+              stepName: 'Duyệt Cấp 1',
+              approverRole: customApprovers?.l1 || 'Trưởng bộ phận',
+              slaHours: 12,
+              status: 'current',
+            },
+            ...(amountVnd >= 5_000_000
+              ? [
+                  {
+                    level: 2,
+                    stepName: 'Duyệt Cấp 2',
+                    approverRole: customApprovers?.l2 || 'Ban Giám đốc',
+                    slaHours: 24,
+                    status: 'waiting' as const,
+                  },
+                ]
+              : []),
+          ];
+
+    return {
+      workflow: matched,
+      steps,
+      approverLevel1: steps[0]?.approverRole || 'Trưởng bộ phận',
+      approverLevel2: steps[1]?.approverRole,
+      approverLevel3: steps[2]?.approverRole,
     };
-    state.approvals = [item, ...list].slice(0, 300);
-    saveFullState(state);
-    res.status(201).json({ ok: true, item, state });
-  });
+  };
 
-  app.patch('/api/erp/approvals/:id/decide', (req, res) => {
-    const session = deps.requireManagerSession(req, res);
-    if (!session) return;
-    const state = readFullState();
-    const list = state.approvals || [];
-    const idx = list.findIndex((a) => a.id === req.params.id);
-    if (idx < 0) {
-      res.status(404).json({ error: 'Không tìm thấy phiếu phê duyệt.' });
-      return;
-    }
-    const cur = list[idx];
-    const decision: 'approved' | 'rejected' = req.body?.decision === 'rejected' ? 'rejected' : 'approved';
-    const note = clampStr(req.body?.note, 300);
-    let nextStatus: ErpApprovalRecord['status'] = cur.status;
-    if (decision === 'rejected') {
-      nextStatus = 'rejected';
-    } else if (cur.status === 'pending_l1' && cur.approverLevel2) {
-      nextStatus = 'pending_l2';
-    } else {
-      nextStatus = 'approved';
-    }
-    list[idx] = {
-      ...cur,
-      status: nextStatus,
-      decisionNotes: [
-        ...cur.decisionNotes,
-        {
-          actor: session.payload.fullName || 'Quản lý',
-          decision,
-          note: note || (decision === 'approved' ? 'Đã phê duyệt.' : 'Không phê duyệt.'),
-          at: new Date().toISOString(),
-        },
-      ],
-    };
-    state.approvals = list;
-    appendActivity(
-      state,
-      'approvals',
-      cur.code,
-      session.payload.fullName || 'Quản lý',
-      decision === 'approved'
-        ? `Phê duyệt phiếu "${cur.title}" (${nextStatus === 'pending_l2' ? 'chuyển Cấp 2' : 'hoàn tất'}).`
-        : `Từ chối phiếu "${cur.title}".`
-    );
-    saveFullState(state);
-    res.json({ ok: true, item: list[idx], state });
-  });
-
-  // Cross-module ERP link: Post Approved Expense/Purchase straight to Double-Entry GL Journal
-  app.post('/api/erp/approvals/:id/post-journal', (req, res) => {
-    const session = deps.requireManagerSession(req, res);
-    if (!session) return;
-    const state = readFullState();
-    const list = state.approvals || [];
-    const idx = list.findIndex((a) => a.id === req.params.id);
-    if (idx < 0) {
-      res.status(404).json({ error: 'Không tìm thấy phiếu phê duyệt.' });
-      return;
-    }
-    const cur = list[idx];
-    if (cur.status !== 'approved') {
-      res.status(400).json({ error: 'Chỉ hạch toán sổ cái cho phiếu đã phê duyệt hoàn tất.' });
-      return;
-    }
-    if (cur.journalPosted) {
-      res.status(409).json({ error: `Phiếu ${cur.code} đã được hạch toán (${cur.journalCode}).` });
-      return;
-    }
-    if (cur.amountVnd <= 0) {
-      res.status(400).json({ error: 'Phiếu có giá trị 0 đ nên không cần ghi bút toán kế toán.' });
-      return;
-    }
-
+  const postApprovalToJournal = (
+    state: ErpSuiteState,
+    cur: ErpApprovalRecord,
+    actor: string
+  ): { updated: ErpApprovalRecord; je?: ErpSuiteState['journalEntries'][number] } => {
+    if (cur.journalPosted || cur.amountVnd <= 0) return { updated: cur };
     const debitMap: Record<ErpApprovalRecord['category'], { code: string; name: string }> = {
       purchase: { code: '152', name: 'Nguyên liệu, vật liệu' },
       payment: { code: '331', name: 'Phải trả cho người bán' },
@@ -670,19 +749,461 @@ export function registerErpExtendedRoutes(app: express.Express, deps: ErpRouterD
         },
       ],
       totalVnd: cur.amountVnd,
-      createdBy: session.payload.fullName || 'Kế toán trưởng',
+      createdBy: actor,
       createdAt: new Date().toISOString(),
     };
     state.journalEntries = [je, ...state.journalEntries].slice(0, 500);
-    list[idx] = { ...cur, journalPosted: true, journalCode: jeCode };
-    state.approvals = list;
     appendActivity(
       state,
       'accounting_gl',
       jeCode,
-      session.payload.fullName || 'Quản lý',
+      actor,
       `Tự động ghi bút toán kép Nợ ${debitAcc.code} / Có 112 (${cur.amountVnd.toLocaleString('vi-VN')} đ) từ phiếu duyệt ${cur.code}.`
     );
+    return {
+      updated: { ...cur, journalPosted: true, journalCode: jeCode },
+      je,
+    };
+  };
+
+  // --- Workflow Rule Configurator CRUD (Manager-only) ---
+  app.post('/api/erp/approval-workflows', (req, res) => {
+    const session = deps.requireManagerSession(req, res);
+    if (!session) return;
+    const body = req.body ?? {};
+    const name = clampStr(body.name, 140);
+    if (!name) {
+      res.status(400).json({ error: 'Vui lòng nhập tên quy trình phê duyệt.' });
+      return;
+    }
+    const category: ErpApprovalWorkflowRule['category'] =
+      body.category === 'all' || VALID_APPROVAL_CATS.includes(body.category)
+        ? body.category
+        : 'all';
+    const rawSteps = Array.isArray(body.steps) ? body.steps.slice(0, 3) : [];
+    const steps: ErpApprovalWorkflowStep[] =
+      rawSteps.length > 0
+        ? rawSteps.map((s: Record<string, unknown>, idx: number) => ({
+            level: idx + 1,
+            stepName: clampStr(s.stepName, 80) || `Bước duyệt Cấp ${idx + 1}`,
+            approverRole: clampStr(s.approverRole, 80) || (idx === 0 ? 'Trưởng bộ phận' : 'Ban Giám đốc'),
+            slaHours: Math.round(clampNum(s.slaHours, 1, 720)) || 24,
+            conditionMinVnd: idx === 0 ? 0 : Math.round(clampNum(s.conditionMinVnd, 0)),
+            canRequestRevision: s.canRequestRevision !== false,
+          }))
+        : [{ level: 1, stepName: 'Quản lý duyệt', approverRole: 'Trưởng bộ phận', slaHours: 12, conditionMinVnd: 0, canRequestRevision: true }];
+
+    const minAmountVnd = Math.round(clampNum(body.minAmountVnd, 0));
+    const maxAmountRaw =
+      body.maxAmountVnd !== undefined && body.maxAmountVnd !== '' && body.maxAmountVnd !== null
+        ? Math.round(clampNum(body.maxAmountVnd, minAmountVnd))
+        : undefined;
+
+    const state = readFullState();
+    const list = state.approvalWorkflows || [];
+    const actor = session.payload.fullName || 'Quản trị viên';
+    const rule: ErpApprovalWorkflowRule = {
+      id: uid('wf'),
+      code: clampStr(body.code, 24) || `QT-${String(list.length + 1).padStart(2, '0')}`,
+      name,
+      category,
+      minAmountVnd,
+      maxAmountVnd: maxAmountRaw,
+      active: body.active !== false,
+      autoPostJournal: Boolean(body.autoPostJournal),
+      allowRequesterEdit: body.allowRequesterEdit !== false,
+      description: clampStr(body.description, 320),
+      steps,
+      updatedBy: actor,
+      updatedAt: new Date().toISOString(),
+    };
+    state.approvalWorkflows = [rule, ...list].slice(0, 50);
+    appendActivity(state, 'approvals', rule.code, actor, `Tạo quy trình phê duyệt mới "${rule.name}" (${steps.length} cấp duyệt).`);
+    saveFullState(state);
+    res.status(201).json({ ok: true, rule, state });
+  });
+
+  app.patch('/api/erp/approval-workflows/:id', (req, res) => {
+    const session = deps.requireManagerSession(req, res);
+    if (!session) return;
+    const state = readFullState();
+    const list = state.approvalWorkflows || [];
+    const idx = list.findIndex((w) => w.id === req.params.id);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Không tìm thấy quy trình phê duyệt.' });
+      return;
+    }
+    const cur = list[idx];
+    const body = req.body ?? {};
+    const nextCategory: ErpApprovalWorkflowRule['category'] =
+      body.category === 'all' || VALID_APPROVAL_CATS.includes(body.category)
+        ? body.category
+        : cur.category;
+    const nextMin = body.minAmountVnd !== undefined ? Math.round(clampNum(body.minAmountVnd, 0)) : cur.minAmountVnd;
+    const nextMax =
+      body.maxAmountVnd === '' || body.maxAmountVnd === null
+        ? undefined
+        : body.maxAmountVnd !== undefined
+          ? Math.round(clampNum(body.maxAmountVnd, nextMin))
+          : cur.maxAmountVnd;
+    let nextSteps = cur.steps;
+    if (Array.isArray(body.steps) && body.steps.length > 0) {
+      nextSteps = body.steps.slice(0, 3).map((s: Record<string, unknown>, i: number) => ({
+        level: i + 1,
+        stepName: clampStr(s.stepName, 80) || `Bước duyệt Cấp ${i + 1}`,
+        approverRole: clampStr(s.approverRole, 80) || 'Quản lý trực tiếp',
+        slaHours: Math.round(clampNum(s.slaHours, 1, 720)) || 24,
+        conditionMinVnd: i === 0 ? 0 : Math.round(clampNum(s.conditionMinVnd, 0)),
+        canRequestRevision: s.canRequestRevision !== false,
+      }));
+    }
+    const actor = session.payload.fullName || 'Quản trị viên';
+    list[idx] = {
+      ...cur,
+      name: clampStr(body.name, 140) || cur.name,
+      category: nextCategory,
+      minAmountVnd: nextMin,
+      maxAmountVnd: nextMax,
+      active: body.active !== undefined ? Boolean(body.active) : cur.active,
+      autoPostJournal: body.autoPostJournal !== undefined ? Boolean(body.autoPostJournal) : cur.autoPostJournal,
+      allowRequesterEdit:
+        body.allowRequesterEdit !== undefined ? Boolean(body.allowRequesterEdit) : cur.allowRequesterEdit,
+      description: body.description !== undefined ? clampStr(body.description, 320) : cur.description,
+      steps: nextSteps,
+      updatedBy: actor,
+      updatedAt: new Date().toISOString(),
+    };
+    state.approvalWorkflows = list;
+    appendActivity(
+      state,
+      'approvals',
+      list[idx].code,
+      actor,
+      `Điều chỉnh quy trình phê duyệt "${list[idx].name}" (${list[idx].steps.length} cấp duyệt).`
+    );
+    saveFullState(state);
+    res.json({ ok: true, rule: list[idx], state });
+  });
+
+  app.delete('/api/erp/approval-workflows/:id', (req, res) => {
+    const session = deps.requireManagerSession(req, res);
+    if (!session) return;
+    const state = readFullState();
+    const list = state.approvalWorkflows || [];
+    if (list.length <= 1) {
+      res.status(400).json({ error: 'Hệ thống cần giữ lại ít nhất 1 quy trình phê duyệt chuẩn.' });
+      return;
+    }
+    const target = list.find((w) => w.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Không tìm thấy quy trình cần xóa.' });
+      return;
+    }
+    state.approvalWorkflows = list.filter((w) => w.id !== req.params.id);
+    appendActivity(
+      state,
+      'approvals',
+      target.code,
+      session.payload.fullName || 'Quản trị viên',
+      `Xóa quy trình phê duyệt "${target.name}".`
+    );
+    saveFullState(state);
+    res.json({ ok: true, state });
+  });
+
+  // --- Create Approval Request (auto-routed by active workflow rules) ---
+  app.post('/api/erp/approvals', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const body = req.body ?? {};
+    const title = clampStr(body.title, 180);
+    if (!title) {
+      res.status(400).json({ error: 'Vui lòng nhập tiêu đề yêu cầu phê duyệt.' });
+      return;
+    }
+    const category: ErpApprovalRecord['category'] = VALID_APPROVAL_CATS.includes(body.category)
+      ? body.category
+      : 'expense';
+    const amountVnd = Math.round(clampNum(body.amountVnd, 0));
+    const state = readFullState();
+    const list = state.approvals || [];
+    const resolved = resolveApprovalSteps(
+      state,
+      category,
+      amountVnd,
+      clampStr(body.workflowId, 80) || undefined,
+      {
+        l1: clampStr(body.approverLevel1, 80) || undefined,
+        l2: clampStr(body.approverLevel2, 80) || undefined,
+        l3: clampStr(body.approverLevel3, 80) || undefined,
+      }
+    );
+    const nowIso = new Date().toISOString();
+    const item: ErpApprovalRecord = {
+      id: uid('apr'),
+      code: `PD-${new Date().getFullYear()}-${String(list.length + 1).padStart(3, '0')}`,
+      category,
+      title,
+      requesterName: clampStr(body.requesterName, 80) || session.payload.fullName || 'Nhân viên',
+      department: clampStr(body.department, 60) || 'Vận hành',
+      amountVnd,
+      neededByDate: clampStr(body.neededByDate, 20) || new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10),
+      description: clampStr(body.description, 500),
+      approverLevel1: resolved.approverLevel1,
+      approverLevel2: resolved.approverLevel2,
+      approverLevel3: resolved.approverLevel3,
+      workflowId: resolved.workflow?.id,
+      workflowName: resolved.workflow?.name,
+      steps: resolved.steps,
+      currentStepLevel: 1,
+      revisionCount: 0,
+      status: 'pending_l1',
+      decisionNotes: [],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    state.approvals = [item, ...list].slice(0, 300);
+    appendActivity(
+      state,
+      'approvals',
+      item.code,
+      item.requesterName,
+      `Trình phiếu duyệt "${item.title}" theo luồng ${item.workflowName || 'Chuẩn'} (${resolved.steps.length} cấp).`
+    );
+    saveFullState(state);
+    res.status(201).json({ ok: true, item, state });
+  });
+
+  // --- Edit / Adjust Pending or Needs-Revision Approval Request & Resubmit ---
+  app.patch('/api/erp/approvals/:id', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const state = readFullState();
+    const list = state.approvals || [];
+    const idx = list.findIndex((a) => a.id === req.params.id);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Không tìm thấy phiếu phê duyệt.' });
+      return;
+    }
+    const cur = list[idx];
+    if (cur.status === 'approved' || cur.journalPosted) {
+      res.status(400).json({ error: 'Phiếu đã phê duyệt hoàn tất hoặc đã hạch toán không thể chỉnh sửa.' });
+      return;
+    }
+    const body = req.body ?? {};
+    const nextCategory: ErpApprovalRecord['category'] = VALID_APPROVAL_CATS.includes(body.category)
+      ? body.category
+      : cur.category;
+    const nextTitle = clampStr(body.title, 180) || cur.title;
+    const nextDepartment = clampStr(body.department, 60) || cur.department;
+    const nextAmount = body.amountVnd !== undefined ? Math.round(clampNum(body.amountVnd, 0)) : cur.amountVnd;
+    const nextNeeded = clampStr(body.neededByDate, 20) || cur.neededByDate;
+    const nextDesc = body.description !== undefined ? clampStr(body.description, 500) : cur.description;
+    const editReason = clampStr(body.editReason, 280);
+    const shouldResubmit = body.resubmit !== false;
+
+    const resolved = resolveApprovalSteps(
+      state,
+      nextCategory,
+      nextAmount,
+      clampStr(body.workflowId, 80) || cur.workflowId,
+      {
+        l1: clampStr(body.approverLevel1, 80) || undefined,
+        l2: clampStr(body.approverLevel2, 80) || undefined,
+        l3: clampStr(body.approverLevel3, 80) || undefined,
+      }
+    );
+    const actor = session.payload.fullName || 'Thành viên';
+    const nowIso = new Date().toISOString();
+    const nextRev = (cur.revisionCount || 0) + 1;
+
+    list[idx] = {
+      ...cur,
+      category: nextCategory,
+      title: nextTitle,
+      department: nextDepartment,
+      amountVnd: nextAmount,
+      neededByDate: nextNeeded,
+      description: nextDesc,
+      approverLevel1: resolved.approverLevel1,
+      approverLevel2: resolved.approverLevel2,
+      approverLevel3: resolved.approverLevel3,
+      workflowId: resolved.workflow?.id,
+      workflowName: resolved.workflow?.name,
+      steps: resolved.steps,
+      currentStepLevel: 1,
+      revisionCount: nextRev,
+      status: shouldResubmit ? 'pending_l1' : cur.status,
+      decisionNotes: [
+        ...cur.decisionNotes,
+        {
+          actor,
+          decision: 'edited',
+          note:
+            editReason ||
+            `Điều chỉnh nội dung phiếu lần ${nextRev} (Giá trị: ${nextAmount.toLocaleString('vi-VN')} đ) và gửi lại từ Bước 1.`,
+          at: nowIso,
+        },
+      ],
+      updatedAt: nowIso,
+    };
+    state.approvals = list;
+    appendActivity(
+      state,
+      'approvals',
+      cur.code,
+      actor,
+      `Điều chỉnh phiếu "${nextTitle}" (lần ${nextRev}) và trình lại theo ${resolved.steps.length} cấp duyệt.`
+    );
+    saveFullState(state);
+    res.json({ ok: true, item: list[idx], state });
+  });
+
+  // --- Approve / Request Revision / Reject Decision (Manager-only) ---
+  app.patch('/api/erp/approvals/:id/decide', (req, res) => {
+    const session = deps.requireManagerSession(req, res);
+    if (!session) return;
+    const state = readFullState();
+    const list = state.approvals || [];
+    const idx = list.findIndex((a) => a.id === req.params.id);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Không tìm thấy phiếu phê duyệt.' });
+      return;
+    }
+    const cur = list[idx];
+    const rawDecision = req.body?.decision;
+    const decision: 'approved' | 'rejected' | 'revision_requested' =
+      rawDecision === 'rejected'
+        ? 'rejected'
+        : rawDecision === 'revision_requested'
+          ? 'revision_requested'
+          : 'approved';
+    const note = clampStr(req.body?.note, 300);
+    const actor = session.payload.fullName || 'Quản lý';
+    const nowIso = new Date().toISOString();
+
+    const currentLevel =
+      cur.status === 'pending_l3' ? 3 : cur.status === 'pending_l2' ? 2 : 1;
+    let nextStatus: ErpApprovalRecord['status'] = cur.status;
+    let nextLevel = currentLevel;
+
+    if (decision === 'rejected') {
+      nextStatus = 'rejected';
+    } else if (decision === 'revision_requested') {
+      nextStatus = 'needs_revision';
+    } else if (cur.status === 'pending_l1' && cur.approverLevel2) {
+      nextStatus = 'pending_l2';
+      nextLevel = 2;
+    } else if (cur.status === 'pending_l2' && cur.approverLevel3) {
+      nextStatus = 'pending_l3';
+      nextLevel = 3;
+    } else {
+      nextStatus = 'approved';
+    }
+
+    const updatedSteps: ErpApprovalStepInstance[] | undefined = Array.isArray(cur.steps)
+      ? cur.steps.map((st) => {
+          if (st.level === currentLevel) {
+            return {
+              ...st,
+              status:
+                decision === 'approved'
+                  ? 'approved'
+                  : decision === 'revision_requested'
+                    ? 'revision_requested'
+                    : 'rejected',
+              actedBy: actor,
+              actedAt: nowIso,
+              note: note || undefined,
+            };
+          }
+          if (decision === 'approved' && nextStatus !== 'approved' && st.level === nextLevel) {
+            return { ...st, status: 'current' };
+          }
+          return st;
+        })
+      : undefined;
+
+    let updatedRecord: ErpApprovalRecord = {
+      ...cur,
+      status: nextStatus,
+      currentStepLevel: nextLevel,
+      steps: updatedSteps,
+      decisionNotes: [
+        ...cur.decisionNotes,
+        {
+          actor,
+          decision,
+          note:
+            note ||
+            (decision === 'approved'
+              ? `Đã phê duyệt Bước ${currentLevel}.`
+              : decision === 'revision_requested'
+                ? 'Đề nghị bổ sung thông tin và điều chỉnh phiếu trình lại.'
+                : 'Không phê duyệt.'),
+          at: nowIso,
+        },
+      ],
+      updatedAt: nowIso,
+    };
+
+    // Auto-post double-entry GL if workflow rule enables autoPostJournal upon final approval
+    if (nextStatus === 'approved' && cur.workflowId) {
+      const wf = (state.approvalWorkflows || []).find((w) => w.id === cur.workflowId);
+      if (wf?.autoPostJournal && !updatedRecord.journalPosted && updatedRecord.amountVnd > 0) {
+        updatedRecord = postApprovalToJournal(state, updatedRecord, actor).updated;
+      }
+    }
+
+    list[idx] = updatedRecord;
+    state.approvals = list;
+    appendActivity(
+      state,
+      'approvals',
+      cur.code,
+      actor,
+      decision === 'approved'
+        ? `Phê duyệt phiếu "${cur.title}" (${nextStatus === 'approved' ? 'hoàn tất' : `chuyển Cấp ${nextLevel}`}).`
+        : decision === 'revision_requested'
+          ? `Yêu cầu điều chỉnh phiếu "${cur.title}".`
+          : `Từ chối phiếu "${cur.title}".`
+    );
+    saveFullState(state);
+    res.json({ ok: true, item: list[idx], state });
+  });
+
+  // Cross-module ERP link: Post Approved Expense/Purchase straight to Double-Entry GL Journal
+  app.post('/api/erp/approvals/:id/post-journal', (req, res) => {
+    const session = deps.requireManagerSession(req, res);
+    if (!session) return;
+    const state = readFullState();
+    const list = state.approvals || [];
+    const idx = list.findIndex((a) => a.id === req.params.id);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Không tìm thấy phiếu phê duyệt.' });
+      return;
+    }
+    const cur = list[idx];
+    if (cur.status !== 'approved') {
+      res.status(400).json({ error: 'Chỉ hạch toán sổ cái cho phiếu đã phê duyệt hoàn tất.' });
+      return;
+    }
+    if (cur.journalPosted) {
+      res.status(409).json({ error: `Phiếu ${cur.code} đã được hạch toán (${cur.journalCode}).` });
+      return;
+    }
+    if (cur.amountVnd <= 0) {
+      res.status(400).json({ error: 'Phiếu có giá trị 0 đ nên không cần ghi bút toán kế toán.' });
+      return;
+    }
+
+    const { updated, je } = postApprovalToJournal(
+      state,
+      cur,
+      session.payload.fullName || 'Kế toán trưởng'
+    );
+    list[idx] = updated;
+    state.approvals = list;
     saveFullState(state);
     res.json({ ok: true, item: list[idx], journalEntry: je, state });
   });
@@ -1490,14 +2011,16 @@ export function registerErpExtendedRoutes(app: express.Express, deps: ErpRouterD
 
     state.approvals = list.map((cur) => {
       if (!idSet.has(cur.id)) return cur;
-      if (cur.status !== 'pending_l1' && cur.status !== 'pending_l2') return cur;
+      if (cur.status !== 'pending_l1' && cur.status !== 'pending_l2' && cur.status !== 'pending_l3') return cur;
       updatedCount += 1;
       const nextStatus: ErpApprovalRecord['status'] =
         decision === 'rejected'
           ? 'rejected'
           : cur.status === 'pending_l1' && cur.approverLevel2
             ? 'pending_l2'
-            : 'approved';
+            : cur.status === 'pending_l2' && cur.approverLevel3
+              ? 'pending_l3'
+              : 'approved';
       return {
         ...cur,
         status: nextStatus,

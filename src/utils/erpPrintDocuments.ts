@@ -226,8 +226,16 @@ export function printApprovalDocument(record: ErpApprovalRecord): void {
   const statusMap: Record<ErpApprovalRecord['status'], string> = {
     pending_l1: 'Chờ duyệt Cấp 1',
     pending_l2: 'Chờ duyệt Cấp 2',
+    pending_l3: 'Chờ duyệt Cấp 3',
+    needs_revision: 'Yêu cầu bổ sung / Điều chỉnh',
     approved: 'Đã phê duyệt hoàn tất',
     rejected: 'Đã từ chối',
+  };
+  const decisionLabelMap: Record<string, string> = {
+    approved: 'Phê duyệt',
+    rejected: 'Từ chối',
+    revision_requested: 'Yêu cầu điều chỉnh',
+    edited: 'Điều chỉnh & Trình lại',
   };
   const decisionRows =
     record.decisionNotes.length > 0
@@ -236,7 +244,7 @@ export function printApprovalDocument(record: ErpApprovalRecord): void {
             (n, idx) => `<tr>
               <td>Bước ${idx + 1}</td>
               <td>${esc(n.actor)}</td>
-              <td>${esc(n.decision === 'approved' ? 'Phê duyệt' : 'Từ chối')}</td>
+              <td>${esc(decisionLabelMap[n.decision] || n.decision)}</td>
               <td>${esc(n.note)}</td>
               <td>${esc(new Date(n.at).toLocaleString('vi-VN'))}</td>
             </tr>`

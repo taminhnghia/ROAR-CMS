@@ -431,7 +431,43 @@ export interface ErpSurveyRecord {
   createdAt: string;
 }
 
-// --- Gói D12: Multi-Type Approvals ---
+// --- Gói D12: Configurable Multi-Level Approvals & Revision Loop ---
+export interface ErpApprovalWorkflowStep {
+  level: number; // 1..4
+  stepName: string;
+  approverRole: string;
+  slaHours: number;
+  conditionMinVnd?: number;
+  canRequestRevision?: boolean;
+}
+
+export interface ErpApprovalWorkflowRule {
+  id: string;
+  code: string;
+  name: string;
+  category: ErpApprovalRecord['category'] | 'all';
+  minAmountVnd: number;
+  maxAmountVnd?: number;
+  active: boolean;
+  autoPostJournal: boolean;
+  allowRequesterEdit: boolean;
+  description?: string;
+  steps: ErpApprovalWorkflowStep[];
+  updatedBy?: string;
+  updatedAt: string;
+}
+
+export interface ErpApprovalStepInstance {
+  level: number;
+  stepName: string;
+  approverRole: string;
+  slaHours: number;
+  status: 'waiting' | 'current' | 'approved' | 'revision_requested' | 'rejected' | 'skipped';
+  actedBy?: string;
+  actedAt?: string;
+  note?: string;
+}
+
 export interface ErpApprovalRecord {
   id: string;
   code: string;
@@ -451,16 +487,23 @@ export interface ErpApprovalRecord {
   description: string;
   approverLevel1: string;
   approverLevel2?: string;
-  status: 'pending_l1' | 'pending_l2' | 'approved' | 'rejected';
+  approverLevel3?: string;
+  workflowId?: string;
+  workflowName?: string;
+  steps?: ErpApprovalStepInstance[];
+  currentStepLevel?: number;
+  revisionCount?: number;
+  status: 'pending_l1' | 'pending_l2' | 'pending_l3' | 'needs_revision' | 'approved' | 'rejected';
   decisionNotes: Array<{
     actor: string;
-    decision: 'approved' | 'rejected';
+    decision: 'approved' | 'rejected' | 'revision_requested' | 'edited';
     note: string;
     at: string;
   }>;
   journalPosted?: boolean;
   journalCode?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 // --- Gói D13: Electronic Signature (E-Sign) ---
@@ -1166,6 +1209,7 @@ export interface ErpSuiteState {
   surveys: ErpSurveyRecord[];
   // Extended Enterprise Modules (Gói D)
   approvals?: ErpApprovalRecord[];
+  approvalWorkflows?: ErpApprovalWorkflowRule[];
   esignDocs?: ErpESignDocument[];
   maintenanceEquipment?: ErpMaintenanceEquipment[];
   maintenanceRequests?: ErpMaintenanceRequest[];

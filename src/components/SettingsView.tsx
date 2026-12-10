@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bell,
   Globe,
@@ -20,7 +20,15 @@ import {
   generateTotpSecret,
   verifyTotpCode,
 } from '../utils/totpUtils';
-import { requestBrowserNotificationPermission } from '../utils/voiceAndPush';
+import {
+  getPreferredStudioVoice,
+  requestBrowserNotificationPermission,
+  setPreferredStudioVoice,
+  speakReminderDetailed,
+  STUDIO_VOICE_OPTIONS,
+  type StudioVoiceName,
+  type VoicePlaybackResult,
+} from '../utils/voiceAndPush';
 import { PWAInstallButton } from './PWAControls';
 import { WorkspaceBackupPanel } from './WorkspaceBackupPanel';
 import { ReleaseReadinessPanel } from './ReleaseReadinessPanel';
@@ -71,6 +79,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [pushStatus, setPushStatus] = useState<NotificationPermission>(
     typeof Notification !== 'undefined' ? Notification.permission : 'default'
   );
+  const [selectedVoice, setSelectedVoice] = useState<StudioVoiceName>(() =>
+    getPreferredStudioVoice(lang)
+  );
+  const [testingVoice, setTestingVoice] = useState(false);
+  const [voiceTestResult, setVoiceTestResult] = useState<VoicePlaybackResult | null>(null);
+
+  useEffect(() => {
+    setSelectedVoice(getPreferredStudioVoice(lang));
+    setVoiceTestResult(null);
+  }, [lang]);
 
   // Self-service password change state (for internal member / manager logins)
   const [showPwdForm, setShowPwdForm] = useState(false);
@@ -433,31 +451,121 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300">
-            <Volume2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-            <span>{t.tasks.voiceToggle}</span>
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300">
+              <Volume2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              <span>{t.tasks.voiceToggle}</span>
+            </div>
+            <button
+              onClick={() =>
+                updateUserPreferences(uid, {
+                  voiceReminderEnabled: !profile.voiceReminderEnabled,
+                })
+              }
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                profile.voiceReminderEnabled
+                  ? 'bg-emerald-600 text-white'
+                  : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {profile.voiceReminderEnabled
+                ? lang === 'vi'
+                  ? 'Đang bật'
+                  : 'Enabled'
+                : lang === 'vi'
+                  ? 'Đang tắt'
+                  : 'Disabled'}
+            </button>
           </div>
-          <button
-            onClick={() =>
-              updateUserPreferences(uid, {
-                voiceReminderEnabled: !profile.voiceReminderEnabled,
-              })
-            }
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
-              profile.voiceReminderEnabled
-                ? 'bg-emerald-600 text-white'
-                : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-            }`}
-          >
-            {profile.voiceReminderEnabled
-              ? lang === 'vi'
-                ? 'Đang bật'
-                : 'Enabled'
-              : lang === 'vi'
-                ? 'Đang tắt'
-                : 'Disabled'}
-          </button>
+
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  {lang === 'vi' ? 'Giọng đọc AI Studio (Miễn phí Free Tier)' : 'AI Studio Neural Voice (Free Tier)'}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {lang === 'vi'
+                    ? 'Tự động giải mã WAV + lưu đệm để phát chuẩn trên cả Production, Safari & Mobile.'
+                    : 'Auto WAV wrapping and audio caching for reliable playback on Production, Safari & Mobile.'}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={testingVoice}
+                onClick={async () => {
+                  setTestingVoice(true);
+                  setVoiceTestResult(null);
+                  const sample =
+                    lang === 'vi'
+                      ? 'Xin chào! Đây là giọng đọc chuẩn Studio trên hệ thống KovaCRM, sẵn sàng thông báo đơn hàng và nhắc lịch tự động.'
+                      : 'Hello! This is the KovaCRM Studio neural voice, ready for real-time order alerts and reminders.';
+                  const res = await speakReminderDetailed(sample, lang, selectedVoice);
+                  setVoiceTestResult(res);
+                  setTestingVoice(false);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+              >
+                <Volume2 className="w-3.5 h-3.5" />
+                <span>
+                  {testingVoice
+                    ? lang === 'vi'
+                      ? 'Đang tạo giọng...'
+                      : 'Generating...'
+                    : lang === 'vi'
+                      ? 'Nghe thử giọng Studio'
+                      : 'Test Studio Voice'}
+                </span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {STUDIO_VOICE_OPTIONS.map((v) => {
+                const active = selectedVoice === v.id;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedVoice(v.id);
+                      setPreferredStudioVoice(lang, v.id);
+                    }}
+                    className={`rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                      active
+                        ? 'border-blue-600 bg-blue-50/90 text-blue-900 dark:border-blue-500 dark:bg-blue-950/50 dark:text-blue-200'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">
+                      {lang === 'vi' ? v.labelVi : v.labelEn}
+                    </div>
+                    <div className="text-[11px] opacity-75 mt-0.5">
+                      {lang === 'vi' ? v.toneVi : v.toneEn}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {voiceTestResult && voiceTestResult.engine !== 'cancelled' && (
+              <div
+                className={`rounded-md border px-2.5 py-1.5 text-[11px] ${
+                  voiceTestResult.engine === 'studio'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300'
+                }`}
+              >
+                {voiceTestResult.engine === 'studio'
+                  ? lang === 'vi'
+                    ? `Đang phát giọng Studio (${voiceTestResult.voiceName || selectedVoice})${voiceTestResult.cached ? ' · phát tức thì từ bộ đệm' : ''}.`
+                    : `Playing Studio voice (${voiceTestResult.voiceName || selectedVoice})${voiceTestResult.cached ? ' · instant cache' : ''}.`
+                  : lang === 'vi'
+                    ? `Đang dùng giọng trình duyệt dự phòng (${voiceTestResult.reason || 'không kết nối được máy chủ giọng nói'}).`
+                    : `Using browser fallback voice (${voiceTestResult.reason || 'Studio voice unavailable'}).`}
+              </div>
+            )}
+          </div>
         </div>
       </section>
 

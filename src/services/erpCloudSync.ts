@@ -96,6 +96,7 @@ const SHARD_KEYS: Record<ShardName, Array<keyof ErpSuiteState>> = {
   ],
   governance: [
     'approvals',
+    'approvalWorkflows',
     'esignDocs',
     'maintenanceEquipment',
     'maintenanceRequests',
