@@ -18,6 +18,7 @@ import {
   FileSignature,
   FileSpreadsheet,
   FolderOpen,
+  Gamepad2,
   Gift,
   Globe,
   GraduationCap,
@@ -47,6 +48,7 @@ import {
   Users,
   UtensilsCrossed,
   Video,
+  Volume2,
   Warehouse,
   Wrench,
   X,
@@ -70,9 +72,11 @@ export interface ErpLauncherTarget {
     | 'operations'
     | 'automation'
     | 'reports'
+    | 'games'
     | 'settings'
     | 'erp';
   erpSubModule?: ErpSubModuleId;
+  subTab?: string;
 }
 
 interface LauncherAppItem {
@@ -118,8 +122,8 @@ const LAUNCHER_CATEGORIES: LauncherCategory[] = [
       },
       {
         id: 'enterprise_suite',
-        label: 'Điều hành Cao cấp & Kiểm soát (Enterprise)',
-        subtitle: 'Dự báo Dòng tiền 13 tuần, Khóa sổ & Hợp nhất P&L, Rebate, Chặn rủi ro, Truy xuất Lô & RBAC',
+        label: 'Kiểm soát 360°, Dự báo & Enterprise',
+        subtitle: 'Kiểm soát chéo 8 đầu mối, Dự báo What-If 90 ngày, 4 Lưu đồ sống, Hợp nhất P&L & RBAC',
         icon: Sparkles,
         iconColorClass: 'text-indigo-600 dark:text-indigo-400',
         target: { tab: 'erp', erpSubModule: 'enterprise_suite' },
@@ -153,8 +157,8 @@ const LAUNCHER_CATEGORIES: LauncherCategory[] = [
       },
       {
         id: 'approvals',
-        label: 'Phê duyệt',
-        subtitle: 'Trình duyệt chi phí, mua sắm 1–2 cấp',
+        label: 'Phê duyệt Đa cấp & Điều chỉnh',
+        subtitle: 'Trình dựng luồng duyệt 1–3 cấp tùy biến & vòng lặp Yêu cầu Điều chỉnh tại chỗ',
         icon: Stamp,
         iconColorClass: 'text-amber-600 dark:text-amber-400',
         target: { tab: 'erp', erpSubModule: 'approvals' },
@@ -545,6 +549,37 @@ const LAUNCHER_CATEGORIES: LauncherCategory[] = [
       },
     ],
   },
+  {
+    id: 'admin_utilities',
+    title: 'Quản trị Hệ thống & Tiện ích',
+    accentClass: 'text-slate-700 dark:text-slate-300',
+    apps: [
+      {
+        id: 'admin_center',
+        label: 'Quản trị Hệ thống & Phân quyền',
+        subtitle: 'Nhân sự, bảo mật 2FA, thương mại, sao lưu & phát hành',
+        icon: ShieldCheck,
+        iconColorClass: 'text-slate-700 dark:text-slate-300',
+        target: { tab: 'settings', subTab: 'members' },
+      },
+      {
+        id: 'studio_voice_settings',
+        label: 'Giọng đọc AI Studio (6 giọng)',
+        subtitle: 'Chọn và nghe thử 6 giọng Studio miễn phí chuẩn Production',
+        icon: Volume2,
+        iconColorClass: 'text-indigo-600 dark:text-indigo-400',
+        target: { tab: 'settings', subTab: 'experience' },
+      },
+      {
+        id: 'arcade_games',
+        label: 'Góc Giải Trí · 5 Mini-Games',
+        subtitle: 'Cờ Caro AI, 2048, Rắn Săn Mồi, Lật Thẻ Trí Nhớ & Phản Xạ 30s',
+        icon: Gamepad2,
+        iconColorClass: 'text-pink-600 dark:text-pink-400',
+        target: { tab: 'games' },
+      },
+    ],
+  },
 ];
 
 // Keep unused icons cleanly referenced if needed by extra shortcuts
@@ -559,8 +594,8 @@ const PRESET_DEFINITIONS: Array<{
 }> = [
   {
     id: 'all',
-    label: 'Toàn diện (Đầy đủ 23 phân hệ)',
-    desc: 'Bật toàn bộ hệ sinh thái ERP FMCG, Chuỗi bán lẻ/F&B, KDS, Loyalty, P&L Chi nhánh, Két tiền & Studio.',
+    label: 'Toàn diện (Đầy đủ 28 phân hệ)',
+    desc: 'Bật toàn bộ hệ sinh thái ERP FMCG, Kiểm soát 360°, Chuỗi bán lẻ/F&B, KDS, Loyalty, P&L Chi nhánh & Studio.',
     disabledModules: [],
   },
   {
@@ -728,7 +763,8 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
                   Kho Ứng dụng KOVA ERP
                 </h2>
                 <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
-                  6 nhóm nghiệp vụ · 42 ứng dụng đồng bộ
+                  {LAUNCHER_CATEGORIES.length} nhóm nghiệp vụ ·{' '}
+                  {LAUNCHER_CATEGORIES.reduce((sum, c) => sum + c.apps.length, 0)} ứng dụng đồng bộ
                 </p>
               </div>
             </div>
@@ -829,7 +865,7 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
               <div>
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Tùy chỉnh chi tiết 23 phân hệ ERP mở rộng
+                    Tùy chỉnh chi tiết {Object.keys(ERP_MODULE_LABELS).length} phân hệ ERP mở rộng
                   </h3>
                   <button
                     type="button"
