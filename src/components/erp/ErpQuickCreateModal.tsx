@@ -36,6 +36,7 @@ export const ERP_QUICK_CREATE_LABEL: Record<ErpSubModuleId, string> = {
   omnichannel_tax: 'Tiếp nhận Đơn Giao hàng',
   dms_franchise: 'Tạo Tuyến Bán hàng DMS',
   power_governance: 'Thêm Kỳ Khóa sổ Kế toán',
+  enterprise_suite: 'Lập Định mức Ngân sách',
   procurement_rfq: 'Tạo RFQ mua hàng',
   hrm_suite: 'Tạo Đơn nghỉ phép',
   maintenance: 'Tạo Phiếu bảo dưỡng',
@@ -80,6 +81,8 @@ const ERP_QUICK_GUIDE: Record<ErpSubModuleId, string> = {
     'Bước 1: Đặt tên tuyến bán hàng, chọn thứ trong tuần và điểm bán đầu tiên để Sales đi thị trường check-in & chốt đơn SO.',
   power_governance:
     'Bước 1: Chọn kỳ kế toán (YYYY-MM) cần quản lý khóa sổ để kiểm soát chứng từ thuế, kiểm kê và hạch toán theo tháng.',
+  enterprise_suite:
+    'Bước 1: Nhập tên bộ phận/chi nhánh và hạn mức ngân sách tháng. Hệ thống tự cảnh báo khi đạt 80% và chặn vượt 100% định mức.',
   procurement_rfq:
     'Bước 1: Nhập tên vật tư, số lượng cần mua và ít nhất 1 báo giá nhà cung cấp. Sau khi tạo có thể thêm tiếp nhiều báo giá để so sánh & chốt PO.',
   hrm_suite:
@@ -201,6 +204,10 @@ export const ErpQuickCreateModal: React.FC<ErpQuickCreateModalProps> = ({
   const [qkDmsName, setQkDmsName] = useState('');
   const [qkDmsOutlet, setQkDmsOutlet] = useState('');
   const [qkPeriodYm, setQkPeriodYm] = useState(today.slice(0, 7));
+
+  // Enterprise budget control quick create
+  const [entBudgetDept, setEntBudgetDept] = useState('Phòng Kinh doanh GT');
+  const [entBudgetLimit, setEntBudgetLimit] = useState('120000000');
 
   // HRM leave
   const [lvType, setLvType] = useState<'annual' | 'sick' | 'unpaid' | 'business_trip'>('annual');
@@ -454,6 +461,16 @@ export const ErpQuickCreateModal: React.FC<ErpQuickCreateModalProps> = ({
           period: qkPeriodYm,
           status: 'open',
           note: 'Kỳ kế toán tạo nhanh',
+        });
+        break;
+      case 'enterprise_suite':
+        await submit('/api/erp/enterprise/budgets', {
+          period: qkPeriodYm,
+          branchName: entBudgetDept.trim() || 'Chi nhánh Trung tâm',
+          costGroup: 'marketing_platform',
+          budgetLimitVnd: Math.max(1_000_000, Number(entBudgetLimit) || 100_000_000),
+          warningPct: 80,
+          hardCap: true,
         });
         break;
       case 'procurement_rfq':
@@ -1352,6 +1369,38 @@ export const ErpQuickCreateModal: React.FC<ErpQuickCreateModalProps> = ({
               onChange={(e) => setQkPeriodYm(e.target.value)}
               className="h-9.5 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
             />
+          )}
+
+          {activeSubModule === 'enterprise_suite' && (
+            <div className="space-y-2">
+              <input
+                type="text"
+                required
+                value={entBudgetDept}
+                onChange={(e) => setEntBudgetDept(e.target.value)}
+                placeholder="Chi nhánh / Bộ phận áp dụng định mức..."
+                className="h-9.5 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-950"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="month"
+                  required
+                  value={qkPeriodYm}
+                  onChange={(e) => setQkPeriodYm(e.target.value)}
+                  className="h-9.5 rounded-lg border border-slate-200 bg-white px-3 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+                />
+                <input
+                  type="number"
+                  min={1000000}
+                  step={5000000}
+                  required
+                  value={entBudgetLimit}
+                  onChange={(e) => setEntBudgetLimit(e.target.value)}
+                  placeholder="Hạn mức ngân sách (VNĐ)"
+                  className="h-9.5 rounded-lg border border-slate-200 bg-white px-3 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-950"
+                />
+              </div>
+            </div>
           )}
 
           {activeSubModule === 'procurement_rfq' && (

@@ -15,6 +15,8 @@ import { registerErpStoreOmniRoutes } from './serverErpStoreOmniRoutes.js';
 import { registerErpDmsGovRoutes } from './serverErpDmsGovRoutes.js';
 import { registerErpProcSalesProRoutes } from './serverErpProcSalesProRoutes.js';
 import { registerErpWmsAcctProRoutes } from './serverErpWmsAcctProRoutes.js';
+import { registerErpCatalogPricingRoutes } from './serverErpCatalogPricingRoutes.js';
+import { registerErpEnterpriseRoutes } from './serverErpEnterpriseRoutes.js';
 import {
   attachMeetWebSocketServer,
   registerMeetHttpRoutes,
@@ -19612,6 +19614,24 @@ registerErpProcSalesProRoutes(app, {
 });
 
 registerErpWmsAcctProRoutes(app, {
+  erpSuiteStateFile: ERP_SUITE_STATE_FILE,
+  erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+  requireManagerSession,
+});
+
+registerErpCatalogPricingRoutes(app, {
+  erpSuiteStateFile: ERP_SUITE_STATE_FILE,
+  erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+  requireManagerSession,
+});
+
+registerErpEnterpriseRoutes(app, {
   erpSuiteStateFile: ERP_SUITE_STATE_FILE,
   erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
   readJsonFile,

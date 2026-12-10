@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Scale,
   ShoppingBag,
+  Sparkles,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -38,10 +39,10 @@ import {
   ErpPurchasingProTabs,
   type PurchasingProTabId,
 } from './ErpPurchasingProTabs';
-import {
-  ErpAccountingProTabs,
-  type AccountingProTabId,
-} from './ErpAccountingProTabs';
+import { ErpPurchaseOrderFormSheet } from './ErpPurchaseOrderFormSheet';
+import { ErpAccountingProTabs, type AccountingProTabId } from './ErpAccountingProTabs';
+import { ErpClassifiedReportsTab } from './ErpClassifiedReportsTab';
+import { ErpCustomerArAgingTab } from './ErpCustomerArAgingTab';
 
 interface ErpCoreModulesPanelProps {
   activeSubModule: Extract<
@@ -50,6 +51,7 @@ interface ErpCoreModulesPanelProps {
   >;
   state: ErpSuiteState;
   onStateChange: (next: ErpSuiteState) => void;
+  onNavigateModule?: (sub: ErpSubModuleId) => void;
   isManager: boolean;
   onOpenDetail?: (target: ErpDetailTarget) => void;
 }
@@ -85,6 +87,7 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
   activeSubModule,
   state,
   onStateChange,
+  onNavigateModule,
   isManager,
   onOpenDetail,
 }) => {
@@ -126,6 +129,9 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
     | 'trial_balance'
     | 'pnl_bs'
     | 'accounts'
+    | 'cost_pnl'
+    | 'customer_aging'
+    | 'cross_audit'
     | AccountingProTabId
   >('journals');
   const [debtPayDraft, setDebtPayDraft] = useState<
@@ -142,16 +148,9 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
   const [newAccName, setNewAccName] = useState('');
   const [newAccType, setNewAccType] = useState<'asset' | 'liability' | 'equity' | 'revenue' | 'expense'>('expense');
 
-  // --- A3: Procurement RFQ & 3-Way Match states ---
-  const [procTab, setProcTab] = useState<'rfq' | PurchasingProTabId>('rfq');
-  const [rfqItem, setRfqItem] = useState('');
-  const [rfqSku, setRfqSku] = useState('');
-  const [rfqQty, setRfqQty] = useState(200);
-  const [rfqUnit, setRfqUnit] = useState('kg');
-  const [rfqV1, setRfqV1] = useState('');
-  const [rfqP1, setRfqP1] = useState(120000);
-  const [rfqV2, setRfqV2] = useState('');
-  const [rfqP2, setRfqP2] = useState(125000);
+  // --- A3: Procurement RFQ & Multi-Line PO states ---
+  const [procTab, setProcTab] = useState<'rfq' | 'purchase_detail' | PurchasingProTabId>('rfq');
+  const [creatingPo, setCreatingPo] = useState(false);
   const [matchDrafts, setMatchDrafts] = useState<
     Record<string, { receivedQty: number; vendorBillQty: number; vendorBillAmountVnd: number }>
   >({});
@@ -1106,6 +1105,21 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
               shortLabel: 'Kết chuyển & BCTC',
               count: (state.periodClosings || []).length,
             },
+            {
+              id: 'cost_pnl',
+              label: 'Phân bổ Chi phí, Lãi Lỗ P&L & Định biên',
+              shortLabel: 'Phân bổ CP & P&L',
+            },
+            {
+              id: 'customer_aging',
+              label: 'Tuổi nợ & Hạn mức Khách hàng (131)',
+              shortLabel: 'Tuổi nợ KH',
+            },
+            {
+              id: 'cross_audit',
+              label: 'Kiểm tra chéo & Đối soát Liên phân hệ',
+              shortLabel: 'Kiểm tra chéo',
+            },
           ]}
           rightSlot={
             <button
@@ -1790,6 +1804,25 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
             isManager={isManager}
           />
         )}
+
+        {(accTab === 'cost_pnl' || accTab === 'cross_audit') && (
+          <ErpClassifiedReportsTab
+            mode={accTab}
+            state={state}
+            onStateChange={onStateChange}
+            onNavigateModule={onNavigateModule}
+            onOpenDetail={onOpenDetail}
+          />
+        )}
+
+        {accTab === 'customer_aging' && (
+          <ErpCustomerArAgingTab
+            state={state}
+            onStateChange={onStateChange}
+            onNavigateModule={onNavigateModule}
+            onOpenDetail={onOpenDetail}
+          />
+        )}
       </div>
     );
   }
@@ -1801,6 +1834,15 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
     const pendingPrCount = (state.purchaseRequisitions || []).filter(
       (pr) => pr.status === 'pending' || pr.status === 'approved'
     ).length;
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const lowStockSkuCount = (state.productCatalog || []).filter((p) => {
+      if (!p.active || p.productType === 'service' || p.minStockQty <= 0) return false;
+      const validOnHand = (state.stockLots || [])
+        .filter((l) => l.sku === p.sku && l.qtyOnHand > 0 && (!l.expiryDate || l.expiryDate >= todayIso))
+        .reduce((s, l) => s + l.qtyOnHand, 0);
+      return validOnHand < p.minStockQty;
+    }).length;
 
     return (
       <div className="space-y-5">
@@ -1816,6 +1858,11 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
               label: 'Báo giá NCC (RFQ), PO & 3-Way Match',
               shortLabel: 'RFQ & PO',
               count: state.rfqs.length,
+            },
+            {
+              id: 'purchase_detail',
+              label: 'Báo cáo Chi tiết Nhập hàng Phân loại',
+              shortLabel: 'BC Nhập hàng',
             },
             {
               id: 'prs',
@@ -1843,7 +1890,17 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
           ]}
         />
 
-        {procTab !== 'rfq' && (
+        {procTab === 'purchase_detail' && (
+          <ErpClassifiedReportsTab
+            mode="purchase_detail"
+            state={state}
+            onStateChange={onStateChange}
+            onNavigateModule={onNavigateModule}
+            onOpenDetail={onOpenDetail}
+          />
+        )}
+
+        {procTab !== 'rfq' && procTab !== 'purchase_detail' && (
           <ErpPurchasingProTabs
             subTab={procTab}
             state={state}
@@ -1852,119 +1909,69 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
           />
         )}
 
-        {procTab === 'rfq' && (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-          <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center gap-2">
-              <ShoppingBag className="h-4 w-4 text-slate-500" />
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Tạo Yêu cầu Báo giá (RFQ) đa NCC
-              </h3>
-            </div>
-            <div className="mt-3 space-y-2.5">
-              <input
-                type="text"
-                value={rfqItem}
-                onChange={(e) => setRfqItem(e.target.value)}
-                placeholder="Tên vật tư / hàng cần nhập"
-                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
-              />
-              <div className="grid grid-cols-3 gap-2">
-                <input
-                  type="text"
-                  value={rfqSku}
-                  onChange={(e) => setRfqSku(e.target.value)}
-                  placeholder="Mã SKU"
-                  className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-950"
-                />
-                <input
-                  type="number"
-                  min={1}
-                  value={rfqQty}
-                  onChange={(e) => setRfqQty(Number(e.target.value) || 1)}
-                  placeholder="Số lượng"
-                  className="h-9 rounded-lg border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-950"
-                />
-                <input
-                  type="text"
-                  value={rfqUnit}
-                  onChange={(e) => setRfqUnit(e.target.value)}
-                  placeholder="ĐVT"
-                  className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-950"
-                />
-              </div>
-              <div className="border-t border-slate-200 pt-2 dark:border-slate-800">
-                <div className="mb-1 text-[11px] text-slate-500">Báo giá Nhà cung cấp 1</div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={rfqV1}
-                    onChange={(e) => setRfqV1(e.target.value)}
-                    placeholder="Tên NCC 1"
-                    className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-950"
-                  />
-                  <input
-                    type="number"
-                    value={rfqP1}
-                    onChange={(e) => setRfqP1(Number(e.target.value) || 0)}
-                    placeholder="Đơn giá (đ)"
-                    className="h-9 rounded-lg border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-950"
-                  />
-                </div>
-              </div>
-              <div>
-                <div className="mb-1 text-[11px] text-slate-500">Báo giá Nhà cung cấp 2</div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={rfqV2}
-                    onChange={(e) => setRfqV2(e.target.value)}
-                    placeholder="Tên NCC 2"
-                    className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-950"
-                  />
-                  <input
-                    type="number"
-                    value={rfqP2}
-                    onChange={(e) => setRfqP2(Number(e.target.value) || 0)}
-                    placeholder="Đơn giá (đ)"
-                    className="h-9 rounded-lg border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-950"
-                  />
-                </div>
-              </div>
+        {procTab === 'rfq' && creatingPo && (
+          <ErpPurchaseOrderFormSheet
+            state={state}
+            busy={busy}
+            onStateChange={onStateChange}
+            onCancel={() => setCreatingPo(false)}
+            onSubmit={(payload, issueImmediately) =>
+              runMutation(
+                '/api/erp/rfqs',
+                'POST',
+                payload,
+                issueImmediately
+                  ? 'Đã lập Đơn Mua hàng (PO) — tự động thông báo Kho chờ nhập & ghi Công nợ Phải trả (TK 331).'
+                  : 'Đã lưu Yêu cầu Báo giá (RFQ) đa dòng để so sánh nhà cung cấp.'
+              )
+            }
+          />
+        )}
+
+        {procTab === 'rfq' && !creatingPo && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCreatingPo(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer dark:bg-slate-100 dark:text-slate-900"
+              >
+                <ShoppingBag className="h-3.5 w-3.5" />
+                Tạo Đơn Mua hàng (PO / RFQ) chi tiết
+              </button>
               <button
                 type="button"
                 disabled={busy}
-                onClick={async () => {
-                  const quotes = [
-                    { vendorName: rfqV1, unitPriceVnd: rfqP1, leadTimeDays: 3, paymentTerms: 'Công nợ 15 ngày' },
-                    { vendorName: rfqV2, unitPriceVnd: rfqP2, leadTimeDays: 5, paymentTerms: 'Chuyển khoản' },
-                  ].filter((q) => q.vendorName.trim());
-                  const ok = await runMutation(
-                    '/api/erp/rfqs',
+                onClick={() =>
+                  runMutation(
+                    '/api/erp/purchasing/auto-replenish',
                     'POST',
-                    { itemName: rfqItem, sku: rfqSku, requestedQty: rfqQty, unit: rfqUnit, quotes },
-                    'Đã tạo phiếu so sánh báo giá RFQ.'
-                  );
-                  if (ok) {
-                    setRfqItem('');
-                    setRfqSku('');
-                    setRfqV1('');
-                    setRfqV2('');
-                  }
-                }}
-                className="h-9 w-full rounded-lg bg-slate-900 text-xs font-semibold text-white dark:bg-slate-100 dark:text-slate-900"
+                    {},
+                    'Đã tự động quét tồn tối thiểu và gom tạo Đơn Mua hàng bổ sung theo từng Nhà cung cấp.'
+                  )
+                }
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
               >
-                Tạo Phiếu RFQ
+                <Sparkles className="h-3.5 w-3.5" />
+                Tự động gom đặt Tồn tối thiểu
+                {lowStockSkuCount > 0 && (
+                  <span className="font-mono-num font-bold">({lowStockSkuCount} SKU thiếu)</span>
+                )}
               </button>
+            </div>
+            <div className="text-xs text-slate-500">
+              Tổng cộng <strong className="font-mono-num text-slate-900 dark:text-white">{state.rfqs.length}</strong> phiếu mua hàng & so sánh báo giá
             </div>
           </div>
 
-          <div className="lg:col-span-2 space-y-4">
+          <div className="space-y-4">
             {state.rfqs.map((rfq) => {
               const draft = matchDrafts[rfq.id] || {
                 receivedQty: rfq.receivedQty || rfq.poQty,
                 vendorBillQty: rfq.vendorBillQty || rfq.poQty,
-                vendorBillAmountVnd: rfq.vendorBillAmountVnd || rfq.poQty * rfq.poUnitPriceVnd,
+                vendorBillAmountVnd:
+                  rfq.vendorBillAmountVnd || rfq.totalVnd || rfq.poQty * rfq.poUnitPriceVnd,
               };
               const minPrice = rfq.quotes.length
                 ? Math.min(...rfq.quotes.map((q) => q.unitPriceVnd))
@@ -1973,7 +1980,7 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
               return (
                 <div
                   key={rfq.id}
-                  className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+                  className="rounded-lg border border-slate-200 bg-white p-4 transition-colors hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
@@ -1981,20 +1988,35 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => onOpenDetail?.({ type: 'rfq', id: rfq.id })}
-                          className="inline-flex items-center gap-1 font-mono-num font-semibold text-slate-700 hover:underline cursor-pointer dark:text-slate-200"
+                          className="inline-flex items-center gap-1 font-mono-num font-bold text-slate-900 underline decoration-slate-300 underline-offset-2 hover:text-sky-700 cursor-pointer dark:text-slate-100 dark:hover:text-sky-400"
                         >
                           {rfq.code} · {rfq.sku}
                           <ExternalLink className="h-3 w-3 opacity-60" />
                         </button>
                         {rfq.warehouseTransferCode && (
-                          <span className="font-mono-num text-[11px] font-semibold text-sky-700 dark:text-sky-400">
-                            · Báo Kho nhập: {rfq.warehouseTransferCode}
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const matchedTr = (state.warehouseTransfers || []).find(
+                                (t) => t.code === rfq.warehouseTransferCode
+                              );
+                              if (matchedTr && onOpenDetail) {
+                                onOpenDetail({ type: 'transfer', id: matchedTr.id });
+                              }
+                            }}
+                            className="font-mono-num text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer dark:text-sky-400"
+                          >
+                            · Phiếu Kho nhập: {rfq.warehouseTransferCode}
+                          </button>
                         )}
                         {rfq.apCode && (
-                          <span className="font-mono-num text-[11px] font-semibold text-indigo-700 dark:text-indigo-400">
+                          <button
+                            type="button"
+                            onClick={() => onNavigateModule?.('accounting_gl')}
+                            className="font-mono-num text-[11px] font-semibold text-indigo-700 hover:underline cursor-pointer dark:text-indigo-400"
+                          >
                             · Công nợ 331: {rfq.apCode}
-                          </span>
+                          </button>
                         )}
                         {rfq.approvalCode && (
                           <span className="font-mono-num text-[11px] font-semibold text-amber-700 dark:text-amber-400">
@@ -2002,16 +2024,45 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
                           </span>
                         )}
                         {rfq.journalCode && (
-                          <span className="font-mono-num text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                          <button
+                            type="button"
+                            onClick={() => onNavigateModule?.('accounting_gl')}
+                            className="font-mono-num text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer dark:text-emerald-400"
+                          >
                             · Sổ cái: {rfq.journalCode}
-                          </span>
+                          </button>
                         )}
                       </div>
                       <h4 className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
                         {rfq.itemName} ({rfq.requestedQty.toLocaleString('vi-VN')} {rfq.unit})
                       </h4>
+                      {(rfq.warehouseName || rfq.expectedDate || rfq.buyerName) && (
+                        <div className="mt-0.5 text-[11px] text-slate-500">
+                          {rfq.warehouseName ? `Kho nhận: ${rfq.warehouseName}` : ''}
+                          {rfq.expectedDate ? ` · Giao dự kiến: ${rfq.expectedDate}` : ''}
+                          {rfq.buyerName ? ` · Phụ trách: ${rfq.buyerName}` : ''}
+                          {rfq.totalVnd ? ` · Tổng PO: ${fmtVnd(rfq.totalVnd)}` : ''}
+                        </div>
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          runMutation(
+                            `/api/erp/rfqs/${rfq.id}/duplicate`,
+                            'POST',
+                            {},
+                            `Đã nhân bản nhanh đơn mua hàng ${rfq.code} thành phiếu RFQ mới.`
+                          )
+                        }
+                        title={`Nhân bản ${rfq.code}`}
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        <Copy className="h-3 w-3" />
+                        Nhân bản
+                      </button>
                       <button
                         type="button"
                         onClick={() => printPurchaseOrderDocument(rfq)}

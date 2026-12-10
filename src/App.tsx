@@ -953,51 +953,156 @@ function KovaCRMWorkspace() {
       label: string;
       icon: React.ComponentType<{ className?: string }>;
       roles: RoleWorkspaceMode[];
+      iconColor: string;
+      activeClass: string;
     };
-    const allSections: Array<{ id: string; title: string; items: NavItemDef[] }> = [
+    const allSections: Array<{
+      id: string;
+      title: string;
+      titleColor: string;
+      items: NavItemDef[];
+    }> = [
       {
         id: 'crm',
         title: lang === 'vi' ? 'I. Bán hàng & Chăm sóc' : 'I. Sales & CRM',
+        titleColor: 'text-blue-600 dark:text-blue-400',
         items: [
-          { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard, roles: ['all', 'sales', 'warehouse', 'accounting'] },
-          { id: 'leads', label: t.nav.leads, icon: Users, roles: ['all', 'sales'] },
-          { id: 'inbox', label: lang === 'vi' ? 'Hộp thư Đa kênh' : 'Omnichannel Inbox', icon: Inbox, roles: ['all', 'sales'] },
-          { id: 'tasks', label: t.nav.tasks, icon: CalendarClock, roles: ['all', 'sales', 'warehouse', 'accounting'] },
+          {
+            id: 'dashboard',
+            label: t.nav.dashboard,
+            icon: LayoutDashboard,
+            roles: ['all', 'sales', 'warehouse', 'accounting'],
+            iconColor: 'text-blue-500 dark:text-blue-400',
+            activeClass: 'bg-blue-50 text-blue-700 font-semibold dark:bg-blue-950/60 dark:text-blue-300',
+          },
+          {
+            id: 'leads',
+            label: t.nav.leads,
+            icon: Users,
+            roles: ['all', 'sales'],
+            iconColor: 'text-sky-500 dark:text-sky-400',
+            activeClass: 'bg-sky-50 text-sky-700 font-semibold dark:bg-sky-950/60 dark:text-sky-300',
+          },
+          {
+            id: 'inbox',
+            label: lang === 'vi' ? 'Hộp thư Đa kênh' : 'Omnichannel Inbox',
+            icon: Inbox,
+            roles: ['all', 'sales'],
+            iconColor: 'text-cyan-600 dark:text-cyan-400',
+            activeClass: 'bg-cyan-50 text-cyan-700 font-semibold dark:bg-cyan-950/60 dark:text-cyan-300',
+          },
+          {
+            id: 'tasks',
+            label: t.nav.tasks,
+            icon: CalendarClock,
+            roles: ['all', 'sales', 'warehouse', 'accounting'],
+            iconColor: 'text-indigo-500 dark:text-indigo-400',
+            activeClass: 'bg-indigo-50 text-indigo-700 font-semibold dark:bg-indigo-950/60 dark:text-indigo-300',
+          },
         ],
       },
       {
         id: 'commerce',
         title: lang === 'vi' ? 'II. Bán lẻ, Đơn & Tài chính' : 'II. POS, Orders & Finance',
+        titleColor: 'text-emerald-600 dark:text-emerald-400',
         items: [
-          { id: 'pos', label: lang === 'vi' ? 'Bán hàng tại Quầy & Mã vạch' : 'Retail POS', icon: ShoppingCart, roles: ['all', 'sales', 'warehouse'] },
-          { id: 'orders', label: lang === 'vi' ? 'Đơn hàng, Giao thu & HĐĐT' : 'Orders, COD & Finance', icon: ShoppingBag, roles: ['all', 'sales', 'warehouse', 'accounting'] },
+          {
+            id: 'pos',
+            label: lang === 'vi' ? 'Bán hàng tại Quầy & Mã vạch' : 'Retail POS',
+            icon: ShoppingCart,
+            roles: ['all', 'sales', 'warehouse'],
+            iconColor: 'text-emerald-600 dark:text-emerald-400',
+            activeClass: 'bg-emerald-50 text-emerald-700 font-semibold dark:bg-emerald-950/60 dark:text-emerald-300',
+          },
+          {
+            id: 'orders',
+            label: lang === 'vi' ? 'Đơn hàng, Giao thu & HĐĐT' : 'Orders, COD & Finance',
+            icon: ShoppingBag,
+            roles: ['all', 'sales', 'warehouse', 'accounting'],
+            iconColor: 'text-teal-600 dark:text-teal-400',
+            activeClass: 'bg-teal-50 text-teal-700 font-semibold dark:bg-teal-950/60 dark:text-teal-300',
+          },
         ],
       },
       {
         id: 'growth',
         title: lang === 'vi' ? 'III. Tăng trưởng & Tổng đài' : 'III. Growth & VoIP',
+        titleColor: 'text-violet-600 dark:text-violet-400',
         items: [
-          { id: 'campaigns', label: t.nav.campaigns, icon: MessageSquareText, roles: ['all', 'sales'] },
-          { id: 'automation', label: lang === 'vi' ? 'Zalo, Tổng đài & Tự động hóa' : 'Zalo/VoIP & Automation', icon: Zap, roles: ['all', 'sales'] },
+          {
+            id: 'campaigns',
+            label: t.nav.campaigns,
+            icon: MessageSquareText,
+            roles: ['all', 'sales'],
+            iconColor: 'text-violet-500 dark:text-violet-400',
+            activeClass: 'bg-violet-50 text-violet-700 font-semibold dark:bg-violet-950/60 dark:text-violet-300',
+          },
+          {
+            id: 'automation',
+            label: lang === 'vi' ? 'Zalo, Tổng đài & Tự động hóa' : 'Zalo/VoIP & Automation',
+            icon: Zap,
+            roles: ['all', 'sales'],
+            iconColor: 'text-purple-500 dark:text-purple-400',
+            activeClass: 'bg-purple-50 text-purple-700 font-semibold dark:bg-purple-950/60 dark:text-purple-300',
+          },
         ],
       },
       {
         id: 'erp',
         title: lang === 'vi' ? 'IV. Kho vận & ERP Doanh nghiệp' : 'IV. Warehouse & ERP Suite',
+        titleColor: 'text-amber-600 dark:text-amber-400',
         items: [
-          { id: 'inventory', label: lang === 'vi' ? 'Kho & Đa chi nhánh' : 'Inventory & Branches', icon: Boxes, roles: ['all', 'warehouse', 'accounting'] },
-          { id: 'operations', label: lang === 'vi' ? 'Đội ngũ Bán hàng & Vận hành' : 'Teams & Operations', icon: Briefcase, roles: ['all', 'sales', 'warehouse', 'accounting'] },
-          { id: 'erp', label: lang === 'vi' ? 'Trung tâm ERP Doanh nghiệp' : 'Enterprise ERP Suite', icon: LayoutGrid, roles: ['all', 'sales', 'warehouse', 'accounting'] },
+          {
+            id: 'inventory',
+            label: lang === 'vi' ? 'Kho & Đa chi nhánh' : 'Inventory & Branches',
+            icon: Boxes,
+            roles: ['all', 'warehouse', 'accounting'],
+            iconColor: 'text-amber-600 dark:text-amber-400',
+            activeClass: 'bg-amber-50 text-amber-800 font-semibold dark:bg-amber-950/60 dark:text-amber-300',
+          },
+          {
+            id: 'operations',
+            label: lang === 'vi' ? 'Đội ngũ Bán hàng & Vận hành' : 'Teams & Operations',
+            icon: Briefcase,
+            roles: ['all', 'sales', 'warehouse', 'accounting'],
+            iconColor: 'text-orange-500 dark:text-orange-400',
+            activeClass: 'bg-orange-50 text-orange-700 font-semibold dark:bg-orange-950/60 dark:text-orange-300',
+          },
+          {
+            id: 'erp',
+            label: lang === 'vi' ? 'Trung tâm ERP Doanh nghiệp' : 'Enterprise ERP Suite',
+            icon: LayoutGrid,
+            roles: ['all', 'sales', 'warehouse', 'accounting'],
+            iconColor: 'text-indigo-600 dark:text-indigo-400',
+            activeClass: 'bg-indigo-600 text-white font-semibold dark:bg-indigo-500 dark:text-white',
+          },
         ],
       },
       {
         id: 'admin',
         title: lang === 'vi' ? 'V. Báo cáo & Hệ thống' : 'V. Analytics & System',
+        titleColor: 'text-rose-600 dark:text-rose-400',
         items: [
           ...(canViewReportsTab
-            ? [{ id: 'reports' as NavTab, label: t.nav.reports, icon: BarChart3, roles: ['all', 'accounting'] as RoleWorkspaceMode[] }]
+            ? [
+                {
+                  id: 'reports' as NavTab,
+                  label: t.nav.reports,
+                  icon: BarChart3,
+                  roles: ['all', 'accounting'] as RoleWorkspaceMode[],
+                  iconColor: 'text-rose-500 dark:text-rose-400',
+                  activeClass: 'bg-rose-50 text-rose-700 font-semibold dark:bg-rose-950/60 dark:text-rose-300',
+                },
+              ]
             : []),
-          { id: 'settings', label: t.nav.settings, icon: Settings, roles: ['all', 'sales', 'warehouse', 'accounting'] },
+          {
+            id: 'settings',
+            label: t.nav.settings,
+            icon: Settings,
+            roles: ['all', 'sales', 'warehouse', 'accounting'],
+            iconColor: 'text-slate-500 dark:text-slate-400',
+            activeClass: 'bg-slate-200/80 text-slate-900 font-semibold dark:bg-slate-800 dark:text-white',
+          },
         ],
       },
     ];
@@ -1591,10 +1696,10 @@ function KovaCRMWorkspace() {
           <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
             {(
               [
-                { id: 'all', vi: 'Tất cả', en: 'All' },
-                { id: 'sales', vi: 'Bán hàng', en: 'Sales' },
-                { id: 'warehouse', vi: 'Kho', en: 'Stock' },
-                { id: 'accounting', vi: 'Kế toán', en: 'Fin' },
+                { id: 'all', vi: 'Tất cả', en: 'All', activeStyle: 'bg-indigo-600 text-white shadow-xs dark:bg-indigo-500' },
+                { id: 'sales', vi: 'Bán hàng', en: 'Sales', activeStyle: 'bg-blue-600 text-white shadow-xs dark:bg-blue-500' },
+                { id: 'warehouse', vi: 'Kho', en: 'Stock', activeStyle: 'bg-amber-600 text-white shadow-xs dark:bg-amber-500 dark:text-slate-950' },
+                { id: 'accounting', vi: 'Kế toán', en: 'Fin', activeStyle: 'bg-emerald-600 text-white shadow-xs dark:bg-emerald-500' },
               ] as const
             ).map((m) => (
               <button
@@ -1603,7 +1708,7 @@ function KovaCRMWorkspace() {
                 onClick={() => setWorkspaceMode(m.id)}
                 className={`py-1 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
                   workspaceMode === m.id
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                    ? m.activeStyle
                     : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
                 }`}
               >
@@ -1616,7 +1721,7 @@ function KovaCRMWorkspace() {
         <nav className="flex-1 px-3 py-3 space-y-4 overflow-y-auto no-scrollbar">
           {navSections.map((section) => (
             <div key={section.id} className="space-y-1">
-              <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              <div className={`px-3 text-[10px] font-bold uppercase tracking-wider ${section.titleColor}`}>
                 {section.title}
               </div>
               {section.items.map((item) => {
@@ -1628,11 +1733,15 @@ function KovaCRMWorkspace() {
                     onClick={() => setActiveTab(item.id)}
                     className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                       active
-                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
-                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white'
+                        ? item.activeClass
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
-                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-blue-600 dark:text-blue-400' : ''}`} />
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        active && item.id === 'erp' ? 'text-white' : item.iconColor
+                      }`}
+                    />
                     <span className="truncate">{item.label}</span>
                   </button>
                 );
@@ -1757,10 +1866,10 @@ function KovaCRMWorkspace() {
               <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                 {(
                   [
-                    { id: 'all', vi: 'Tất cả', en: 'All' },
-                    { id: 'sales', vi: 'Bán hàng', en: 'Sales' },
-                    { id: 'warehouse', vi: 'Kho', en: 'Stock' },
-                    { id: 'accounting', vi: 'Kế toán', en: 'Fin' },
+                    { id: 'all', vi: 'Tất cả', en: 'All', activeStyle: 'bg-indigo-600 text-white shadow-xs dark:bg-indigo-500' },
+                    { id: 'sales', vi: 'Bán hàng', en: 'Sales', activeStyle: 'bg-blue-600 text-white shadow-xs dark:bg-blue-500' },
+                    { id: 'warehouse', vi: 'Kho', en: 'Stock', activeStyle: 'bg-amber-600 text-white shadow-xs dark:bg-amber-500 dark:text-slate-950' },
+                    { id: 'accounting', vi: 'Kế toán', en: 'Fin', activeStyle: 'bg-emerald-600 text-white shadow-xs dark:bg-emerald-500' },
                   ] as const
                 ).map((m) => (
                   <button
@@ -1768,9 +1877,7 @@ function KovaCRMWorkspace() {
                     type="button"
                     onClick={() => setWorkspaceMode(m.id)}
                     className={`py-1.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
-                      workspaceMode === m.id
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                        : 'text-slate-500'
+                      workspaceMode === m.id ? m.activeStyle : 'text-slate-500'
                     }`}
                   >
                     {lang === 'vi' ? m.vi : m.en}
@@ -1782,7 +1889,7 @@ function KovaCRMWorkspace() {
             <nav className="flex-1 p-3 space-y-3.5 overflow-y-auto no-scrollbar">
               {navSections.map((section) => (
                 <div key={section.id} className="space-y-1">
-                  <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  <div className={`px-3 text-[10px] font-bold uppercase tracking-wider ${section.titleColor}`}>
                     {section.title}
                   </div>
                   {section.items.map((item) => {
@@ -1797,13 +1904,13 @@ function KovaCRMWorkspace() {
                         }}
                         className={`w-full min-h-[42px] flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm font-medium transition-colors active:scale-[0.98] cursor-pointer ${
                           active
-                            ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                            ? item.activeClass
                             : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
                         }`}
                       >
                         <Icon
                           className={`w-4 h-4 shrink-0 ${
-                            active ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'
+                            active && item.id === 'erp' ? 'text-white' : item.iconColor
                           }`}
                         />
                         <span className="truncate">{item.label}</span>
@@ -1956,7 +2063,7 @@ function KovaCRMWorkspace() {
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
         {/* Top Workspace Header */}
-        <header className="sticky top-0 z-30 h-14 md:h-16 pt-safe bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 md:px-6 flex items-center justify-between gap-2 sm:gap-4">
+        <header className="sticky top-0 z-30 h-14 md:h-16 pt-safe bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 md:px-6 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               onClick={() => setMobileMenuOpen(true)}
@@ -1972,9 +2079,9 @@ function KovaCRMWorkspace() {
                 referrerPolicy="no-referrer"
                 className="w-6 h-6 rounded-md object-contain shrink-0 lg:hidden"
               />
-              <span className="hidden sm:inline font-semibold text-slate-500 dark:text-slate-400">KOVA</span>
+              <span className="hidden sm:inline font-bold text-indigo-600 dark:text-indigo-400">KOVA</span>
               <span className="hidden sm:inline text-slate-300 dark:text-slate-700">/</span>
-              <span className="font-semibold sm:font-medium text-slate-900 dark:text-white truncate">
+              <span className="font-semibold text-slate-900 dark:text-white truncate">
                 {activeNavLabel}
               </span>
             </div>
@@ -1984,7 +2091,7 @@ function KovaCRMWorkspace() {
             <button
               type="button"
               onClick={() => setErpLauncherOpen(true)}
-              className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
+              className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/90 dark:bg-indigo-950/60 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950 whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
               title="Danh mục Ứng dụng KOVA ERP (8 nhóm)"
               aria-label="Ứng dụng ERP"
             >
@@ -2010,7 +2117,7 @@ function KovaCRMWorkspace() {
             <button
               type="button"
               onClick={() => setTvWarRoomOpen(true)}
-              className="hidden sm:inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-900 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-white hover:opacity-90 whitespace-nowrap cursor-pointer"
+              className="hidden sm:inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-300/70 dark:border-amber-700/70 bg-slate-900 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-amber-200 hover:opacity-90 whitespace-nowrap cursor-pointer"
               title={lang === 'vi' ? 'Màn hình điều hành trực tiếp' : 'Live TV War-Room'}
             >
               <Tv className="w-3.5 h-3.5 text-amber-400" />
@@ -2022,7 +2129,7 @@ function KovaCRMWorkspace() {
             <button
               type="button"
               onClick={() => setCustomerLookupOpen(true)}
-              className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-blue-200 dark:border-blue-800/70 bg-blue-50/80 dark:bg-blue-950/40 px-2.5 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/60 whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
+              className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-sky-200 dark:border-sky-800/70 bg-sky-50/90 dark:bg-sky-950/45 px-2.5 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-950/70 whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
               title="Tìm kiếm & thêm khách hàng từ Zalo, Facebook, SĐT"
               aria-label="Tìm và thêm khách hàng"
             >
@@ -2035,13 +2142,13 @@ function KovaCRMWorkspace() {
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
+              className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
               title="Ctrl+K"
               aria-label={lang === 'vi' ? 'Tìm nhanh' : 'Search'}
             >
-              <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-500" />
               <span className="hidden md:inline">{lang === 'vi' ? 'Tìm nhanh' : 'Search'}</span>
-              <kbd className="hidden md:inline font-mono-num text-[10px] text-slate-400 border border-slate-200 dark:border-slate-700 rounded px-1">
+              <kbd className="hidden md:inline font-mono-num text-[10px] text-slate-500 border border-slate-200 dark:border-slate-700 rounded px-1">
                 Ctrl+K
               </kbd>
             </button>
@@ -2052,10 +2159,10 @@ function KovaCRMWorkspace() {
 
             <button
               onClick={() => setWidgetOpen((v) => !v)}
-              className={`hidden sm:inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap active:scale-95 cursor-pointer ${
+              className={`hidden sm:inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap active:scale-95 cursor-pointer ${
                 widgetOpen
-                  ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
-                  : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'border-violet-600 bg-violet-600 text-white dark:border-violet-500 dark:bg-violet-500'
+                  : 'border-violet-200 dark:border-violet-800/70 bg-violet-50/75 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-950/70'
               }`}
               title={t.common.quickTasks}
               aria-label={t.common.quickTasks}
@@ -2079,8 +2186,8 @@ function KovaCRMWorkspace() {
               onClick={() => setPrivacyBlur((v) => !v)}
               className={`hidden sm:inline-flex items-center justify-center p-2 rounded-lg border transition-colors cursor-pointer ${
                 privacyBlur
-                  ? 'border-amber-400 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
-                  : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'border-amber-500 bg-amber-500 text-white dark:border-amber-500 dark:bg-amber-500 dark:text-slate-950'
+                  : 'border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/35 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/60'
               }`}
               title={
                 privacyBlur
@@ -2095,7 +2202,7 @@ function KovaCRMWorkspace() {
             <button
               type="button"
               onClick={() => setScreenLocked(true)}
-              className="hidden sm:inline-flex items-center justify-center p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="hidden sm:inline-flex items-center justify-center p-2 rounded-lg border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/35 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60 cursor-pointer"
               title="Khóa nhanh màn hình bằng mã số 4 chữ số (Alt+L)"
               aria-label="Khóa nhanh màn hình"
             >

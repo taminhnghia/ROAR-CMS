@@ -1133,16 +1133,73 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
     res.status(201).json({ ok: true, entry: je, state });
   });
 
-  // --- Gói A3: Procurement RFQ & 3-Way Match ---
+  // --- Gói A3: Procurement RFQ & Multi-Line Purchase Order (PO) ---
   app.post('/api/erp/rfqs', (req, res) => {
     const session = deps.requireMemberSession(req, res);
     if (!session) return;
     const body = req.body ?? {};
-    const itemName = clampStr(body.itemName, 140);
-    if (!itemName) {
-      res.status(400).json({ error: 'Vui lòng nhập tên hàng hóa / vật tư cần gọi báo giá (RFQ).' });
+    const state = readState();
+
+    const rawLines = Array.isArray(body.lines) ? (body.lines as Record<string, unknown>[]) : [];
+    const parsedLines = rawLines
+      .slice(0, 40)
+      .map((l, i) => {
+        const sku = clampStr(l.sku, 40).toUpperCase() || `VT-${i + 1}`;
+        const productName = clampStr(l.productName, 140);
+        const unit = clampStr(l.unit, 20) || 'cái';
+        const qty = Math.round(clampNum(l.qty, 1, 10_000_000));
+        const unitPriceVnd = Math.round(clampNum(l.unitPriceVnd, 0));
+        const contractPriceVnd = l.contractPriceVnd ? Math.round(clampNum(l.contractPriceVnd, 0)) : undefined;
+        return {
+          id: uid(`pol${i}`),
+          sku,
+          productName,
+          unit,
+          qty,
+          unitPriceVnd,
+          lineTotalVnd: qty * unitPriceVnd,
+          contractPriceVnd,
+          note: clampStr(l.note, 160) || undefined,
+        };
+      })
+      .filter((l) => Boolean(l.productName) && l.qty > 0);
+
+    const fallbackItemName = clampStr(body.itemName, 140);
+    if (parsedLines.length === 0 && !fallbackItemName) {
+      res.status(400).json({ error: 'Vui lòng nhập ít nhất 1 dòng hàng hóa / vật tư cần mua.' });
       return;
     }
+
+    const vendorName = clampStr(body.vendorName, 120);
+    const paymentTerms = clampStr(body.paymentTerms, 60) || 'net_15';
+    const expectedDate =
+      clampStr(body.expectedDate, 20) ||
+      new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10);
+    const vatRatePct = clampNum(body.vatRatePct, 0, 20);
+    const buyerName = clampStr(body.buyerName, 80) || session.payload.fullName || 'Bộ phận Mua hàng';
+    const referenceCode = clampStr(body.referenceCode, 60) || undefined;
+    const note = clampStr(body.note, 320) || undefined;
+
+    const wh =
+      (body.warehouseId && (state.warehouses || []).find((w) => w.id === String(body.warehouseId))) ||
+      (state.warehouses || [])[0] || {
+        id: 'wh_dc_hcm',
+        name: 'Kho Tổng Trung tâm (DC TP.HCM)',
+      };
+
+    const totalQty =
+      parsedLines.length > 0
+        ? parsedLines.reduce((s, l) => s + l.qty, 0)
+        : Math.round(clampNum(body.requestedQty, 1, 10_000_000));
+    const subtotalVnd =
+      parsedLines.length > 0
+        ? parsedLines.reduce((s, l) => s + l.lineTotalVnd, 0)
+        : 0;
+    const taxVnd = Math.round(subtotalVnd * (vatRatePct / 100));
+    const totalVnd = subtotalVnd + taxVnd;
+    const weightedUnitPrice =
+      parsedLines.length > 0 && totalQty > 0 ? Math.round(subtotalVnd / totalQty) : 0;
+
     const rawQuotes = Array.isArray(body.quotes) ? body.quotes : [];
     const quotes = (rawQuotes as Record<string, unknown>[])
       .slice(0, 10)
@@ -1150,31 +1207,127 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
         id: uid(`q${i}`),
         vendorName: clampStr(q.vendorName, 100),
         unitPriceVnd: Math.round(clampNum(q.unitPriceVnd, 0)),
-        leadTimeDays: Math.round(clampNum(q.leadTimeDays, 1, 365)),
-        paymentTerms: clampStr(q.paymentTerms, 60) || 'Chuyển khoản',
+        leadTimeDays: Math.round(clampNum(q.leadTimeDays, 1, 365)) || 3,
+        paymentTerms: clampStr(q.paymentTerms, 60) || paymentTerms,
         selected: false,
       }))
       .filter((q: { vendorName: string; unitPriceVnd: number }) => Boolean(q.vendorName) && q.unitPriceVnd > 0);
 
-    const requestedQty = Math.round(clampNum(body.requestedQty, 1, 10_000_000));
-    const state = readState();
+    const autoIssuePo = body.autoIssuePo === true && Boolean(vendorName);
+    if (vendorName && !quotes.some((q) => q.vendorName.toLowerCase() === vendorName.toLowerCase())) {
+      quotes.unshift({
+        id: uid('qmain'),
+        vendorName,
+        unitPriceVnd: weightedUnitPrice || Math.round(clampNum(body.poUnitPriceVnd, 0)) || 1,
+        leadTimeDays: Math.max(
+          1,
+          Math.round((new Date(expectedDate + 'T00:00:00').getTime() - Date.now()) / 86400_000) || 3
+        ),
+        paymentTerms,
+        selected: autoIssuePo,
+      });
+    } else if (autoIssuePo && quotes.length > 0) {
+      quotes[0].selected = true;
+    }
+
+    const summaryItemName =
+      parsedLines.length > 1
+        ? `${parsedLines[0].productName} (+${parsedLines.length - 1} mặt hàng)`
+        : parsedLines.length === 1
+          ? parsedLines[0].productName
+          : fallbackItemName;
+    const primarySku =
+      parsedLines.length > 0
+        ? parsedLines[0].sku
+        : clampStr(body.sku, 40).toUpperCase() || 'VT-MOI';
+    const primaryUnit =
+      parsedLines.length > 0 ? parsedLines[0].unit : clampStr(body.unit, 20) || 'cái';
+    const effectiveUnitPrice = weightedUnitPrice || quotes[0]?.unitPriceVnd || 0;
+    const effectiveSubtotal = subtotalVnd || totalQty * effectiveUnitPrice;
+    const effectiveTax = Math.round(effectiveSubtotal * (vatRatePct / 100));
+    const effectiveTotal = effectiveSubtotal + effectiveTax;
+
+    const prefix = autoIssuePo ? 'PO' : 'RFQ';
     const rfq: ErpRfqRecord = {
       id: uid('rfq'),
-      code: `RFQ-${new Date().getFullYear()}-${String(state.rfqs.length + 1).padStart(3, '0')}`,
-      itemName,
-      sku: clampStr(body.sku, 40).toUpperCase() || 'VT-MOI',
-      requestedQty,
-      unit: clampStr(body.unit, 20) || 'cái',
-      status: 'comparing',
+      code: `${prefix}-${new Date().getFullYear()}-${String(state.rfqs.length + 1).padStart(3, '0')}`,
+      itemName: summaryItemName,
+      sku: primarySku,
+      requestedQty: totalQty,
+      unit: primaryUnit,
+      status: autoIssuePo ? 'po_issued' : 'comparing',
       quotes,
-      poQty: requestedQty,
-      poUnitPriceVnd: quotes[0]?.unitPriceVnd || 0,
+      lines: parsedLines.length > 0 ? parsedLines : undefined,
+      vendorName: vendorName || quotes[0]?.vendorName || undefined,
+      warehouseId: wh.id,
+      warehouseName: wh.name,
+      paymentTerms,
+      expectedDate,
+      vatRatePct,
+      subtotalVnd: effectiveSubtotal,
+      taxVnd: effectiveTax,
+      totalVnd: effectiveTotal,
+      buyerName,
+      referenceCode,
+      note,
+      poQty: totalQty,
+      poUnitPriceVnd: effectiveUnitPrice,
       receivedQty: 0,
       vendorBillQty: 0,
       vendorBillAmountVnd: 0,
       threeWayStatus: 'pending',
       createdAt: new Date().toISOString(),
     };
+
+    if (autoIssuePo && rfq.vendorName) {
+      const wmsSync = syncProcurementPoToWmsAndAp(
+        state,
+        rfq,
+        rfq.vendorName,
+        effectiveTotal,
+        buyerName
+      );
+      rfq.warehouseTransferCode = wmsSync.transferCode;
+      rfq.apCode = wmsSync.apCode;
+
+      if (effectiveTotal >= 5_000_000) {
+        const existingApprovals = Array.isArray(state.approvals) ? state.approvals : [];
+        const newCode = `PD-${new Date().getFullYear()}-${String(existingApprovals.length + 1).padStart(3, '0')}`;
+        rfq.approvalCode = newCode;
+        state.approvals = [
+          {
+            id: uid('apr'),
+            code: newCode,
+            category: 'purchase' as const,
+            title: `Phê duyệt PO ${rfq.code}: ${rfq.itemName} (${rfq.vendorName})`.slice(0, 160),
+            requesterName: buyerName,
+            department: 'Mua hàng & Cung ứng',
+            amountVnd: effectiveTotal,
+            neededByDate: expectedDate,
+            description: `Tự động tạo từ Đơn Mua hàng ${rfq.code} (${parsedLines.length || 1} dòng hàng, VAT ${vatRatePct}%): ${effectiveTotal.toLocaleString('vi-VN')} đ — Kho nhận: ${wh.name}.`,
+            approverLevel1: 'Trưởng bộ phận Mua hàng',
+            approverLevel2: 'Ban Giám đốc',
+            status: 'pending_l1' as const,
+            decisionNotes: [],
+            createdAt: new Date().toISOString(),
+          },
+          ...existingApprovals,
+        ].slice(0, 300);
+      }
+
+      state.activityLogs = [
+        {
+          id: uid('act'),
+          module: 'procurement_rfq' as const,
+          recordCode: rfq.code,
+          actorName: buyerName,
+          summary: `Lập Đơn Mua hàng ${rfq.code} — NCC ${rfq.vendorName} (${effectiveTotal.toLocaleString('vi-VN')} đ) → Báo Kho ${rfq.warehouseTransferCode} & Công nợ 331 ${rfq.apCode}.`,
+          createdAt: new Date().toISOString(),
+        },
+        ...(Array.isArray(state.activityLogs) ? state.activityLogs : []),
+      ].slice(0, 120);
+    }
+
     state.rfqs = [rfq, ...state.rfqs].slice(0, 200);
     saveState(state);
     res.status(201).json({ ok: true, rfq, state });

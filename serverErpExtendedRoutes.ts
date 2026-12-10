@@ -27,6 +27,8 @@ import { hydrateStoreOmniState } from './serverErpStoreOmniRoutes.js';
 import { hydrateDmsGovState } from './serverErpDmsGovRoutes.js';
 import { hydrateProcSalesProState } from './serverErpProcSalesProRoutes.js';
 import { hydrateWmsAcctProState } from './serverErpWmsAcctProRoutes.js';
+import { hydrateCatalogPricingState } from './serverErpCatalogPricingRoutes.js';
+import { hydrateEnterpriseState } from './serverErpEnterpriseRoutes.js';
 
 function uid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
@@ -484,13 +486,17 @@ export function registerErpExtendedRoutes(app: express.Express, deps: ErpRouterD
       ...getDefaultErpSuiteState(),
       ...deps.readJsonFile<Partial<ErpSuiteState>>(deps.erpSuiteStateFile, getDefaultErpSuiteState()),
     };
-    return hydrateWmsAcctProState(
-      hydrateProcSalesProState(
-        hydrateDmsGovState(
-          hydrateStoreOmniState(
-            hydrateChainFinanceState(
-              hydrateChainRetailState(
-                hydrateCashTreasuryState(hydrateSupplyChainState(hydrateExtendedState(base)))
+    return hydrateEnterpriseState(
+      hydrateCatalogPricingState(
+        hydrateWmsAcctProState(
+          hydrateProcSalesProState(
+            hydrateDmsGovState(
+              hydrateStoreOmniState(
+                hydrateChainFinanceState(
+                  hydrateChainRetailState(
+                    hydrateCashTreasuryState(hydrateSupplyChainState(hydrateExtendedState(base)))
+                  )
+                )
               )
             )
           )

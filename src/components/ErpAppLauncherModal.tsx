@@ -117,6 +117,15 @@ const LAUNCHER_CATEGORIES: LauncherCategory[] = [
         toggleKey: 'chain_finance',
       },
       {
+        id: 'enterprise_suite',
+        label: 'Điều hành Cao cấp & Kiểm soát (Enterprise)',
+        subtitle: 'Dự báo Dòng tiền 13 tuần, Khóa sổ & Hợp nhất P&L, Rebate, Chặn rủi ro, Truy xuất Lô & RBAC',
+        icon: Sparkles,
+        iconColorClass: 'text-indigo-600 dark:text-indigo-400',
+        target: { tab: 'erp', erpSubModule: 'enterprise_suite' },
+        toggleKey: 'enterprise_suite',
+      },
+      {
         id: 'power_governance',
         label: 'Nhập Excel, POS Offline & Khóa sổ',
         subtitle: 'Import Excel hàng loạt, Hàng đợi POS Ngoại tuyến, Phân quyền Chi nhánh & Khóa kỳ',
@@ -589,6 +598,7 @@ const ERP_MODULE_LABELS: Record<ErpSubModuleId, string> = {
   omnichannel_tax: 'Đặt món QR tại bàn, Trung tâm Đơn Giao hàng & Hóa đơn Điện tử VAT (1331/3331)',
   dms_franchise: 'Tuyến Bán hàng FMCG (DMS), Nhượng quyền, Khóa Hạn mức Nợ & Royalty/Rebate',
   power_governance: 'Nhập Excel Hàng loạt, POS Ngoại tuyến, Phân quyền Chi nhánh & Khóa sổ Kỳ',
+  enterprise_suite: 'Điều hành Cao cấp Enterprise: Dự báo 13 tuần, Hợp nhất P&L, Rebate, Truy xuất Lô & RBAC',
   sales_fmcg: 'Bán hàng FMCG & Đơn SO (Tự đẩy Công nợ 131 & Kho)',
   warehouse_wms: 'Kho vận WMS đa chi nhánh, Lô/HSD FEFO & Báo cáo XNT',
   accounting_gl: 'Kế toán Bút toán kép & Công nợ 131 / 331',

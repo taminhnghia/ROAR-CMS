@@ -826,10 +826,49 @@ export function syncProcurementPoToWmsAndAp(
   let transferCode = rfq.warehouseTransferCode || '';
   if (!transferCode) {
     transferCode = `NK-PO-${String(transfers.length + 1).padStart(3, '0')}`;
-    const dc = (state.warehouses || [])[0] || {
-      id: 'wh_dc_hcm',
-      name: 'Kho Tổng Trung tâm (DC TP.HCM)',
-    };
+    const targetWh =
+      (rfq.warehouseId && (state.warehouses || []).find((w) => w.id === rfq.warehouseId)) ||
+      (state.warehouses || [])[0] || {
+        id: 'wh_dc_hcm',
+        name: 'Kho Tổng Trung tâm (DC TP.HCM)',
+      };
+    const bins = state.warehouseBins || [];
+    const poLines = Array.isArray(rfq.lines) && rfq.lines.length > 0 ? rfq.lines : null;
+    const transferLines: ErpWarehouseTransferLine[] = poLines
+      ? poLines.map((pl) => {
+          const suggestedBin = bins.find(
+            (b) => b.warehouseId === targetWh.id && b.assignedSkus.includes(pl.sku)
+          );
+          return {
+            id: uid('wtl'),
+            sku: pl.sku,
+            productName: pl.productName,
+            unit: pl.unit,
+            demandQty: pl.qty,
+            doneQty: 0,
+            unitCostVnd: pl.unitPriceVnd,
+            lotNumber: `LOT-${pl.sku.slice(0, 6)}-${today.slice(5, 10).replace('-', '')}`,
+            mfgDate: today,
+            expiryDate: daysOffset(240),
+            binCode: suggestedBin?.code,
+          };
+        })
+      : [
+          {
+            id: uid('wtl'),
+            sku: rfq.sku,
+            productName: rfq.itemName,
+            unit: rfq.unit,
+            demandQty: rfq.poQty,
+            doneQty: 0,
+            unitCostVnd: rfq.poUnitPriceVnd,
+            lotNumber: `LOT-${rfq.sku.slice(0, 6)}-${today.slice(5, 10).replace('-', '')}`,
+            mfgDate: today,
+            expiryDate: daysOffset(240),
+            binCode: bins.find((b) => b.warehouseId === targetWh.id && b.assignedSkus.includes(rfq.sku))?.code,
+          },
+        ];
+
     const transfer: ErpWarehouseTransfer = {
       id: uid('wt'),
       code: transferCode,
@@ -838,25 +877,15 @@ export function syncProcurementPoToWmsAndAp(
       sourceDocId: rfq.id,
       sourceDocCode: rfq.code,
       partnerName: chosenVendor,
-      warehouseId: dc.id,
-      warehouseName: dc.name,
+      warehouseId: targetWh.id,
+      warehouseName: targetWh.name,
       status: 'pending',
-      scheduledDate: daysOffset(3),
-      lines: [
-        {
-          id: uid('wtl'),
-          sku: rfq.sku,
-          productName: rfq.itemName,
-          unit: rfq.unit,
-          demandQty: rfq.poQty,
-          doneQty: 0,
-          unitCostVnd: rfq.poUnitPriceVnd,
-          lotNumber: `LOT-${rfq.sku.slice(0, 6)}-${today.slice(5, 10).replace('-', '')}`,
-          mfgDate: today,
-          expiryDate: daysOffset(240),
-        },
-      ],
-      note: `Thông báo nhập kho tự động từ PO ${rfq.code} (${chosenVendor})`,
+      scheduledDate: rfq.expectedDate || daysOffset(3),
+      priority: 'normal',
+      lines: transferLines,
+      note: rfq.note
+        ? `Nhập kho từ PO ${rfq.code} (${chosenVendor}) · ${rfq.note}`
+        : `Thông báo nhập kho tự động từ PO ${rfq.code} (${chosenVendor})`,
       createdAt: new Date().toISOString(),
     };
     state.warehouseTransfers = [transfer, ...transfers].slice(0, 300);
@@ -866,6 +895,15 @@ export function syncProcurementPoToWmsAndAp(
   let apCode = rfq.apCode || '';
   if (!apCode && totalPoVnd > 0) {
     apCode = `AP-${new Date().getFullYear()}-${String(debts.filter((d) => d.type === 'payable').length + 1).padStart(3, '0')}`;
+    const termStr = String(rfq.paymentTerms || '').toLowerCase();
+    const dueDays =
+      termStr.includes('immediate') || termStr.includes('ngay')
+        ? 0
+        : termStr.includes('7')
+          ? 7
+          : termStr.includes('30')
+            ? 30
+            : 15;
     const debt: ErpDebtEntry = {
       id: uid('ap'),
       code: apCode,
@@ -876,7 +914,7 @@ export function syncProcurementPoToWmsAndAp(
       sourceDocCode: rfq.code,
       sourceModule: 'procurement_rfq',
       issueDate: today,
-      dueDate: daysOffset(15),
+      dueDate: daysOffset(dueDays),
       totalAmountVnd: totalPoVnd,
       paidAmountVnd: 0,
       remainingAmountVnd: totalPoVnd,
@@ -984,43 +1022,60 @@ export function registerErpSupplyChainRoutes(app: express.Express, deps: ErpRout
     const debts = state.debtEntries || [];
 
     // 1. Dispatch Outbound Delivery Notification to Warehouse (FEFO lot suggestion)
+    // Skip physical warehouse picking for products classified as 'service' in productCatalog
     if (!so.warehouseTransferCode) {
-      const transferCode = `XK-SO-${String(transfers.length + 1).padStart(3, '0')}`;
-      so.warehouseTransferCode = transferCode;
-      const transferLines: ErpWarehouseTransferLine[] = so.lines.map((l) => {
-        const bestLot = (state.stockLots || [])
-          .filter((lot) => lot.sku === l.sku && lot.qtyOnHand > 0 && (!lot.expiryDate || lot.expiryDate >= today))
-          .sort((a, b) => (a.expiryDate || '9999-12-31').localeCompare(b.expiryDate || '9999-12-31'))[0];
-        return {
-          id: uid('wtl'),
-          sku: l.sku,
-          productName: l.bonusQty > 0 ? `${l.productName} (gồm ${l.bonusQty} ${l.unit} KM)` : l.productName,
-          unit: l.unit,
-          demandQty: l.qty + l.bonusQty,
-          doneQty: 0,
-          unitCostVnd: bestLot?.unitCostVnd || Math.round(l.unitPriceVnd * 0.65),
-          lotNumber: bestLot?.lotNumber,
-          expiryDate: bestLot?.expiryDate,
-        };
+      const catalog = state.productCatalog || [];
+      const physicalLines = so.lines.filter((l) => {
+        const prod = catalog.find((p) => p.sku.toUpperCase() === l.sku.toUpperCase());
+        return prod?.productType !== 'service';
       });
+      if (physicalLines.length === 0) {
+        so.deliveryStatus = 'delivered';
+      } else {
+        const transferCode = `XK-SO-${String(transfers.length + 1).padStart(3, '0')}`;
+        so.warehouseTransferCode = transferCode;
+        const bins = state.warehouseBins || [];
+        const transferLines: ErpWarehouseTransferLine[] = physicalLines.map((l) => {
+          const bestLot = (state.stockLots || [])
+            .filter((lot) => lot.sku === l.sku && lot.qtyOnHand > 0 && (!lot.expiryDate || lot.expiryDate >= today))
+            .sort((a, b) => (a.expiryDate || '9999-12-31').localeCompare(b.expiryDate || '9999-12-31'))[0];
+          const suggestedBin = bins.find((b) => b.warehouseId === so.warehouseId && b.assignedSkus.includes(l.sku));
+          const catProd = catalog.find((p) => p.sku.toUpperCase() === l.sku.toUpperCase());
+          return {
+            id: uid('wtl'),
+            sku: l.sku,
+            productName: l.bonusQty > 0 ? `${l.productName} (gồm ${l.bonusQty} ${l.unit} KM)` : l.productName,
+            unit: l.unit,
+            demandQty: l.qty + l.bonusQty,
+            doneQty: 0,
+            unitCostVnd: bestLot?.unitCostVnd || catProd?.standardCostVnd || Math.round(l.unitPriceVnd * 0.65),
+            lotNumber: bestLot?.lotNumber,
+            expiryDate: bestLot?.expiryDate,
+            binCode: suggestedBin?.code,
+          };
+        });
 
-      const transfer: ErpWarehouseTransfer = {
-        id: uid('wt'),
-        code: transferCode,
-        direction: 'outbound_so',
-        sourceDocType: 'so',
-        sourceDocId: so.id,
-        sourceDocCode: so.code,
-        partnerName: so.customerName,
-        warehouseId: so.warehouseId,
-        warehouseName: so.warehouseName,
-        status: 'pending',
-        scheduledDate: today,
-        lines: transferLines,
-        note: `Thông báo xuất kho tự động từ đơn bán hàng ${so.code} (${so.customerName})`,
-        createdAt: new Date().toISOString(),
-      };
-      state.warehouseTransfers = [transfer, ...transfers].slice(0, 300);
+        const transfer: ErpWarehouseTransfer = {
+          id: uid('wt'),
+          code: transferCode,
+          direction: 'outbound_so',
+          sourceDocType: 'so',
+          sourceDocId: so.id,
+          sourceDocCode: so.code,
+          partnerName: so.customerName,
+          warehouseId: so.warehouseId,
+          warehouseName: so.warehouseName,
+          status: 'pending',
+          scheduledDate: so.expectedDeliveryDate || today,
+          priority: 'normal',
+          expectedDeliveryAddress: so.deliveryAddress,
+          carrierName: so.shippingMethod,
+          lines: transferLines,
+          note: `Thông báo xuất kho tự động từ đơn bán hàng ${so.code} (${so.customerName})`,
+          createdAt: new Date().toISOString(),
+        };
+        state.warehouseTransfers = [transfer, ...transfers].slice(0, 300);
+      }
     }
 
     // 2. Create Accounts Receivable (AR — TK 131) & Post Revenue GL
@@ -1073,6 +1128,35 @@ export function registerErpSupplyChainRoutes(app: express.Express, deps: ErpRout
       const jeCode = `BT-SO-${String(state.journalEntries.length + 1).padStart(4, '0')}`;
       so.revenueJournalCode = jeCode;
       const isImmediate = so.paymentTerms === 'immediate';
+      const taxVnd = Math.max(0, Math.round(so.taxVnd || 0));
+      const netRevenueVnd = Math.max(0, so.totalVnd - taxVnd);
+      const glLines = [
+        {
+          accountCode: isImmediate ? '112' : '131',
+          accountName: isImmediate ? 'Tiền gửi ngân hàng' : 'Phải thu của khách hàng',
+          debitVnd: so.totalVnd,
+          creditVnd: 0,
+          memo: so.customerName,
+        },
+        {
+          accountCode: '511',
+          accountName: 'Doanh thu bán hàng và cung cấp dịch vụ',
+          debitVnd: 0,
+          creditVnd: netRevenueVnd,
+          memo: so.code,
+        },
+        ...(taxVnd > 0
+          ? [
+              {
+                accountCode: '3331',
+                accountName: 'Thuế GTGT phải nộp (đầu ra)',
+                debitVnd: 0,
+                creditVnd: taxVnd,
+                memo: `VAT ${so.vatRatePct || 0}% — ${so.code}`,
+              },
+            ]
+          : []),
+      ];
       const je: ErpJournalEntry = {
         id: uid('je'),
         code: jeCode,
@@ -1082,22 +1166,7 @@ export function registerErpSupplyChainRoutes(app: express.Express, deps: ErpRout
         description: isImmediate
           ? `Doanh thu bán hàng thu tiền ngay ${so.code} — ${so.customerName}`
           : `Ghi nhận doanh thu & Công nợ phải thu ${so.code} — ${so.customerName}`,
-        lines: [
-          {
-            accountCode: isImmediate ? '112' : '131',
-            accountName: isImmediate ? 'Tiền gửi ngân hàng' : 'Phải thu của khách hàng',
-            debitVnd: so.totalVnd,
-            creditVnd: 0,
-            memo: so.customerName,
-          },
-          {
-            accountCode: '511',
-            accountName: 'Doanh thu bán hàng và cung cấp dịch vụ',
-            debitVnd: 0,
-            creditVnd: so.totalVnd,
-            memo: so.code,
-          },
-        ],
+        lines: glLines,
         totalVnd: so.totalVnd,
         createdBy: actorName,
         createdAt: new Date().toISOString(),
@@ -1186,8 +1255,11 @@ export function registerErpSupplyChainRoutes(app: express.Express, deps: ErpRout
     const termDays =
       paymentTerms === 'immediate' ? 0 : paymentTerms === 'net_7' ? 7 : paymentTerms === 'net_15' ? 15 : 30;
     const subtotalVnd = lines.reduce((s, l) => s + l.qty * l.unitPriceVnd, 0);
-    const totalVnd = lines.reduce((s, l) => s + l.lineTotalVnd, 0);
-    const discountVnd = Math.max(0, subtotalVnd - totalVnd);
+    const netAfterDiscountVnd = lines.reduce((s, l) => s + l.lineTotalVnd, 0);
+    const discountVnd = Math.max(0, subtotalVnd - netAfterDiscountVnd);
+    const vatRatePct = clampNum(body.vatRatePct, 0, 20);
+    const taxVnd = Math.round(netAfterDiscountVnd * (vatRatePct / 100));
+    const totalVnd = netAfterDiscountVnd + taxVnd;
 
     const existingSos = state.salesOrders || [];
     const so: ErpSalesOrder = {
@@ -1195,19 +1267,26 @@ export function registerErpSupplyChainRoutes(app: express.Express, deps: ErpRout
       code: `SO-${new Date().getFullYear()}-${String(existingSos.length + 1).padStart(3, '0')}`,
       customerName,
       customerPhone: clampStr(body.customerPhone, 30),
+      customerCode: clampStr(body.customerCode, 40) || undefined,
+      deliveryAddress: clampStr(body.deliveryAddress, 220) || undefined,
+      expectedDeliveryDate: clampStr(body.expectedDeliveryDate, 20) || todayStr(),
+      pricelistCode: clampStr(body.pricelistCode, 50) || undefined,
+      shippingMethod: clampStr(body.shippingMethod, 80) || undefined,
       channel,
       warehouseId: wh.id,
       warehouseName: wh.name,
       paymentTerms,
-      dueDate: daysOffset(termDays),
+      dueDate: clampStr(body.dueDate, 20) || daysOffset(termDays),
       lines,
       subtotalVnd,
       discountVnd,
+      vatRatePct,
+      taxVnd,
       totalVnd,
       status: 'draft',
       deliveryStatus: 'pending',
       paymentStatus: 'unpaid',
-      salesRep: session.payload.fullName || 'Kinh doanh FMCG',
+      salesRep: clampStr(body.salesRep, 80) || session.payload.fullName || 'Kinh doanh FMCG',
       note: clampStr(body.note, 300),
       createdAt: new Date().toISOString(),
     };
@@ -1307,6 +1386,63 @@ export function registerErpSupplyChainRoutes(app: express.Express, deps: ErpRout
     );
     saveFullState(state);
     res.status(201).json({ ok: true, transfer, state });
+  });
+
+  app.patch('/api/erp/wms/transfers/:id', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const state = readFullState();
+    const transfers = state.warehouseTransfers || [];
+    const transfer = transfers.find((t) => t.id === req.params.id);
+    if (!transfer) {
+      res.status(404).json({ error: 'Không tìm thấy phiếu nhập/xuất kho.' });
+      return;
+    }
+    const body = req.body ?? {};
+    if (body.scheduledDate !== undefined) {
+      transfer.scheduledDate = clampStr(body.scheduledDate, 20) || transfer.scheduledDate;
+    }
+    if (body.priority === 'normal' || body.priority === 'urgent') {
+      transfer.priority = body.priority;
+    }
+    if (body.carrierName !== undefined) {
+      transfer.carrierName = clampStr(body.carrierName, 100);
+    }
+    if (body.driverName !== undefined) {
+      transfer.driverName = clampStr(body.driverName, 80);
+    }
+    if (body.driverPhone !== undefined) {
+      transfer.driverPhone = clampStr(body.driverPhone, 30);
+    }
+    if (body.vehiclePlate !== undefined) {
+      transfer.vehiclePlate = clampStr(body.vehiclePlate, 30).toUpperCase();
+    }
+    if (body.expectedDeliveryAddress !== undefined) {
+      transfer.expectedDeliveryAddress = clampStr(body.expectedDeliveryAddress, 220);
+    }
+    if (body.note !== undefined) {
+      transfer.note = clampStr(body.note, 320);
+    }
+    if (transfer.status === 'pending' && Array.isArray(body.lines)) {
+      for (const line of transfer.lines) {
+        const ov = (body.lines as Record<string, unknown>[]).find((o) => String(o.id || '') === line.id);
+        if (!ov) continue;
+        if (ov.doneQty !== undefined) line.doneQty = Math.round(clampNum(ov.doneQty, 0, 1_000_000));
+        if (ov.lotNumber !== undefined) line.lotNumber = clampStr(ov.lotNumber, 40).toUpperCase();
+        if (ov.mfgDate !== undefined) line.mfgDate = clampStr(ov.mfgDate, 20);
+        if (ov.expiryDate !== undefined) line.expiryDate = clampStr(ov.expiryDate, 20);
+        if (ov.binCode !== undefined) line.binCode = clampStr(ov.binCode, 30).toUpperCase();
+      }
+    }
+    appendLog(
+      state,
+      'warehouse_wms',
+      transfer.code,
+      session.payload.fullName || 'Thủ kho KOVA',
+      `Cập nhật thông tin phiếu kho ${transfer.code}${transfer.carrierName ? ` · Vận chuyển: ${transfer.carrierName}` : ''}.`
+    );
+    saveFullState(state);
+    res.json({ ok: true, transfer, state });
   });
 
   app.post('/api/erp/wms/transfers/:id/validate', (req, res) => {
@@ -1409,8 +1545,8 @@ export function registerErpSupplyChainRoutes(app: express.Express, deps: ErpRout
 
       // Update linked RFQ/PO received qty
       const linkedRfq = (state.rfqs || []).find((r) => r.code === transfer.sourceDocCode || r.id === transfer.sourceDocId);
-      if (linkedRfq && transfer.lines[0]) {
-        linkedRfq.receivedQty = transfer.lines[0].doneQty;
+      if (linkedRfq && transfer.lines.length > 0) {
+        linkedRfq.receivedQty = transfer.lines.reduce((s, l) => s + l.doneQty, 0);
         if (linkedRfq.status === 'po_issued') linkedRfq.status = 'received';
       }
 

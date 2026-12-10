@@ -25,12 +25,15 @@ import { safeReadApiJson } from '../../utils/safeApiJson';
 import { printWarehouseTransferDocument } from '../../utils/erpPrintDocuments';
 import { CompactTabBar } from '../ui/CompactTabBar';
 import { ErpWmsProTabs, type WmsProTabId } from './ErpWmsProTabs';
+import { ErpProductCatalogTab } from './ErpProductCatalogTab';
+import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
 
 interface ErpWarehouseWmsPanelProps {
   state: ErpSuiteState;
   onStateChange: (next: ErpSuiteState) => void;
   onNavigateModule: (sub: ErpSubModuleId) => void;
   isManager: boolean;
+  onOpenDetail?: (target: ErpDetailTarget) => void;
 }
 
 const fmtVnd = (n: number) => `${Math.round(n || 0).toLocaleString('vi-VN')} đ`;
@@ -58,8 +61,9 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
   onStateChange,
   onNavigateModule,
   isManager,
+  onOpenDetail,
 }) => {
-  const [tab, setTab] = useState<'transfers' | 'expiry' | 'xnt' | 'moves' | WmsProTabId>('transfers');
+  const [tab, setTab] = useState<'transfers' | 'catalog' | 'expiry' | 'xnt' | 'moves' | WmsProTabId>('transfers');
   const [selectedWhId, setSelectedWhId] = useState<string>('all');
   const [expiryFilter, setExpiryFilter] = useState<'all' | ExpiryStatus>('all');
   const [transferFilter, setTransferFilter] = useState<'all' | 'pending' | 'done'>('all');
@@ -409,6 +413,12 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
             count: pendingTransfers.length,
           },
           {
+            id: 'catalog',
+            label: 'Danh mục SP (Lô / Tiêu dùng / Dịch vụ)',
+            shortLabel: 'Sản phẩm & Lô',
+            count: (state.productCatalog || []).length,
+          },
+          {
             id: 'expiry',
             label: 'Cảnh báo Hết hạn & Cận date (FEFO)',
             shortLabel: 'Hạn SD / Cận date',
@@ -453,6 +463,16 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
           },
         ]}
       />
+
+      {/* TAB: MASTER PRODUCT CATALOG & LOT MANAGER */}
+      {tab === 'catalog' && (
+        <ErpProductCatalogTab
+          state={state}
+          onStateChange={onStateChange}
+          onNavigateModule={onNavigateModule}
+          onOpenDetail={onOpenDetail}
+        />
+      )}
 
       {/* TAB 1: PO / SO WAREHOUSE TRANSFER QUEUE */}
       {tab === 'transfers' && (
@@ -572,7 +592,7 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
                 return (
                   <div
                     key={tr.id}
-                    className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+                    className="rounded-lg border border-slate-200 bg-white p-4 transition-colors hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
@@ -588,33 +608,66 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
                             {meta.label}
                           </span>
                           <span className="text-slate-400">·</span>
-                          <span className="font-mono-num font-semibold text-slate-900 dark:text-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => onOpenDetail?.({ type: 'transfer', id: tr.id })}
+                            className="font-mono-num font-bold text-slate-900 underline decoration-slate-300 underline-offset-2 hover:text-sky-700 cursor-pointer dark:text-slate-100 dark:hover:text-sky-400"
+                            title="Bấm xem thông tin chi tiết phiếu kho"
+                          >
                             {tr.code}
-                          </span>
+                          </button>
+                          {tr.priority === 'urgent' && (
+                            <span className="font-semibold text-rose-600 dark:text-rose-400">
+                              · Khẩn cấp
+                            </span>
+                          )}
                           <span className="text-slate-400">·</span>
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              if (tr.sourceDocType === 'so') {
+                                const so = (state.salesOrders || []).find(
+                                  (s) => s.id === tr.sourceDocId || s.code === tr.sourceDocCode
+                                );
+                                if (so && onOpenDetail) {
+                                  onOpenDetail({ type: 'so', id: so.id });
+                                  return;
+                                }
+                              }
+                              if (tr.sourceDocType === 'po') {
+                                const po = (state.rfqs || []).find(
+                                  (r) => r.id === tr.sourceDocId || r.code === tr.sourceDocCode
+                                );
+                                if (po && onOpenDetail) {
+                                  onOpenDetail({ type: 'rfq', id: po.id });
+                                  return;
+                                }
+                              }
                               onNavigateModule(
                                 tr.sourceDocType === 'po'
                                   ? 'procurement_rfq'
                                   : tr.sourceDocType === 'so'
                                     ? 'sales_fmcg'
                                     : 'warehouse_wms'
-                              )
-                            }
+                              );
+                            }}
                             className="font-mono-num text-slate-600 underline decoration-slate-300 hover:text-slate-900 cursor-pointer dark:text-slate-300"
                           >
                             CT gốc: {tr.sourceDocCode}
                           </button>
                         </div>
-                        <div className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => onOpenDetail?.({ type: 'transfer', id: tr.id })}
+                          className="mt-1 block text-left text-sm font-semibold text-slate-900 hover:underline cursor-pointer dark:text-slate-100"
+                        >
                           {tr.partnerName}
-                        </div>
+                        </button>
                         <div className="mt-0.5 text-[11px] text-slate-500">
                           Kho: {tr.warehouseName}
                           {tr.destWarehouseName ? ` → ${tr.destWarehouseName}` : ''} · Dự kiến:{' '}
                           <span className="font-mono-num">{tr.scheduledDate}</span>
+                          {tr.carrierName && <span> · VC: {tr.carrierName}</span>}
                           {tr.journalCode && (
                             <span className="ml-2 font-mono-num font-semibold text-emerald-700 dark:text-emerald-400">
                               · Sổ cái: {tr.journalCode}
@@ -623,7 +676,15 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onOpenDetail?.({ type: 'transfer', id: tr.id })}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <Package className="h-3.5 w-3.5" />
+                          Chi tiết phiếu
+                        </button>
                         <button
                           type="button"
                           onClick={() => printWarehouseTransferDocument(tr)}

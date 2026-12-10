@@ -1,0 +1,159 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Activity,
+  BarChart3,
+  Crown,
+  Landmark,
+  Lock,
+  ShieldAlert,
+  ShieldCheck,
+  Truck,
+} from 'lucide-react';
+import type { ErpSubModuleId, ErpSuiteState } from '../../types/erpTypes';
+import { CompactTabBar } from '../ui/CompactTabBar';
+import { ErpEnterpriseCockpitTab } from './ErpEnterpriseCockpitTab';
+import { ErpEnterpriseControlTab } from './ErpEnterpriseControlTab';
+import { ErpEnterpriseOpsFinanceTab } from './ErpEnterpriseOpsFinanceTab';
+import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
+
+type EnterpriseTab =
+  | 'executive'
+  | 'forecast'
+  | 'close_consolidation'
+  | 'rebate_guardrails'
+  | 'trace_wave'
+  | 'budget_bank'
+  | 'rbac_audit';
+
+interface ErpEnterpriseSuitePanelProps {
+  state: ErpSuiteState;
+  onStateChange: (next: ErpSuiteState) => void;
+  onNavigateModule: (sub: ErpSubModuleId) => void;
+  onOpenDetail?: (target: ErpDetailTarget) => void;
+}
+
+export const ErpEnterpriseSuitePanel: React.FC<ErpEnterpriseSuitePanelProps> = ({
+  state,
+  onStateChange,
+  onNavigateModule,
+  onOpenDetail,
+}) => {
+  const [tab, setTab] = useState<EnterpriseTab>('executive');
+
+  const counts = useMemo(() => {
+    const activeRebates = (state.rebatePrograms || []).filter((r) => r.status !== 'settled').length;
+    const activeGuardrails = (state.guardrailRules || []).filter((r) => r.active).length;
+    const openRecalls = (state.lotRecalls || []).filter((r) => r.status !== 'closed').length;
+    const budgets = (state.budgetControlPlans || []).length;
+    const audits = (state.auditDiffLogs || []).length;
+    const openPeriods = (state.accountingPeriods || []).filter((p) => p.status !== 'locked').length;
+    return {
+      rebateGuard: activeRebates + activeGuardrails,
+      openRecalls,
+      budgets,
+      audits,
+      openPeriods,
+    };
+  }, [state]);
+
+  return (
+    <div className="space-y-4">
+      <CompactTabBar<EnterpriseTab>
+        activeId={tab}
+        onChange={setTab}
+        items={[
+          {
+            id: 'executive',
+            label: 'Executive & RFM',
+            shortLabel: 'Executive',
+            icon: Crown,
+            tone: 'indigo',
+          },
+          {
+            id: 'forecast',
+            label: 'Dự báo Dòng tiền & Nhu cầu',
+            shortLabel: 'Dự báo',
+            icon: BarChart3,
+            tone: 'sky',
+          },
+          {
+            id: 'close_consolidation',
+            label: 'Khóa sổ & Hợp nhất',
+            shortLabel: 'Khóa sổ',
+            icon: Lock,
+            count: counts.openPeriods > 0 ? counts.openPeriods : undefined,
+            tone: 'emerald',
+          },
+          {
+            id: 'rebate_guardrails',
+            label: 'Rebate & Chặn rủi ro',
+            shortLabel: 'Rebate/Rủi ro',
+            icon: ShieldAlert,
+            count: counts.rebateGuard > 0 ? counts.rebateGuard : undefined,
+            tone: 'amber',
+          },
+          {
+            id: 'trace_wave',
+            label: 'Truy xuất Lô & Wave Pick',
+            shortLabel: 'Truy xuất Lô',
+            icon: Truck,
+            count: counts.openRecalls > 0 ? counts.openRecalls : undefined,
+            tone: 'orange',
+          },
+          {
+            id: 'budget_bank',
+            label: 'Ngân sách & Sao kê NH',
+            shortLabel: 'Ngân sách/NH',
+            icon: Landmark,
+            count: counts.budgets > 0 ? counts.budgets : undefined,
+            tone: 'teal',
+          },
+          {
+            id: 'rbac_audit',
+            label: 'Phân quyền & Kiểm toán',
+            shortLabel: 'RBAC/Audit',
+            icon: ShieldCheck,
+            count: counts.audits > 0 ? counts.audits : undefined,
+            tone: 'rose',
+          },
+        ]}
+        rightSlot={
+          <div className="hidden xl:flex items-center gap-1.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
+            <Activity className="h-3.5 w-3.5" />
+            <span>Điều hành Cấp cao</span>
+          </div>
+        }
+      />
+
+      {(tab === 'executive' || tab === 'forecast') && (
+        <ErpEnterpriseCockpitTab
+          mode={tab}
+          state={state}
+          onStateChange={onStateChange}
+          onNavigateModule={onNavigateModule}
+          onOpenDetail={onOpenDetail}
+        />
+      )}
+
+      {(tab === 'close_consolidation' || tab === 'rebate_guardrails') && (
+        <ErpEnterpriseControlTab
+          mode={tab}
+          state={state}
+          onStateChange={onStateChange}
+          onNavigateModule={onNavigateModule}
+          onOpenDetail={onOpenDetail}
+        />
+      )}
+
+      {(tab === 'trace_wave' || tab === 'budget_bank' || tab === 'rbac_audit') && (
+        <ErpEnterpriseOpsFinanceTab
+          mode={tab}
+          state={state}
+          onStateChange={onStateChange}
+          onNavigateModule={onNavigateModule}
+          onOpenDetail={onOpenDetail}
+        />
+      )}
+    </div>
+  );
+};

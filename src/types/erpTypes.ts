@@ -16,6 +16,7 @@ export type ErpSubModuleId =
   | 'omnichannel_tax'
   | 'dms_franchise'
   | 'power_governance'
+  | 'enterprise_suite'
   | 'mrp_qc'
   | 'accounting_gl'
   | 'procurement_rfq'
@@ -134,6 +135,19 @@ export interface ErpRfqVendorQuote {
   selected: boolean;
 }
 
+export interface ErpPurchaseOrderLine {
+  id: string;
+  sku: string;
+  productName: string;
+  unit: string;
+  qty: number;
+  unitPriceVnd: number;
+  vatRatePct?: number;
+  lineTotalVnd: number;
+  contractPriceVnd?: number;
+  note?: string;
+}
+
 export interface ErpRfqRecord {
   id: string;
   code: string;
@@ -143,6 +157,19 @@ export interface ErpRfqRecord {
   unit: string;
   status: 'comparing' | 'po_issued' | 'received' | 'matched_paid';
   quotes: ErpRfqVendorQuote[];
+  lines?: ErpPurchaseOrderLine[];
+  vendorName?: string;
+  warehouseId?: string;
+  warehouseName?: string;
+  paymentTerms?: string;
+  expectedDate?: string;
+  vatRatePct?: number;
+  subtotalVnd?: number;
+  taxVnd?: number;
+  totalVnd?: number;
+  buyerName?: string;
+  referenceCode?: string;
+  note?: string;
   poQty: number;
   poUnitPriceVnd: number;
   receivedQty: number;
@@ -668,6 +695,7 @@ export interface ErpWarehouseTransferLine {
   lotNumber?: string;
   mfgDate?: string;
   expiryDate?: string;
+  binCode?: string;
 }
 
 export interface ErpWarehouseTransfer {
@@ -687,6 +715,12 @@ export interface ErpWarehouseTransfer {
   validatedAt?: string;
   validatedBy?: string;
   journalCode?: string;
+  priority?: 'normal' | 'urgent';
+  carrierName?: string;
+  driverName?: string;
+  driverPhone?: string;
+  vehiclePlate?: string;
+  expectedDeliveryAddress?: string;
   lines: ErpWarehouseTransferLine[];
   note?: string;
   createdAt: string;
@@ -709,6 +743,11 @@ export interface ErpSalesOrder {
   code: string;
   customerName: string;
   customerPhone: string;
+  customerCode?: string;
+  deliveryAddress?: string;
+  expectedDeliveryDate?: string;
+  pricelistCode?: string;
+  shippingMethod?: string;
   channel: 'distributor_gt' | 'supermarket_mt' | 'retail_store' | 'fnb_b2b';
   warehouseId: string;
   warehouseName: string;
@@ -717,6 +756,8 @@ export interface ErpSalesOrder {
   lines: ErpSalesOrderLine[];
   subtotalVnd: number;
   discountVnd: number;
+  vatRatePct?: number;
+  taxVnd?: number;
   totalVnd: number;
   status: 'draft' | 'confirmed' | 'delivered' | 'paid' | 'cancelled';
   deliveryStatus: 'pending' | 'dispatched' | 'delivered';
@@ -1194,6 +1235,20 @@ export interface ErpSuiteState {
   prepaidExpenses?: ErpPrepaidExpense[];
   employeeAdvances?: ErpEmployeeAdvance[];
   periodClosings?: ErpPeriodClosing[];
+  // Gói P: Product Catalog, Channel Pricing/Margin, Order Templates, Deposits, Cost Allocation & Margin Targets
+  productCatalog?: ErpProductMaster[];
+  channelPriceConfigs?: ErpChannelPriceConfig[];
+  orderTemplates?: ErpOrderTemplate[];
+  orderDeposits?: ErpOrderDeposit[];
+  costAllocationPools?: ErpCostAllocationPool[];
+  marginTargetRules?: ErpMarginTargetRule[];
+  // Gói Q: Enterprise Suite (Rebate/Trade ROI, Risk Guardrails, Lot Recall RMA, Budget Control, Diff Audit Trail, Granular RBAC)
+  rebatePrograms?: ErpRebateProgram[];
+  guardrailRules?: ErpGuardrailRule[];
+  lotRecalls?: ErpLotRecallRecord[];
+  budgetControlPlans?: ErpBudgetControlPlan[];
+  auditDiffLogs?: ErpAuditDiffEntry[];
+  rolePermissions?: ErpRolePermissionMatrix[];
 }
 
 // --- Gói J: Store Ops (Cycle Count Stocktake & SOP Shift Checklists) ---
@@ -1700,4 +1755,234 @@ export interface ErpPeriodClosing {
   lockedPeriod: boolean;
 }
 
+// --- Gói P: Master Product Catalog, Channel Pricing/Margin, Order Templates & Deposits ---
+export type ErpProductType = 'storable_lot' | 'consumable' | 'service';
 
+export interface ErpProductMaster {
+  id: string;
+  sku: string;
+  barcode: string;
+  name: string;
+  productType: ErpProductType;
+  category: 'fmcg_dry' | 'fmcg_beverage' | 'fnb_fresh' | 'packaging' | 'retail_goods' | 'service_fee';
+  unit: string;
+  standardCostVnd: number;
+  baseListPriceVnd: number;
+  defaultVatPct: 0 | 5 | 8 | 10;
+  minStockQty: number;
+  shelfLifeDays: number;
+  trackLots: boolean;
+  defaultVendor: string;
+  description?: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ErpPricingChannelKey =
+  | 'distributor_gt'
+  | 'supermarket_mt'
+  | 'retail_store'
+  | 'fnb_b2b'
+  | 'vip_wholesale'
+  | 'online_omnichannel';
+
+export interface ErpChannelPriceConfig {
+  id: string;
+  channel: ErpPricingChannelKey;
+  label: string;
+  customerSegment: string;
+  pricingMode: 'markup_on_cost' | 'target_margin' | 'discount_from_list';
+  ratePct: number;
+  minMarginFloorPct: number;
+  maxDiscountPct: number;
+  defaultPaymentTerms: 'immediate' | 'net_7' | 'net_15' | 'net_30';
+  active: boolean;
+  updatedAt: string;
+}
+
+export interface ErpOrderTemplateLine {
+  sku: string;
+  productName: string;
+  unit: string;
+  qty: number;
+  bonusQty?: number;
+  unitPriceVnd: number;
+  discountPct?: number;
+}
+
+export interface ErpOrderTemplate {
+  id: string;
+  code: string;
+  name: string;
+  docType: 'sales_order' | 'purchase_order';
+  partnerName: string;
+  channel?: ErpSalesOrder['channel'];
+  warehouseId: string;
+  paymentTerms: 'immediate' | 'net_7' | 'net_15' | 'net_30';
+  vatRatePct: number;
+  lines: ErpOrderTemplateLine[];
+  note?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface ErpOrderDeposit {
+  id: string;
+  code: string;
+  date: string;
+  docType: 'so' | 'po';
+  docId: string;
+  docCode: string;
+  partnerName: string;
+  amountVnd: number;
+  method: 'cash' | 'bank';
+  vaultId?: string;
+  journalCode: string;
+  debtCode?: string;
+  actorName: string;
+  note?: string;
+  createdAt: string;
+}
+
+export type ErpCostAllocationMethod = 'by_revenue' | 'by_cogs' | 'by_qty' | 'by_orders' | 'fixed_pct';
+
+export interface ErpCostAllocationPool {
+  id: string;
+  code: string;
+  name: string;
+  costGroup: 'rent_utilities' | 'payroll_ops' | 'logistics_shipping' | 'marketing_platform' | 'admin_overhead';
+  period: string; // YYYY-MM
+  amountVnd: number;
+  allocationMethod: ErpCostAllocationMethod;
+  dimension: 'channel' | 'product_type';
+  fixedWeights?: Record<string, number>;
+  sourceRef?: string;
+  note?: string;
+  active: boolean;
+  updatedAt: string;
+}
+
+export interface ErpMarginTargetRule {
+  id: string;
+  dimension: 'channel' | 'product_type';
+  targetKey: string;
+  label: string;
+  targetGrossMarginPct: number;
+  floorGrossMarginPct: number;
+  targetNetMarginPct: number;
+  floorNetMarginPct: number;
+  maxOpexRatioPct: number;
+  updatedAt: string;
+}
+
+// --- Gói Q: Enterprise ERP Suite (Forecast, Period Lock, Rebate/Guardrails, Lot Recall, Budget Control, Executive RBAC & Audit) ---
+export interface ErpRebateTier {
+  minRevenueVnd: number;
+  rebatePct: number;
+}
+
+export interface ErpRebateProgram {
+  id: string;
+  code: string;
+  name: string;
+  channel: ErpSalesOrder['channel'] | 'all';
+  partnerName?: string; // optional specific key account; empty = all customers in channel
+  period: string; // YYYY-MM or YYYY-Q#
+  promoBudgetVnd: number;
+  tiers: ErpRebateTier[];
+  accruedAmountVnd: number;
+  status: 'active' | 'accrued' | 'settled';
+  accrualJournalCode?: string;
+  settledJournalCode?: string;
+  updatedAt: string;
+}
+
+export type ErpGuardrailMetric =
+  | 'min_margin_floor'
+  | 'max_discount_cap'
+  | 'credit_limit_breach'
+  | 'overdue_ar_days'
+  | 'budget_utilization_pct';
+
+export interface ErpGuardrailRule {
+  id: string;
+  code: string;
+  name: string;
+  metric: ErpGuardrailMetric;
+  thresholdValue: number;
+  action: 'warn' | 'require_approval' | 'block';
+  approverRole: string;
+  active: boolean;
+  updatedAt: string;
+}
+
+export interface ErpLotRecallAffected {
+  partnerName: string;
+  docCode: string;
+  qtyDelivered: number;
+  unit: string;
+  contacted: boolean;
+}
+
+export interface ErpLotRecallRecord {
+  id: string;
+  code: string;
+  date: string;
+  lotNumber: string;
+  sku: string;
+  productName: string;
+  unit: string;
+  severity: 'high' | 'critical';
+  reason: string;
+  quarantinedQty: number;
+  recoveredQty: number;
+  affectedCustomers: ErpLotRecallAffected[];
+  status: 'investigating' | 'quarantined' | 'recalled' | 'closed';
+  actorName: string;
+  journalCode?: string;
+  updatedAt: string;
+}
+
+export interface ErpBudgetControlPlan {
+  id: string;
+  code: string;
+  period: string; // YYYY-MM
+  branchName: string;
+  department: string;
+  costGroup: 'rent_utilities' | 'payroll_ops' | 'logistics_shipping' | 'marketing_platform' | 'procurement' | 'admin_overhead';
+  budgetLimitVnd: number;
+  warnPct: number; // e.g. 80
+  hardCapPct: number; // e.g. 100
+  ownerName: string;
+  note?: string;
+  updatedAt: string;
+}
+
+export interface ErpAuditDiffEntry {
+  id: string;
+  timestamp: string;
+  actorName: string;
+  module: ErpSubModuleId;
+  recordCode: string;
+  action: string;
+  field: string;
+  oldValue: string;
+  newValue: string;
+  severity: 'info' | 'warning' | 'critical';
+}
+
+export interface ErpRolePermissionMatrix {
+  roleId: string;
+  roleName: string;
+  description: string;
+  canViewCostAndMargin: boolean;
+  canApproveOrders: boolean;
+  canClosePeriod: boolean;
+  canExportExcel: boolean;
+  canManagePricing: boolean;
+  canRecallLots: boolean;
+  canOverrideGuardrail: boolean;
+  allowedBranchScope: string; // 'ALL' or comma-separated branch codes
+  updatedAt: string;
+}
