@@ -715,7 +715,11 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
       dms_franchise: pendingDmsVisits,
       accounting_gl: openDebts,
       approvals: (state.approvals || []).filter(
-        (a) => a.status === 'pending_l1' || a.status === 'pending_l2'
+        (a) =>
+          a.status === 'pending_l1' ||
+          a.status === 'pending_l2' ||
+          a.status === 'pending_l3' ||
+          a.status === 'needs_revision'
       ).length,
       esign: (state.esignDocs || []).filter((d) => d.status === 'pending').length,
       mrp_qc: (state.manufacturingOrders || []).filter((m) => m.status !== 'done').length,

@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Activity,
   ArrowRight,
   Building2,
+  Calculator,
   CalendarClock,
   Camera,
   Check,
@@ -12,6 +14,7 @@ import {
   EyeOff,
   FileSignature,
   FileText,
+  Gamepad2,
   GitBranch,
   Globe,
   Layers,
@@ -24,12 +27,16 @@ import {
   QrCode,
   ShieldCheck,
   ShoppingBag,
+  Sliders,
   Smartphone,
   Sparkles,
   Store,
   Target,
   Tv,
   Users,
+  Video,
+  Volume2,
+  Workflow,
   Wrench,
   X,
 } from 'lucide-react';
@@ -46,8 +53,15 @@ export interface KovaProductLandingPageProps {
   onBackToApp?: () => void;
 }
 
-type SuiteKey = 'crm' | 'dms' | 'workspace' | 'posSupply' | 'financeTax' | 'servicePortals';
-type UtilityCategory = 'all' | 'crmDms' | 'internal' | 'smart' | 'mobile';
+type SuiteKey =
+  | 'crm'
+  | 'dms'
+  | 'workspace'
+  | 'posSupply'
+  | 'financeTax'
+  | 'servicePortals'
+  | 'erpEnterprise';
+type UtilityCategory = 'all' | 'erpBi' | 'smart' | 'crmDms' | 'internal' | 'mobile';
 type PlanId = 'starter' | 'growth' | 'enterprise';
 type BillingCycle = 'monthly' | 'annual';
 
@@ -343,6 +357,46 @@ const SUITE_DATA: SuiteConfig[] = [
       },
     ],
   },
+  {
+    id: 'erpEnterprise',
+    index: '07',
+    shortTag: 'ERP & Kiểm soát',
+    label: 'ERP Doanh nghiệp, Kiểm soát 360° & Lưu đồ',
+    benchmark: 'Quản trị điều hành cấp cao: Kiểm soát chéo 360°, Dự báo What-If, Phê duyệt tùy biến & MRP/TT200',
+    headline:
+      'Kiểm soát chéo toàn doanh nghiệp 360°, mô phỏng dự báo 90 ngày, 4 lưu đồ sống và quy trình phê duyệt 1–3 cấp có điều chỉnh tại chỗ.',
+    summary:
+      'Nâng tầm KOVA thành hệ thống ERP doanh nghiệp thực thụ: tự động đối chiếu chéo doanh thu — giá vốn — kho FEFO — sổ quỹ — công nợ AR/AP, xây dựng luồng duyệt linh hoạt theo hạn mức kèm vòng lặp điều chỉnh không cần hủy phiếu, cùng bộ phân hệ sản xuất MRP/BOM, QC, Landed Cost, khóa sổ kỳ TT200 và chặn rủi ro tự động.',
+    metricValue: '360°',
+    metricLabel: 'Kiểm soát chéo 8 đầu mối · 4 Lưu đồ sống · Dự báo dòng tiền 90 ngày',
+    highlights: [
+      'Trung tâm Kiểm soát 360° & Biểu đồ BI đa chiều: ma trận đối chiếu chéo 8 chỉ tiêu quan trọng (xuất báo cáo Excel 1 chạm), mô phỏng kịch bản What-If tăng trưởng — chi phí — biên lãi 90 ngày, tuổi nợ AR/AP và vòng đời tồn lô FEFO.',
+      '4 Lưu đồ Quy trình Tương tác (O2C Bán hàng — Thu tiền, P2P Mua hàng — Thanh toán, Luồng Phê duyệt Đa cấp, Khóa sổ Kế toán): bấm trực tiếp từng bước để soi chứng từ tồn đọng và điểm nghẽn theo phòng ban.',
+      'Trình dựng Quy trình Phê duyệt 1–3 cấp tùy biến kèm Vòng lặp Điều chỉnh tại chỗ, sản xuất MRP/BOM, kiểm định QC, phân bổ chi phí nhập hàng (Landed Cost), chiết khấu doanh số Rebate, khóa sổ kế toán TT200 và chốt chặn rủi ro Guardrails.',
+    ],
+    modules: [
+      {
+        name: 'Kiểm soát 360°, Biểu đồ BI & Dự báo What-If',
+        scope: 'Đối chiếu chéo 8 đầu mối, mô phỏng 90 ngày, AR/AP Aging, FEFO & xuất Excel',
+        outcome: 'Phát hiện lệch số tức thì và chủ động kịch bản dòng tiền quý tới',
+      },
+      {
+        name: '4 Lưu đồ Quy trình Liên thông Tương tác',
+        scope: 'Lưu đồ O2C, P2P, Phê duyệt & Khóa sổ gắn số liệu thực tế từng công đoạn',
+        outcome: 'Nhìn rõ điểm tắc nghẽn toàn doanh nghiệp chỉ trong 10 giây',
+      },
+      {
+        name: 'Phê duyệt Đa cấp 1–3 cấp & Vòng lặp Điều chỉnh',
+        scope: 'Tự cấu hình bậc duyệt theo hạn mức tiền, yêu cầu sửa ngay không hủy phiếu',
+        outcome: 'Kiểm soát chi chặt chẽ mà vẫn linh hoạt xử lý ngoại lệ thực tế',
+      },
+      {
+        name: 'MRP/BOM, QC, Landed Cost, TT200 & Guardrails',
+        scope: 'Định mức nguyên vật liệu, kiểm chất lượng, khóa sổ kỳ & chặn xuất âm/vượt nợ',
+        outcome: 'Vận hành chuẩn mực doanh nghiệp lớn, giảm thiểu sai sót và rủi ro',
+      },
+    ],
+  },
 ];
 
 const PUBLIC_PORTALS_SHOWCASE: PublicPortalItem[] = [
@@ -461,9 +515,56 @@ const UNIFIED_COMPARISON = [
       'Thẻ gói liệu trình, điều phối kỹ thuật viên, phiếu sửa chữa bảo hành, nhắc bảo dưỡng, CSAT & 10 cổng trực tuyến công khai.',
     advantage: 'Nâng tầm trải nghiệm khách hàng 24/7 không tốn chi phí làm web riêng.',
   },
+  {
+    pillar: '07 · ERP & Kiểm soát 360°',
+    replaces: 'Công cụ BI, phần mềm MRP/QC & bảng kiểm soát Excel rời',
+    kovaDelivers:
+      'Ma trận kiểm soát chéo 8 đầu mối, dự báo What-If 90 ngày, 4 lưu đồ sống, trình dựng phê duyệt 1–3 cấp có điều chỉnh, MRP/BOM, Landed Cost & khóa sổ TT200.',
+    advantage: 'Lãnh đạo kiểm soát rủi ro và mô phỏng dòng tiền trên dữ liệu gốc tức thì.',
+  },
 ];
 
 const PRACTICAL_UTILITIES: PracticalUtilityItem[] = [
+  {
+    id: 'erp-control-whatif',
+    category: 'erpBi',
+    categoryLabel: 'ERP & Kiểm soát BI',
+    icon: Activity,
+    title: 'Kiểm soát chéo 360°, Dự báo What-If & 4 Lưu đồ sống',
+    description:
+      'Đối chiếu tự động 8 đầu mối dữ liệu (Doanh thu — Giá vốn — Kho FEFO — Quỹ — AR/AP), kéo thanh mô phỏng kịch bản doanh thu/chi phí 90 ngày và bấm trực tiếp lên 4 lưu đồ O2C/P2P/Phê duyệt/Khóa sổ.',
+    benefit: 'Phát hiện sai lệch ngay tức thì & xuất Excel kiểm toán 1 chạm',
+  },
+  {
+    id: 'approval-revision-builder',
+    category: 'erpBi',
+    categoryLabel: 'ERP & Kiểm soát BI',
+    icon: Sliders,
+    title: 'Trình dựng Phê duyệt 1–3 cấp & Vòng lặp Điều chỉnh',
+    description:
+      'Chủ doanh nghiệp tự thiết lập quy trình duyệt theo hạn mức tiền và từng loại chứng từ. Khi cần bổ sung, cấp duyệt bấm "Yêu cầu Điều chỉnh" để người lập sửa trực tiếp mà không phải hủy phiếu.',
+    benefit: 'Minh bạch 100% lịch sử duyệt & xử lý ngoại lệ nhanh gấp đôi',
+  },
+  {
+    id: 'quick-utilities-dock',
+    category: 'erpBi',
+    categoryLabel: 'ERP & Kiểm soát BI',
+    icon: Calculator,
+    title: 'Thanh Tiện ích Nhanh 7-trong-1 (Quick Utilities Dock)',
+    description:
+      'Bộ công cụ tính toán đặt gọn bên cạnh màn hình: tính biên lãi & điểm hòa vốn, chia kỳ trả góp, trọng lượng quy đổi vận chuyển, kiểm đếm tiền kết ca theo mệnh giá, đọc số thành chữ & in tem mã vạch.',
+    benefit: 'Thao tác tức thì ngay trong lúc báo giá, chốt ca & đối soát',
+  },
+  {
+    id: 'studio-voice-tts',
+    category: 'smart',
+    categoryLabel: 'Giọng nói & Camera',
+    icon: Volume2,
+    title: 'Giọng đọc AI Studio 6 chất giọng miễn phí (Production)',
+    description:
+      'Hỗ trợ 6 giọng đọc Studio tự nhiên (Kore, Zephyr, Puck, Fenrir, Aoede, Leda) phát thông báo đơn hàng, nhắc lịch hẹn và bản tin chốt ngày mượt mà trên cả máy tính, Safari iOS và Android.',
+    benefit: 'Chất giọng Studio sắc nét · Tự lưu đệm phát nhanh không độ trễ',
+  },
   {
     id: 'voice-crm',
     category: 'smart',
@@ -575,6 +676,16 @@ const PRACTICAL_UTILITIES: PracticalUtilityItem[] = [
     benefit: 'Truyền lửa cho đội ngũ & bảo mật số liệu nhạy cảm',
   },
   {
+    id: 'webrtc-esign',
+    category: 'internal',
+    categoryLabel: 'Vận hành Nội bộ',
+    icon: Video,
+    title: 'Họp Video Nội bộ (WebRTC) & Ký số SHA-256',
+    description:
+      'Mở phòng họp video giao ban trực tiếp ngay trên hệ thống không cần cài phần mềm bên thứ ba, kết hợp ký duyệt chứng từ và hợp đồng điện tử gắn dấu vết mã băm SHA-256 chống sửa đổi.',
+    benefit: 'Họp nhanh tại chỗ · Hồ sơ chứng từ an toàn pháp lý',
+  },
+  {
     id: 'offline-pwa',
     category: 'mobile',
     categoryLabel: 'Điều hành & Di động',
@@ -583,6 +694,16 @@ const PRACTICAL_UTILITIES: PracticalUtilityItem[] = [
     description:
       'Cài thẳng lên màn hình chính iPhone, Android và máy tính không qua kho ứng dụng. Tối ưu thao tác một tay cho sales ngoài tuyến, vẫn ghi nhận dữ liệu khi mất Wi-Fi.',
     benefit: 'Vận hành thông suốt cả tại kho hàng & tuyến tỉnh',
+  },
+  {
+    id: 'arcade-5-games',
+    category: 'mobile',
+    categoryLabel: 'Giải trí Nội bộ',
+    icon: Gamepad2,
+    title: 'Góc Giải Trí Văn phòng · 5 Mini-Games Tích hợp',
+    description:
+      'Thư giãn giờ nghỉ trưa với 5 trò chơi gọn nhẹ (Cờ Caro AI 3 độ khó, 2048 Xếp Số, Rắn Săn Mồi Neon, Lật Thẻ Trí Nhớ và Phản Xạ 30s) kèm hiệu ứng âm thanh bật/tắt linh hoạt và lưu kỷ lục cá nhân.',
+    benefit: 'Tái tạo năng lượng cho đội ngũ ngay trong giờ nghỉ',
   },
 ];
 
@@ -639,14 +760,14 @@ const PRICING_TIERS: PricingTier[] = [
       'CRM 360°: hồ sơ khách hàng, phễu chốt đơn, chống trùng & kịch bản tư vấn',
       'POS bán hàng tại quầy, quét mã vạch Camera, VietQR & màn hình phụ',
       'Quản lý kho, xuất nhập tồn, công nợ cơ bản & sổ quỹ thu chi',
-      'Công việc nội bộ, chấm công QR, tạo đơn giọng nói & PWA ngoại tuyến',
+      'Thanh Tiện ích Nhanh 7-trong-1, chấm công QR, giọng đọc Studio & 5 Mini-Games',
       '4 cổng trực tuyến cơ bản: đặt hàng nhanh, đặt lịch, e-Card & biểu mẫu thu khách',
     ],
   },
   {
     id: 'growth',
     name: 'KOVA Growth',
-    tagline: 'Trọn bộ 6 trụ cột hợp nhất cho doanh nghiệp tăng trưởng đa kênh, đi tuyến & đa chi nhánh.',
+    tagline: 'Trọn bộ 7 trụ cột hợp nhất cho doanh nghiệp tăng trưởng đa kênh, đi tuyến, kiểm soát ERP & đa chi nhánh.',
     monthlyPriceVnd: 1590000,
     annualMonthlyPriceVnd: 1290000,
     userLimit: 'Tối đa 35 tài khoản',
@@ -656,24 +777,24 @@ const PRICING_TIERS: PricingTier[] = [
     features: [
       'Đầy đủ CRM Đa kênh (Zalo/FB, VoIP QA, Automation RFM, Báo giá ký số, CTV, ROAS)',
       'Đầy đủ DMS Thị trường (Check-in GPS, Quét kệ trưng bày, Tuyến giao & Đại lý)',
-      'Đầy đủ Nội bộ & HRM (OKR, Dự án, Phê duyệt đa cấp, SOP, Tài sản & Bảng lương)',
-      'Đa chi nhánh, luân chuyển kho, lô hạn, số seri, thẻ liệu trình & bảo dưỡng định kỳ',
-      'Báo cáo P&L, HĐĐT ND123, duyệt chi chứng từ, TV War-Room & đủ 10 cổng công khai',
+      'Đầy đủ Nội bộ & HRM (OKR, Dự án, Trình dựng Phê duyệt 1–3 cấp, SOP, Họp Video & Lương)',
+      'ERP Kiểm soát 360°, Dự báo What-If 90 ngày, 4 Lưu đồ sống, Lô FEFO & Đa chi nhánh',
+      'Báo cáo P&L, HĐĐT ND123, Giọng đọc AI Studio 6 giọng, TV War-Room & đủ 10 cổng công khai',
     ],
   },
   {
     id: 'enterprise',
     name: 'KOVA Enterprise',
-    tagline: 'Dành cho chuỗi bán lẻ, nhà phân phối lớn cần phân quyền sâu và đồng hành 1:1.',
+    tagline: 'Dành cho chuỗi bán lẻ, nhà phân phối và doanh nghiệp sản xuất cần ERP toàn diện & đồng hành 1:1.',
     monthlyPriceVnd: 3690000,
     annualMonthlyPriceVnd: 2990000,
     userLimit: 'Không giới hạn tài khoản',
     branchLimit: 'Không giới hạn chi nhánh / NPP',
     ctaLabel: 'Nhận tư vấn Enterprise',
     features: [
-      'Toàn bộ 6 trụ cột, 30+ phân hệ & 10 cổng trực tuyến không giới hạn quy mô',
-      'Cấu hình tên miền riêng, mẫu báo giá — hóa đơn theo nhận diện doanh nghiệp',
-      'Kết nối API/Webhook mở rộng tới hệ thống kế toán, vận chuyển và sàn TMĐT',
+      'Toàn bộ 7 trụ cột, 38+ phân hệ ERP/CRM/DMS, 18 tiện ích & 10 cổng trực tuyến không giới hạn',
+      'Sản xuất MRP/BOM, QC kiểm định, Landed Cost, Rebate đại lý, Khóa sổ TT200 & Chặn rủi ro Guardrails',
+      'Cấu hình tên miền riêng, kết nối API/Webhook mở rộng tới kế toán, vận chuyển và sàn TMĐT',
       'Chuyên viên triển khai riêng đào tạo trực tiếp tại doanh nghiệp & hệ thống đại lý',
       'Cam kết SLA vận hành 99,9%, nhật ký kiểm toán chuyên sâu & sao lưu mỗi ngày',
     ],
@@ -727,6 +848,18 @@ const COMPARISON_ROWS: Array<{
     starter: '4 cổng cơ bản',
     growth: 'Đầy đủ 10 cổng + Dịch vụ',
     enterprise: 'Đầy đủ + Tên miền riêng',
+  },
+  {
+    feature: 'Trụ cột 07: ERP Kiểm soát 360°, Dự báo What-If, 4 Lưu đồ, MRP/QC & TT200',
+    starter: 'Kiểm soát cơ bản',
+    growth: 'Kiểm soát 360° + What-If + Phê duyệt',
+    enterprise: 'Toàn bộ ERP + MRP/QC + Guardrails',
+  },
+  {
+    feature: 'Bộ 18 Tiện ích (Giọng Studio 6 giọng, Dock 7-in-1, Họp Video, 5 Games)',
+    starter: 'Tiện ích chuẩn + 5 Games',
+    growth: 'Đầy đủ 18 tiện ích',
+    enterprise: 'Đầy đủ + Tùy chỉnh riêng',
   },
 ];
 
@@ -959,7 +1092,14 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               onClick={() => scrollToSection('he-sinh-thai')}
               className="whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
             >
-              6 Trụ cột
+              7 Trụ cột
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('moi-cap-nhat')}
+              className="whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+            >
+              Mới cập nhật
             </button>
             <button
               type="button"
@@ -973,7 +1113,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               onClick={() => scrollToSection('tien-ich')}
               className="whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
             >
-              Tiện ích thực chiến
+              18 Tiện ích
             </button>
             <button
               type="button"
@@ -982,27 +1122,19 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
             >
               Bảng giá
             </button>
-            {onOpenWiki ? (
-              <button
-                type="button"
-                onClick={onOpenWiki}
-                className="whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
-              >
-                Hướng dẫn (Wiki)
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => scrollToSection('hoi-dap')}
-                className="whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
-              >
-                Hỏi đáp
-              </button>
-            )}
           </nav>
 
           {/* Zone 3: Auth text button + 1 Primary CTA */}
           <div className="flex items-center gap-3 shrink-0">
+            {onOpenWiki && (
+              <button
+                type="button"
+                onClick={onOpenWiki}
+                className="hidden xl:inline-flex text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors whitespace-nowrap px-2 py-1.5 cursor-pointer"
+              >
+                Wiki
+              </button>
+            )}
             {isAuthenticated && onBackToApp ? (
               <button
                 type="button"
@@ -1042,9 +1174,10 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
         {mobileMenuOpen && (
           <div className="lg:hidden border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-4 space-y-2">
             {[
-              ['6 Trụ cột KOVA', 'he-sinh-thai'],
+              ['7 Trụ cột KOVA', 'he-sinh-thai'],
+              ['Phân hệ & Tiện ích mới', 'moi-cap-nhat'],
               ['10 Cổng trực tuyến', 'cong-truc-tuyen'],
-              ['Tiện ích thực chiến', 'tien-ich'],
+              ['18 Tiện ích thực chiến', 'tien-ich'],
               ['Bảng giá', 'bang-gia'],
               ['Hỏi đáp', 'hoi-dap'],
             ].map(([label, target]) => (
@@ -1095,16 +1228,16 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               <div className="lg:col-span-6 flex flex-col justify-between py-1">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
-                    Nền tảng quản trị doanh nghiệp hợp nhất · 6 Trụ cột · 30+ Phân hệ
+                    Nền tảng quản trị doanh nghiệp hợp nhất · 7 Trụ cột · 38+ Phân hệ · 18 Tiện ích
                   </p>
                   <h1 className="mt-4 font-display text-[clamp(2.1rem,3.9vw,3.3rem)] font-extrabold leading-[1.08] tracking-[-0.03em] text-slate-900 dark:text-white [text-wrap:balance]">
-                    Một nền tảng KOVA vận hành trọn vẹn CRM, DMS thị trường, Quản trị nội bộ, POS Chuỗi, Tài chính ND123 và Dịch vụ hậu mãi.
+                    Một nền tảng KOVA vận hành trọn vẹn CRM, DMS thị trường, Nội bộ HRM, POS Kho, Tài chính ND123 và ERP Kiểm soát 360°.
                   </h1>
                   <p className="mt-5 text-base sm:text-lg leading-relaxed text-slate-600 dark:text-slate-300 max-w-xl">
-                    Chấm dứt cảnh chắp vá nhiều phần mềm rời rạc và ghép tay hàng chục tệp Excel. Mọi dữ liệu từ khách hàng, đội kinh doanh đi tuyến, văn phòng nội bộ, kho chi nhánh đến kế toán thuế và 10 cổng giao dịch cho khách đều chảy xuyên suốt theo thời gian thực.
+                    Chấm dứt cảnh chắp vá nhiều phần mềm rời rạc và ghép tay hàng chục tệp Excel. Mọi dữ liệu từ khách hàng, đội kinh doanh đi tuyến, văn phòng, kho chi nhánh đến kiểm soát chéo 360°, dự báo dòng tiền 90 ngày, phê duyệt đa cấp và 10 cổng giao dịch cho khách đều chảy xuyên suốt theo thời gian thực.
                   </p>
 
-                  {/* 6 pillars compact scannable grid */}
+                  {/* 7 pillars compact scannable grid */}
                   <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-5 border-t border-slate-200/80 dark:border-slate-800">
                     <div className="flex items-start gap-2.5">
                       <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
@@ -1135,7 +1268,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                           Vận hành Nội bộ & HRM
                         </div>
                         <div className="text-xs text-slate-500 dark:text-slate-400">
-                          OKR, dự án, phê duyệt, SOP & bảng lương
+                          OKR, dự án, họp video, SOP & bảng lương
                         </div>
                       </div>
                     </div>
@@ -1146,7 +1279,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                           POS Camera & Chuỗi Kho
                         </div>
                         <div className="text-xs text-slate-500 dark:text-slate-400">
-                          Đa chi nhánh, lô hạn, seri & đóng gói
+                          Đa chi nhánh, lô FEFO, seri & đóng gói
                         </div>
                       </div>
                     </div>
@@ -1172,6 +1305,17 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                         </div>
                       </div>
                     </div>
+                    <div className="sm:col-span-2 flex items-start gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                      <Workflow className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
+                      <div>
+                        <div className="text-xs font-bold text-slate-900 dark:text-white">
+                          ERP Kiểm soát 360°, Dự báo What-If, Phê duyệt 1–3 cấp & 4 Lưu đồ Tương tác
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
+                          Đối chiếu chéo 8 đầu mối, vòng lặp điều chỉnh tại chỗ, MRP/QC, khóa sổ TT200, giọng đọc Studio & 5 Mini-Games
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
                   <div className="mt-8 flex flex-wrap items-center gap-4">
@@ -1185,10 +1329,10 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => scrollToSection('he-sinh-thai')}
+                      onClick={() => scrollToSection('moi-cap-nhat')}
                       className="inline-flex items-center gap-1.5 h-12 px-4 text-sm sm:text-base font-semibold text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
                     >
-                      Khám phá chi tiết 6 trụ cột
+                      Xem tính năng & phân hệ mới
                     </button>
                   </div>
 
@@ -1225,7 +1369,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                   />
                 </div>
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                  <span>Vận hành đồng bộ cho Văn phòng, Đội thị trường DMS, Chuỗi cửa hàng & Khách hàng</span>
+                  <span>Vận hành đồng bộ cho Văn phòng, Đội thị trường DMS, Chuỗi cửa hàng & Ban lãnh đạo ERP</span>
                   <span className="font-mono-num tabular-nums text-slate-700 dark:text-slate-300 font-medium">
                     Web · GPS Mobile · Tablet POS
                   </span>
@@ -1236,8 +1380,8 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
             {/* Proof metric strip */}
             <div className="mt-14 pt-10 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 lg:grid-cols-4 gap-8">
               {[
-                ['6 Trụ cột', 'CRM · DMS · Nội bộ HRM · POS Kho · Tài chính ND123 · Dịch vụ'],
-                ['30+ Phân hệ', 'Và 10 cổng trực tuyến sẵn dùng cho khách lẻ & đại lý B2B'],
+                ['7 Trụ cột', 'CRM · DMS · Nội bộ HRM · POS Kho · Tài chính ND123 · Dịch vụ · ERP 360°'],
+                ['38+ Phân hệ', 'Cùng 10 cổng trực tuyến cho khách, 18 tiện ích thực chiến & 5 Mini-Games'],
                 ['14 ngày', 'Triển khai trọn gói, nạp dữ liệu đầu kỳ và đào tạo từng phòng ban'],
                 ['-60%', 'Tổng chi phí phần mềm so với đầu tư nhiều công cụ rời rạc'],
               ].map(([value, label]) => (
@@ -1254,7 +1398,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
           </div>
         </section>
 
-        {/* SECTION 2: HỆ SINH THÁI 6 TRỤ CỘT KOVA + KHUNG XEM TRƯỚC TRỰC QUAN */}
+        {/* SECTION 2: HỆ SINH THÁI 7 TRỤ CỘT KOVA + KHUNG XEM TRƯỚC TRỰC QUAN */}
         <section
           id="he-sinh-thai"
           className="py-16 sm:py-24 border-b border-slate-200/80 dark:border-slate-800/80"
@@ -1262,18 +1406,18 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="max-w-3xl">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
-                Hệ sinh thái 6 trụ cột toàn diện
+                Hệ sinh thái 7 trụ cột toàn diện
               </p>
               <h2 className="mt-3 font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
-                Đầy đủ mọi phân hệ từ tiền tuyến bán hàng đến hậu phương vận hành, tài chính và hậu mãi.
+                Đầy đủ mọi phân hệ từ tiền tuyến bán hàng đến hậu phương vận hành, tài chính và ERP kiểm soát 360°.
               </h2>
               <p className="mt-4 text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-                Chọn từng trụ cột bên dưới để xem giao diện mô phỏng trực quan và 24 nhóm tính năng chuyên sâu đã tích hợp sẵn trong KOVA.
+                Chọn từng trụ cột bên dưới để xem giao diện mô phỏng trực quan và 28 nhóm tính năng chuyên sâu đã tích hợp sẵn trong KOVA.
               </p>
             </div>
 
-            {/* Interactive 6-Suite Switcher */}
-            <div className="mt-10 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2 p-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+            {/* Interactive 7-Suite Switcher */}
+            <div className="mt-10 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2 p-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
               {SUITE_DATA.map((suite) => {
                 const isActive = suite.id === activeSuite;
                 return (
@@ -1281,7 +1425,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                     key={suite.id}
                     type="button"
                     onClick={() => setActiveSuite(suite.id)}
-                    className={`flex flex-col items-start gap-0.5 px-3.5 py-3 rounded-lg text-left transition-all cursor-pointer ${
+                    className={`flex flex-col items-start gap-0.5 px-3 py-3 rounded-lg text-left transition-all cursor-pointer ${
                       isActive
                         ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-xs border border-slate-200/80 dark:border-slate-700'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
@@ -1290,7 +1434,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                     <span className="font-mono-num tabular-nums text-[11px] font-semibold uppercase tracking-wider opacity-80">
                       Trụ cột {suite.index}
                     </span>
-                    <span className="text-xs sm:text-sm font-bold truncate w-full">
+                    <span className="text-xs sm:text-[13px] font-bold truncate w-full">
                       {suite.shortTag}
                     </span>
                   </button>
@@ -1379,19 +1523,19 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               ))}
             </div>
 
-            {/* 6-in-1 Unified Value Matrix */}
+            {/* 7-in-1 Unified Value Matrix */}
             <div className="mt-14 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 overflow-hidden">
               <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h3 className="font-display text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
-                    Lợi thế vượt trội khi hợp nhất 6 trụ cột trên cùng một nền tảng KOVA
+                    Lợi thế vượt trội khi hợp nhất 7 trụ cột trên cùng một nền tảng KOVA
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                    Một tài khoản đăng nhập duy nhất — dữ liệu chảy liền mạch giữa Kinh doanh, Thị trường, Văn phòng, Kho, Kế toán và Khách hàng.
+                    Một tài khoản đăng nhập duy nhất — dữ liệu chảy liền mạch giữa Kinh doanh, Thị trường, Văn phòng, Kho, Kế toán, Khách hàng và Ban kiểm soát ERP.
                   </p>
                 </div>
                 <span className="font-mono-num tabular-nums text-xs font-bold text-indigo-600 dark:text-indigo-400 shrink-0">
-                  1 Cơ sở dữ liệu · 6 Trụ cột
+                  1 Cơ sở dữ liệu · 7 Trụ cột
                 </span>
               </div>
               <div className="overflow-x-auto">
@@ -1423,6 +1567,182 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                     ))}
                   </tbody>
                 </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 2B: MỚI CẬP NHẬT — PHÂN HỆ ERP CẤP CAO & TIỆN ÍCH NỔI BẬT (ASYMMETRIC BENTO) */}
+        <section
+          id="moi-cap-nhat"
+          className="py-16 sm:py-24 bg-[#FAFBFC] dark:bg-slate-950 border-b border-slate-200/80 dark:border-slate-800/80"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+              <div className="max-w-3xl">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
+                  Mới cập nhật trên nền tảng KOVA
+                </p>
+                <h2 className="mt-3 font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
+                  Nâng cấp phân hệ ERP Kiểm soát 360°, Phê duyệt linh hoạt và bộ tiện ích vận hành thế hệ mới.
+                </h2>
+                <p className="mt-4 text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Không dừng ở quản lý bán hàng và kho cơ bản — bản nâng cấp mới bổ sung trọn bộ công cụ kiểm soát chéo, mô phỏng dự báo, lưu đồ quy trình sống, giọng đọc AI Studio miễn phí và góc giải trí văn phòng.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveSuite('erpEnterprise');
+                  scrollToSection('he-sinh-thai');
+                }}
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-xs sm:text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors self-start lg:self-auto shrink-0 cursor-pointer"
+              >
+                <span>Xem mô phỏng Trụ cột 07</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Asymmetric Bento Grid */}
+            <div className="mt-10 grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {/* Bento Card 1 (Featured 7 cols): 360 Control, What-If Forecast & 4 Live Flowcharts */}
+              <div className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-6 sm:p-8 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-indigo-600 dark:text-indigo-400">
+                      Báo cáo kiểm soát & BI điều hành
+                    </span>
+                    <span className="font-mono-num tabular-nums text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                      8 đầu mối · 4 lưu đồ sống
+                    </span>
+                  </div>
+                  <h3 className="mt-3 font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+                    Trung tâm Kiểm soát 360°, Dự báo What-If 90 ngày & 4 Lưu đồ Liên thông
+                  </h3>
+                  <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                    Tự động đối chiếu chéo Doanh thu bán hàng, Nhập kho, Phân bổ chi phí tính lãi lỗ thực, Quỹ tiền mặt, Tồn lô FEFO và Tuổi nợ AR/AP. Kéo thanh mô phỏng kịch bản tăng trưởng 90 ngày và bấm trực tiếp từng bước trên lưu đồ O2C, P2P, Phê duyệt & Khóa sổ để soi điểm nghẽn tức thì.
+                  </p>
+
+                  {/* Structured mini flowchart strip */}
+                  <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {[
+                      ['O2C', 'Báo giá → Đơn → Xuất → Thu'],
+                      ['P2P', 'Đặt mua → Nhập → Landed Cost'],
+                      ['Phê duyệt', 'Lập phiếu → Điều chỉnh → Ký'],
+                      ['Khóa sổ', 'Kiểm 8 đầu mối → Chốt TT200'],
+                    ].map(([code, flow]) => (
+                      <div
+                        key={code}
+                        className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3"
+                      >
+                        <div className="font-mono-num text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                          {code}
+                        </div>
+                        <div className="mt-1 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
+                          {flow}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-6 pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+                  <span>Xuất Excel kiểm toán 1 chạm · Biểu đồ AR/AP · FEFO · Định biên</span>
+                  <span className="font-mono-num tabular-nums text-indigo-600 dark:text-indigo-400">
+                    Thời gian thực
+                  </span>
+                </div>
+              </div>
+
+              {/* Bento Card 2 (5 cols): Multi-level Approval Builder & In-place Revision Loop */}
+              <div className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-6 sm:p-8 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-600 dark:text-amber-400">
+                      Quản trị rủi ro & Phân quyền
+                    </span>
+                    <Sliders className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  </div>
+                  <h3 className="mt-3 font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+                    Phê duyệt Đa cấp 1–3 cấp tùy biến & Vòng lặp Điều chỉnh tại chỗ
+                  </h3>
+                  <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                    Tự cấu hình bậc duyệt theo từng hạn mức tiền và vai trò (Trưởng nhóm → Kế toán trưởng → Giám đốc). Điểm đột phá là nút <strong className="text-slate-900 dark:text-white">Yêu cầu Điều chỉnh</strong>: trả phiếu về kèm ghi chú để sửa lại số tiền/chứng từ và gửi duyệt tiếp mà không đứt lịch sử.
+                  </p>
+
+                  <div className="mt-5 space-y-2">
+                    {[
+                      ['01', 'Tự động định tuyến theo hạn mức ngân sách & phòng ban'],
+                      ['02', 'Vòng lặp Điều chỉnh tại chỗ — không cần hủy lập phiếu mới'],
+                      ['03', 'Kết nối chốt chặn Guardrails: chặn vượt nợ, xuất âm, chi vượt định mức'],
+                    ].map(([step, text]) => (
+                      <div key={step} className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-200">
+                        <span className="font-mono-num tabular-nums font-bold text-amber-600 dark:text-amber-400 mt-0.5">
+                          {step}
+                        </span>
+                        <span>{text}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <p className="mt-6 pt-4 border-t border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Kèm MRP/BOM · Kiểm định QC · Landed Cost · Khóa sổ kỳ TT200
+                </p>
+              </div>
+
+              {/* Bento Card 3 (4 cols): Production Free-Tier Studio Voice */}
+              <div className="lg:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-6 flex flex-col justify-between">
+                <div>
+                  <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800/70 flex items-center justify-center text-sky-600 dark:text-sky-400">
+                    <Volume2 className="w-5 h-5" />
+                  </div>
+                  <h3 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
+                    Giọng đọc AI Studio 6 giọng miễn phí trên Production
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                    6 chất giọng tiếng Việt tự nhiên (Kore, Zephyr, Puck, Fenrir, Aoede, Leda) phát mượt trên Chrome, Safari iOS và Android, tự lưu đệm âm thanh giúp thông báo đơn hàng & lịch nhắc rõ ràng như phát thanh viên.
+                  </p>
+                </div>
+                <p className="mt-5 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs font-semibold text-sky-700 dark:text-sky-400">
+                  Nghe thử & đổi giọng ngay trong Cài đặt
+                </p>
+              </div>
+
+              {/* Bento Card 4 (4 cols): Quick Utilities Dock 7-in-1 + WebRTC Video */}
+              <div className="lg:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-6 flex flex-col justify-between">
+                <div>
+                  <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800/70 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+                    <Calculator className="w-5 h-5" />
+                  </div>
+                  <h3 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
+                    Thanh Tiện ích Nhanh 7-trong-1 & Họp Video Nội bộ
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                    Tính biên lãi — điểm hòa vốn, chia kỳ trả góp, kiểm đếm tiền kết ca, đổi tiền sang chữ, trọng lượng quy đổi & in tem mã vạch luôn mở 1 chạm; kèm phòng họp Video WebRTC và ký số SHA-256 tích hợp.
+                  </p>
+                </div>
+                <p className="mt-5 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                  Tối ưu thao tác cho Sales, Thu ngân & Kế toán
+                </p>
+              </div>
+
+              {/* Bento Card 5 (4 cols): 5 Mini-Games Arcade Hub */}
+              <div className="lg:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-6 flex flex-col justify-between">
+                <div>
+                  <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200/80 dark:border-rose-800/70 flex items-center justify-center text-rose-600 dark:text-rose-400">
+                    <Gamepad2 className="w-5 h-5" />
+                  </div>
+                  <h3 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
+                    Góc Giải Trí Văn phòng · 5 Mini-Games Tích hợp
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                    Giúp đội ngũ xả stress nhanh giờ nghỉ trưa với 5 trò chơi sắc nét: Cờ Caro AI 3 độ khó, 2048 Xếp Số, Rắn Săn Mồi Neon, Lật Thẻ Trí Nhớ và Phản Xạ 30s — có âm thanh bật/tắt & bảng kỷ lục cá nhân.
+                  </p>
+                </div>
+                <p className="mt-5 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs font-semibold text-rose-700 dark:text-rose-400">
+                  Hỗ trợ cả bàn phím máy tính lẫn cảm ứng di động
+                </p>
               </div>
             </div>
           </div>
@@ -1490,7 +1810,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
           </div>
         </section>
 
-        {/* SECTION 4: 12 TIỆN ÍCH THỰC CHIẾN KHÁC BIỆT (HIGH-CONTRAST DARK EDITORIAL BAND) */}
+        {/* SECTION 4: 18 TIỆN ÍCH THỰC CHIẾN KHÁC BIỆT (HIGH-CONTRAST DARK EDITORIAL BAND) */}
         <section
           id="tien-ich"
           className="py-16 sm:py-24 bg-slate-950 text-white border-b border-slate-800"
@@ -1499,24 +1819,25 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
               <div className="lg:col-span-6">
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-indigo-400">
-                  12 Tiện ích thực chiến tích hợp sẵn
+                  18 Tiện ích thực chiến tích hợp sẵn
                 </p>
                 <h2 className="mt-3 font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white [text-wrap:balance]">
-                  Từ đội thị trường, văn phòng đến thu ngân tại quầy đều có công cụ rút ngắn thao tác hằng ngày.
+                  Từ ban lãnh đạo ERP, đội thị trường, văn phòng đến thu ngân đều có công cụ rút ngắn thao tác hằng ngày.
                 </h2>
                 <p className="mt-4 text-base leading-relaxed text-slate-300">
-                  Mọi tiện ích thiết thực nhất — từ tạo đơn giọng nói, quét mã & chứng từ bằng camera, check-in GPS, tách việc từ biên bản họp đến TV War-Room và ứng dụng chạy ngoại tuyến — đều đi kèm sẵn không thu phụ phí.
+                  Mọi tiện ích thiết thực nhất — từ kiểm soát 360°, dự báo What-If, giọng đọc AI Studio 6 giọng miễn phí, thanh công cụ tính nhanh 7-trong-1, quét camera, họp video nội bộ đến 5 mini-games giải trí — đều đi kèm sẵn không thu phụ phí.
                 </p>
 
                 {/* Interactive Category Filter */}
                 <div className="mt-7 flex flex-wrap gap-2">
                   {(
                     [
-                      ['all', 'Tất cả (12)'],
+                      ['all', `Tất cả (${PRACTICAL_UTILITIES.length})`],
+                      ['erpBi', 'ERP & Kiểm soát BI'],
                       ['smart', 'Giọng nói & Camera'],
                       ['crmDms', 'CRM & DMS Thị trường'],
                       ['internal', 'Vận hành Nội bộ'],
-                      ['mobile', 'Điều hành & Di động'],
+                      ['mobile', 'Di động & Giải trí'],
                     ] as const
                   ).map(([key, label]) => {
                     const active = utilityFilter === key;
@@ -1785,10 +2106,10 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                   Bảng giá minh bạch
                 </p>
                 <h2 className="mt-3 font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
-                  Một mức giá trọn gói cho cả 6 trụ cột và 10 cổng trực tuyến.
+                  Một mức giá trọn gói cho cả 7 trụ cột, 18 tiện ích và 10 cổng trực tuyến.
                 </h2>
                 <p className="mt-3 text-base text-slate-600 dark:text-slate-300">
-                  Bao gồm lưu trữ đám mây, sao lưu tự động, ứng dụng di động PWA và đào tạo triển khai.
+                  Bao gồm lưu trữ đám mây, sao lưu tự động, giọng đọc Studio, ứng dụng di động PWA và đào tạo triển khai.
                 </p>
               </div>
 
@@ -1959,7 +2280,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
                       <th className="py-3.5 px-5 text-xs font-semibold uppercase tracking-[0.1em] text-slate-500 dark:text-slate-400">
-                        So sánh chi tiết theo 6 trụ cột
+                        So sánh chi tiết theo 7 trụ cột
                       </th>
                       <th className="py-3.5 px-5 text-sm font-bold text-slate-900 dark:text-white">
                         Starter
@@ -2417,7 +2738,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                 KOVA
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Nền tảng hợp nhất CRM · DMS Thị trường · Vận hành Nội bộ · POS Kho · Tài chính ND123 & Dịch vụ Hậu mãi.
+                Nền tảng hợp nhất CRM · DMS · Nội bộ HRM · POS Kho · Tài chính ND123 · Dịch vụ & ERP Kiểm soát 360°.
               </p>
             </div>
           </div>
@@ -2428,7 +2749,14 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               onClick={() => scrollToSection('he-sinh-thai')}
               className="hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
             >
-              6 Trụ cột
+              7 Trụ cột
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('moi-cap-nhat')}
+              className="hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+            >
+              Mới cập nhật
             </button>
             <button
               type="button"
@@ -2442,7 +2770,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               onClick={() => scrollToSection('tien-ich')}
               className="hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
             >
-              Tiện ích thực chiến
+              18 Tiện ích
             </button>
             <button
               type="button"

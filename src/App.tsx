@@ -12,6 +12,7 @@ import {
   Eye,
   EyeOff,
   FileBarChart2,
+  Gamepad2,
   Globe,
   Inbox,
   LayoutDashboard,
@@ -218,6 +219,11 @@ const ErpAppLauncherModal = lazyWithRetry(() =>
     default: m.ErpAppLauncherModal,
   }))
 );
+const GamesArcadeHubView = lazyWithRetry(() =>
+  import('./components/games/GamesArcadeHubView').then((m) => ({
+    default: m.GamesArcadeHubView,
+  }))
+);
 
 const ViewLoadingFallback: React.FC = () => (
   <div className="min-h-[260px] flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -239,6 +245,7 @@ type NavTab =
   | 'erp'
   | 'automation'
   | 'reports'
+  | 'games'
   | 'settings';
 
 function KovaCRMWorkspace() {
@@ -1095,6 +1102,14 @@ function KovaCRMWorkspace() {
                 },
               ]
             : []),
+          {
+            id: 'games',
+            label: lang === 'vi' ? 'Giải trí · 5 Mini-Games' : 'Arcade · 5 Games',
+            icon: Gamepad2,
+            roles: ['all', 'sales', 'warehouse', 'accounting'],
+            iconColor: 'text-pink-500 dark:text-pink-400',
+            activeClass: 'bg-pink-50 text-pink-700 font-semibold dark:bg-pink-950/60 dark:text-pink-300',
+          },
           {
             id: 'settings',
             label: t.nav.settings,
@@ -2497,6 +2512,8 @@ function KovaCRMWorkspace() {
                 onOpenTvWarRoom={() => setTvWarRoomOpen(true)}
               />
             )}
+
+            {activeTab === 'games' && <GamesArcadeHubView />}
 
             {activeTab === 'settings' && profile && security && (
               <SettingsView

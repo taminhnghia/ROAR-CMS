@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Activity,
   ArrowUpRight,
   Barcode,
   CalendarClock,
@@ -12,11 +13,13 @@ import {
   MessageSquare,
   QrCode,
   Receipt,
+  ShieldCheck,
   Sparkles,
   Store,
   Target,
   Truck,
   Wallet,
+  Workflow,
   Wrench,
 } from 'lucide-react';
 
@@ -26,7 +29,8 @@ export type PreviewSuiteKey =
   | 'workspace'
   | 'posSupply'
   | 'financeTax'
-  | 'servicePortals';
+  | 'servicePortals'
+  | 'erpEnterprise';
 
 interface KovaSuiteLivePreviewProps {
   suite: PreviewSuiteKey;
@@ -40,6 +44,7 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
     posSupply: 'KOVA · POS Camera, Kho Đa chi nhánh, Đóng gói & Chuỗi cung ứng',
     financeTax: 'KOVA · Báo cáo P&L, Duyệt chi chứng từ, Công nợ & HĐĐT ND123',
     servicePortals: 'KOVA · Thẻ liệu trình, Bảo hành, Điều phối KTV & 10 Cổng Công khai',
+    erpEnterprise: 'KOVA · ERP Doanh nghiệp, Kiểm soát 360°, Dự báo What-If & Lưu đồ Quy trình',
   };
 
   return (
@@ -549,6 +554,88 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({ suit
                   title: 'Bộ 10 cổng công khai: Đặt lịch, Tra cứu đơn, Ký báo giá, Cổng sỉ B2B',
                   detail: 'Gửi thẳng link qua Zalo để khách tự thao tác 24/7 và đồng bộ về KOVA tức thì',
                   rightTop: 'Hoạt động 24/7',
+                  rightCls: 'text-slate-700 dark:text-slate-300',
+                },
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.title}
+                    className="p-3.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <Icon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                          {item.title}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">{item.detail}</div>
+                      </div>
+                    </div>
+                    <span className={`inline-flex items-center gap-1 text-xs font-semibold shrink-0 ${item.rightCls}`}>
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {item.rightTop}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {suite === 'erpEnterprise' && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-3 gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Kiểm soát chéo 360°</div>
+                <div className="mt-0.5 font-display font-mono-num tabular-nums text-xl font-extrabold text-emerald-600 dark:text-emerald-400">
+                  8 / 8 khớp
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Sổ cái TT200 · Kho · Quỹ
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Dự báo 90 ngày What-If</div>
+                <div className="mt-0.5 font-display font-mono-num tabular-nums text-xl font-extrabold text-indigo-600 dark:text-indigo-400">
+                  +1,42 tỷ
+                </div>
+                <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                  Dòng tiền ròng dự kiến
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Phê duyệt đa cấp</div>
+                <div className="mt-0.5 font-display font-mono-num tabular-nums text-xl font-extrabold text-slate-900 dark:text-white">
+                  1–3 cấp
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Vòng lặp Điều chỉnh tại chỗ
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              {[
+                {
+                  icon: Activity,
+                  title: 'Ma trận Kiểm soát 360° & Biểu đồ BI (AR/AP, FEFO, Doanh thu — Biên lãi)',
+                  detail: 'Tự động đối chiếu chéo doanh thu, giá vốn, phân bổ chi phí, quỹ tiền & xuất báo cáo Excel 1 chạm',
+                  rightTop: '0 sai lệch',
+                  rightCls: 'text-emerald-600 dark:text-emerald-400',
+                },
+                {
+                  icon: Workflow,
+                  title: '4 Lưu đồ Quy trình Tương tác (O2C · P2P · Phê duyệt · Khóa sổ Kế toán)',
+                  detail: 'Nhấp trực tiếp từng bước trên lưu đồ để soi điểm nghẽn chứng từ, công nợ quá hạn & hàng sắp hết',
+                  rightTop: '4 lưu đồ sống',
+                  rightCls: 'text-indigo-600 dark:text-indigo-400',
+                },
+                {
+                  icon: ShieldCheck,
+                  title: 'Trình dựng Luồng Duyệt 1–3 cấp, MRP/BOM, QC, Landed Cost & Chặn Rủi ro',
+                  detail: 'Yêu cầu Điều chỉnh trực tiếp không hủy phiếu, chặn xuất âm/vượt hạn mức nợ & khóa sổ kỳ TT200',
+                  rightTop: 'Chuẩn Quản trị',
                   rightCls: 'text-slate-700 dark:text-slate-300',
                 },
               ].map((item) => {

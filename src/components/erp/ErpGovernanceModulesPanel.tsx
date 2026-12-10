@@ -1,22 +1,29 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
+  ArrowRight,
   CheckCircle2,
   Clock,
   Download,
   Eraser,
   ExternalLink,
   FileSignature,
+  GitBranch,
+  Pencil,
   PenTool,
   Plus,
   Printer,
+  RefreshCcw,
+  Save,
   Send,
   ShieldCheck,
+  Sliders,
   Stamp,
   XCircle,
 } from 'lucide-react';
 import type {
   ErpApprovalRecord,
+  ErpApprovalWorkflowRule,
   ErpESignDocument,
   ErpSubModuleId,
   ErpSuiteState,
@@ -24,8 +31,9 @@ import type {
 import { memberAuthFetch } from '../../utils/memberAuth';
 import { safeReadApiJson } from '../../utils/safeApiJson';
 import { printApprovalDocument, printESignDocument } from '../../utils/erpPrintDocuments';
-import { ErpStagePipeline } from '../ui/CompactTabBar';
+import { CompactTabBar, ErpStagePipeline } from '../ui/CompactTabBar';
 import { ErpFilterToolbar, type ErpViewMode } from '../ui/ErpFilterToolbar';
+import { ErpApprovalWorkflowBuilder } from './ErpApprovalWorkflowBuilder';
 import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
 
 interface ErpGovernanceModulesPanelProps {
@@ -183,22 +191,36 @@ export const ErpGovernanceModulesPanel: React.FC<ErpGovernanceModulesPanelProps>
   const [busy, setBusy] = useState(false);
 
   // --- D12: Approvals State ---
+  const [aprTab, setAprTab] = useState<'requests' | 'workflows' | 'guide'>('requests');
   const [aprFilter, setAprFilter] = useState<string>('all');
   const [aprSearch, setAprSearch] = useState('');
   const [aprGroupBy, setAprGroupBy] = useState<string>('none');
   const [aprView, setAprView] = useState<ErpViewMode>('list');
   const [selectedAprIds, setSelectedAprIds] = useState<string[]>([]);
   const [aprCategory, setAprCategory] = useState<ErpApprovalRecord['category']>('expense');
+  const [aprWorkflowId, setAprWorkflowId] = useState<string>('');
   const [aprTitle, setAprTitle] = useState('');
   const [aprDept, setAprDept] = useState('Kinh doanh');
   const [aprAmount, setAprAmount] = useState<string>('2500000');
   const [aprNeededDate, setAprNeededDate] = useState(
     new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10)
   );
-  const [aprApprover1, setAprApprover1] = useState('Trưởng bộ phận');
-  const [aprApprover2, setAprApprover2] = useState('Ban Giám đốc');
+  const [aprApprover1, setAprApprover1] = useState('');
+  const [aprApprover2, setAprApprover2] = useState('');
+  const [aprApprover3, setAprApprover3] = useState('');
   const [aprDesc, setAprDesc] = useState('');
   const [decisionNotesDraft, setDecisionNotesDraft] = useState<Record<string, string>>({});
+
+  // Inline edit/adjust approval ticket state
+  const [editingAprId, setEditingAprId] = useState<string | null>(null);
+  const [editAprTitle, setEditAprTitle] = useState('');
+  const [editAprCategory, setEditAprCategory] = useState<ErpApprovalRecord['category']>('expense');
+  const [editAprDept, setEditAprDept] = useState('');
+  const [editAprAmount, setEditAprAmount] = useState('');
+  const [editAprNeededDate, setEditAprNeededDate] = useState('');
+  const [editAprWorkflowId, setEditAprWorkflowId] = useState('');
+  const [editAprDesc, setEditAprDesc] = useState('');
+  const [editAprReason, setEditAprReason] = useState('');
 
   // --- D13: E-Sign State ---
   const [docType, setDocType] = useState<ErpESignDocument['docType']>('contract');
@@ -213,7 +235,7 @@ export const ErpGovernanceModulesPanel: React.FC<ErpGovernanceModulesPanelProps>
 
   const runMutation = async (
     url: string,
-    method: 'POST' | 'PATCH',
+    method: 'POST' | 'PATCH' | 'DELETE',
     body: Record<string, unknown>,
     successMsg: string
   ): Promise<boolean> => {
@@ -223,7 +245,7 @@ export const ErpGovernanceModulesPanel: React.FC<ErpGovernanceModulesPanelProps>
       const res = await memberAuthFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: method === 'DELETE' ? undefined : JSON.stringify(body),
       });
       const { data, errorText } = await safeReadApiJson<{ state?: ErpSuiteState; error?: string }>(res);
       if (errorText || !res.ok) {
@@ -262,21 +284,65 @@ export const ErpGovernanceModulesPanel: React.FC<ErpGovernanceModulesPanelProps>
     ) : null;
 
   // =========================================================================
-  // D12: Multi-Level Approvals
+  // D12: Multi-Level Approvals + Customizable Workflow Builder & Revision Loop
   // =========================================================================
   if (activeSubModule === 'approvals') {
     const approvals = state.approvals || [];
+    const workflows: ErpApprovalWorkflowRule[] = state.approvalWorkflows || [];
+    const activeWorkflows = workflows.filter((w) => w.active);
+
     const pendingCount = approvals.filter(
-      (a) => a.status === 'pending_l1' || a.status === 'pending_l2'
+      (a) => a.status === 'pending_l1' || a.status === 'pending_l2' || a.status === 'pending_l3'
     ).length;
+    const revisionCount = approvals.filter((a) => a.status === 'needs_revision').length;
     const approvedCount = approvals.filter((a) => a.status === 'approved').length;
     const rejectedCount = approvals.filter((a) => a.status === 'rejected').length;
     const approvedSum = approvals
       .filter((a) => a.status === 'approved')
       .reduce((s, a) => s + a.amountVnd, 0);
 
+    const parsedAmount = Number(aprAmount) || 0;
+
+    // Live preview of which workflow & steps will trigger for the new request form
+    const previewWorkflow = (() => {
+      if (aprWorkflowId) {
+        const picked = workflows.find((w) => w.id === aprWorkflowId);
+        if (picked) return picked;
+      }
+      return (
+        activeWorkflows.find(
+          (w) =>
+            w.category === aprCategory &&
+            parsedAmount >= w.minAmountVnd &&
+            (w.maxAmountVnd === undefined || parsedAmount <= w.maxAmountVnd)
+        ) ||
+        activeWorkflows.find(
+          (w) =>
+            w.category === 'all' &&
+            parsedAmount >= w.minAmountVnd &&
+            (w.maxAmountVnd === undefined || parsedAmount <= w.maxAmountVnd)
+        ) ||
+        activeWorkflows[0]
+      );
+    })();
+
+    const previewSteps = previewWorkflow
+      ? previewWorkflow.steps.filter((st, idx) => idx === 0 || parsedAmount >= (st.conditionMinVnd ?? 0))
+      : [
+          { level: 1, stepName: 'Duyệt Cấp 1', approverRole: 'Trưởng bộ phận', slaHours: 12, conditionMinVnd: 0 },
+          ...(parsedAmount >= 5_000_000
+            ? [{ level: 2, stepName: 'Duyệt Cấp 2', approverRole: 'Ban Giám đốc', slaHours: 24, conditionMinVnd: 5_000_000 }]
+            : []),
+        ];
+
     const filtered = approvals.filter((a) => {
-      if (aprFilter === 'pending' && !(a.status === 'pending_l1' || a.status === 'pending_l2')) return false;
+      if (
+        aprFilter === 'pending' &&
+        !(a.status === 'pending_l1' || a.status === 'pending_l2' || a.status === 'pending_l3')
+      ) {
+        return false;
+      }
+      if (aprFilter === 'needs_revision' && a.status !== 'needs_revision') return false;
       if (aprFilter === 'approved' && a.status !== 'approved') return false;
       if (aprFilter === 'rejected' && a.status !== 'rejected') return false;
       if (aprFilter === 'high_value' && a.amountVnd < 5_000_000) return false;
@@ -322,6 +388,18 @@ export const ErpGovernanceModulesPanel: React.FC<ErpGovernanceModulesPanelProps>
       );
     };
 
+    const startEditApproval = (item: ErpApprovalRecord) => {
+      setEditingAprId(item.id);
+      setEditAprTitle(item.title);
+      setEditAprCategory(item.category);
+      setEditAprDept(item.department);
+      setEditAprAmount(String(item.amountVnd));
+      setEditAprNeededDate(item.neededByDate);
+      setEditAprWorkflowId(item.workflowId || '');
+      setEditAprDesc(item.description || '');
+      setEditAprReason('');
+    };
+
     const exportSelectedApprovalsExcel = () => {
       const targetRows =
         selectedAprIds.length > 0
@@ -329,11 +407,13 @@ export const ErpGovernanceModulesPanel: React.FC<ErpGovernanceModulesPanelProps>
           : filtered;
       const rows = targetRows.map((a) => ({
         'Mã phiếu': a.code,
+        'Quy trình': a.workflowName || 'Chuẩn',
         'Loại đề xuất': APPROVAL_CATEGORY_LABELS[a.category],
         'Tiêu đề': a.title,
         'Người đề xuất': a.requesterName,
         'Phòng ban': a.department,
         'Giá trị (VNĐ)': a.amountVnd,
+        'Số lần điều chỉnh': a.revisionCount || 0,
         'Hạn cần': a.neededByDate,
         'Trạng thái': a.status,
       }));
@@ -343,644 +423,1083 @@ export const ErpGovernanceModulesPanel: React.FC<ErpGovernanceModulesPanelProps>
       XLSX.writeFile(wb, `KOVA_PheDuyet_${new Date().toISOString().slice(0, 10)}.xlsx`);
     };
 
-    const parsedAmount = Number(aprAmount) || 0;
-
     return (
-      <div className="space-y-5">
+      <div className="space-y-4">
         {renderNotice()}
 
-        {/* KPI Row */}
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="text-[11px] font-medium text-slate-500">Đang chờ phê duyệt</div>
-            <div className="mt-1 font-mono-num text-xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
-              {pendingCount}
-            </div>
-          </div>
-          <div className="rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="text-[11px] font-medium text-slate-500">Đã phê duyệt</div>
-            <div className="mt-1 font-mono-num text-xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-              {approvedCount}
-            </div>
-          </div>
-          <div className="rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="text-[11px] font-medium text-slate-500">Đã từ chối</div>
-            <div className="mt-1 font-mono-num text-xl font-bold tabular-nums text-rose-600 dark:text-rose-400">
-              {rejectedCount}
-            </div>
-          </div>
-          <div className="rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="text-[11px] font-medium text-slate-500">Tổng giá trị đã duyệt</div>
-            <div className="mt-1 font-mono-num text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
-              {formatVnd(approvedSum)}
-            </div>
-          </div>
-        </div>
+        {/* Color-Coded Approvals Sub-Navigation Tabs */}
+        <CompactTabBar<'requests' | 'workflows' | 'guide'>
+          activeId={aprTab}
+          onChange={setAprTab}
+          items={[
+            {
+              id: 'requests',
+              label: 'Phiếu yêu cầu phê duyệt',
+              shortLabel: 'Phiếu duyệt',
+              icon: Stamp,
+              count: pendingCount + revisionCount,
+              tone: 'blue',
+            },
+            {
+              id: 'workflows',
+              label: 'Thiết lập & Điều chỉnh Quy trình',
+              shortLabel: 'Quy trình duyệt',
+              icon: Sliders,
+              count: workflows.length,
+              tone: 'indigo',
+            },
+            {
+              id: 'guide',
+              label: 'Lưu đồ & Ma trận Hạn mức',
+              shortLabel: 'Lưu đồ & Hạn mức',
+              icon: GitBranch,
+              tone: 'emerald',
+            },
+          ]}
+        />
 
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          {/* Create Request Form */}
-          <div className="lg:col-span-4 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
-              <Stamp className="h-4 w-4 text-slate-500" />
-              Gửi Yêu cầu Phê duyệt mới
-            </div>
-            {/* 1-Click Approval Proposal Templates */}
-            <div className="mt-2.5">
-              <div className="mb-1.5 text-[11px] font-medium text-slate-500">
-                Chọn nhanh mẫu đề xuất (tự động điền chi tiết):
+        {(aprTab === 'workflows' || aprTab === 'guide') ? (
+          <ErpApprovalWorkflowBuilder
+            mode={aprTab}
+            workflows={workflows}
+            isManager={isManager}
+            busy={busy}
+            onRunMutation={runMutation}
+          />
+        ) : (
+          <div className="space-y-5">
+            {/* KPI Row */}
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+              <div className="rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+                <div className="text-[11px] font-medium text-slate-500">Đang chờ phê duyệt</div>
+                <div className="mt-1 font-mono-num text-xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
+                  {pendingCount}
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {[
-                  {
-                    label: 'Mua thiết bị',
-                    category: 'purchase' as const,
-                    title: 'Đề xuất mua máy in mã vạch & thiết bị quét kho',
-                    dept: 'Vận hành & Kho',
-                    amount: '8500000',
-                    desc: 'Phục vụ kiểm kê xuất nhập kho và dán tem lô hàng theo quy chuẩn.',
-                  },
-                  {
-                    label: 'Tạm ứng công tác',
-                    category: 'travel' as const,
-                    title: 'Tạm ứng chi phí công tác gặp đại lý khu vực miền Trung',
-                    dept: 'Kinh doanh B2B',
-                    amount: '4500000',
-                    desc: 'Bao gồm vé di chuyển, lưu trú 3 ngày và tiếp khách đại lý mới.',
-                  },
-                  {
-                    label: 'Thanh toán NCC',
-                    category: 'payment' as const,
-                    title: 'Đề nghị thanh toán công nợ đợt 2 nhà cung cấp bao bì',
-                    dept: 'Mua hàng',
-                    amount: '18500000',
-                    desc: 'Đã kiểm nhận đủ hàng tại kho và đối khớp hóa đơn GTGT hợp lệ.',
-                  },
-                  {
-                    label: 'Hợp đồng đại lý',
-                    category: 'contract' as const,
-                    title: 'Phê duyệt chính sách chiết khấu Hợp đồng Đại lý cấp 1',
-                    dept: 'Kinh doanh',
-                    amount: '50000000',
-                    desc: 'Cam kết sản lượng quý và điều khoản thanh toán công nợ 15 ngày.',
-                  },
-                ].map((tpl) => (
+              <div className="rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+                <div className="text-[11px] font-medium text-slate-500">Cần điều chỉnh</div>
+                <div className="mt-1 font-mono-num text-xl font-bold tabular-nums text-orange-600 dark:text-orange-400">
+                  {revisionCount}
+                </div>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+                <div className="text-[11px] font-medium text-slate-500">Đã phê duyệt</div>
+                <div className="mt-1 font-mono-num text-xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                  {approvedCount}
+                </div>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+                <div className="text-[11px] font-medium text-slate-500">Đã từ chối</div>
+                <div className="mt-1 font-mono-num text-xl font-bold tabular-nums text-rose-600 dark:text-rose-400">
+                  {rejectedCount}
+                </div>
+              </div>
+              <div className="col-span-2 lg:col-span-1 rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+                <div className="text-[11px] font-medium text-slate-500">Tổng giá trị đã duyệt</div>
+                <div className="mt-1 font-mono-num text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                  {formatVnd(approvedSum)}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+              {/* Create Request Form */}
+              <div className="lg:col-span-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <Stamp className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  Gửi Yêu cầu Phê duyệt mới
+                </div>
+
+                {/* 1-Click Approval Proposal Templates */}
+                <div className="mt-2.5">
+                  <div className="mb-1.5 text-[11px] font-medium text-slate-500">
+                    Chọn nhanh mẫu đề xuất:
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {[
+                      {
+                        label: 'Mua thiết bị',
+                        category: 'purchase' as const,
+                        title: 'Đề xuất mua máy in mã vạch & thiết bị quét kho',
+                        dept: 'Vận hành & Kho',
+                        amount: '8500000',
+                        desc: 'Phục vụ kiểm kê xuất nhập kho và dán tem lô hàng theo quy chuẩn.',
+                      },
+                      {
+                        label: 'Tạm ứng công tác',
+                        category: 'travel' as const,
+                        title: 'Tạm ứng chi phí công tác gặp đại lý khu vực miền Trung',
+                        dept: 'Kinh doanh B2B',
+                        amount: '4500000',
+                        desc: 'Bao gồm vé di chuyển, lưu trú 3 ngày và tiếp khách đại lý mới.',
+                      },
+                      {
+                        label: 'Thanh toán NCC',
+                        category: 'payment' as const,
+                        title: 'Đề nghị thanh toán công nợ đợt 2 nhà cung cấp bao bì',
+                        dept: 'Mua hàng',
+                        amount: '18500000',
+                        desc: 'Đã kiểm nhận đủ hàng tại kho và đối khớp hóa đơn GTGT hợp lệ.',
+                      },
+                      {
+                        label: 'Hợp đồng đại lý',
+                        category: 'contract' as const,
+                        title: 'Phê duyệt chính sách chiết khấu Hợp đồng Đại lý cấp 1',
+                        dept: 'Kinh doanh',
+                        amount: '50000000',
+                        desc: 'Cam kết sản lượng quý và điều khoản thanh toán công nợ 15 ngày.',
+                      },
+                    ].map((tpl) => (
+                      <button
+                        key={tpl.label}
+                        type="button"
+                        onClick={() => {
+                          setAprCategory(tpl.category);
+                          setAprTitle(tpl.title);
+                          setAprDept(tpl.dept);
+                          setAprAmount(tpl.amount);
+                          setAprDesc(tpl.desc);
+                        }}
+                        className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-left text-[11px] font-medium text-slate-700 hover:border-blue-400 hover:bg-blue-50/60 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800"
+                      >
+                        {tpl.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-3 space-y-2.5 text-xs">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                        Loại đề xuất
+                      </label>
+                      <select
+                        value={aprCategory}
+                        onChange={(e) =>
+                          setAprCategory(e.target.value as ErpApprovalRecord['category'])
+                        }
+                        className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                      >
+                        {(Object.keys(APPROVAL_CATEGORY_LABELS) as ErpApprovalRecord['category'][]).map(
+                          (cat) => (
+                            <option key={cat} value={cat}>
+                              {APPROVAL_CATEGORY_LABELS[cat]}
+                            </option>
+                          )
+                        )}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                        Quy trình áp dụng
+                      </label>
+                      <select
+                        value={aprWorkflowId}
+                        onChange={(e) => setAprWorkflowId(e.target.value)}
+                        className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                      >
+                        <option value="">Tự động theo hạn mức & loại đề xuất</option>
+                        {activeWorkflows.map((wf) => (
+                          <option key={wf.id} value={wf.id}>
+                            {wf.code} — {wf.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <input
+                    type="text"
+                    value={aprTitle}
+                    onChange={(e) => setAprTitle(e.target.value)}
+                    placeholder="Tiêu đề đề xuất (VD: Tạm ứng chi phí hội chợ...)"
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                  />
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={aprDept}
+                      onChange={(e) => setAprDept(e.target.value)}
+                      placeholder="Phòng ban"
+                      className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    />
+                    <input
+                      type="date"
+                      value={aprNeededDate}
+                      onChange={(e) => setAprNeededDate(e.target.value)}
+                      className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                      Giá trị đề xuất (VNĐ)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={100000}
+                      value={aprAmount}
+                      onChange={(e) => setAprAmount(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-950"
+                    />
+                  </div>
+
+                  {/* Live Routing Preview Strip */}
+                  <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 p-2.5 space-y-1.5 dark:border-indigo-900/80 dark:bg-indigo-950/40">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-indigo-800 dark:text-indigo-300">
+                        Luồng dự kiến ({previewSteps.length} cấp)
+                      </span>
+                      <span className="font-mono-num text-[10px] text-indigo-700 dark:text-indigo-400">
+                        {previewWorkflow?.code || 'CHUẨN'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300">
+                      {previewSteps.map((st, idx) => (
+                        <React.Fragment key={st.level}>
+                          <span className="font-medium">
+                            C{st.level}: {st.approverRole} ({st.slaHours}h)
+                          </span>
+                          {idx < previewSteps.length - 1 && (
+                            <ArrowRight className="h-3 w-3 text-indigo-400 shrink-0" />
+                          )}
+                        </React.Fragment>
+                      ))}
+                      {previewWorkflow?.autoPostJournal && (
+                        <>
+                          <ArrowRight className="h-3 w-3 text-emerald-500 shrink-0" />
+                          <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                            Tự ghi Sổ cái
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Optional Custom Approver Overrides */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={aprApprover1}
+                      onChange={(e) => setAprApprover1(e.target.value)}
+                      placeholder={`C1: ${previewSteps[0]?.approverRole || 'Trưởng bộ phận'}`}
+                      className="h-8.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    />
+                    <input
+                      type="text"
+                      value={aprApprover2}
+                      onChange={(e) => setAprApprover2(e.target.value)}
+                      placeholder={
+                        previewSteps[1]
+                          ? `C2: ${previewSteps[1].approverRole}`
+                          : 'C2 (nếu vượt ngưỡng)'
+                      }
+                      disabled={previewSteps.length < 2}
+                      className="h-8.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs disabled:opacity-45 dark:border-slate-700 dark:bg-slate-950"
+                    />
+                  </div>
+                  {previewSteps.length >= 3 && (
+                    <input
+                      type="text"
+                      value={aprApprover3}
+                      onChange={(e) => setAprApprover3(e.target.value)}
+                      placeholder={`C3: ${previewSteps[2]?.approverRole || 'Ban Giám đốc'}`}
+                      className="h-8.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    />
+                  )}
+
+                  <textarea
+                    rows={3}
+                    value={aprDesc}
+                    onChange={(e) => setAprDesc(e.target.value)}
+                    placeholder="Diễn giải mục đích, chứng từ đính kèm hoặc nhà cung cấp..."
+                    className="w-full rounded-lg border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                  />
+
                   <button
-                    key={tpl.label}
                     type="button"
-                    onClick={() => {
-                      setAprCategory(tpl.category);
-                      setAprTitle(tpl.title);
-                      setAprDept(tpl.dept);
-                      setAprAmount(tpl.amount);
-                      setAprDesc(tpl.desc);
+                    disabled={busy}
+                    onClick={async () => {
+                      const ok = await runMutation(
+                        '/api/erp/approvals',
+                        'POST',
+                        {
+                          category: aprCategory,
+                          workflowId: aprWorkflowId || undefined,
+                          title: aprTitle,
+                          department: aprDept,
+                          amountVnd: parsedAmount,
+                          neededByDate: aprNeededDate,
+                          approverLevel1: aprApprover1 || undefined,
+                          approverLevel2: previewSteps.length >= 2 ? aprApprover2 || undefined : undefined,
+                          approverLevel3: previewSteps.length >= 3 ? aprApprover3 || undefined : undefined,
+                          description: aprDesc,
+                        },
+                        'Đã gửi phiếu yêu cầu phê duyệt vào luồng xử lý.'
+                      );
+                      if (ok) {
+                        setAprTitle('');
+                        setAprDesc('');
+                        setAprApprover1('');
+                        setAprApprover2('');
+                        setAprApprover3('');
+                      }
                     }}
-                    className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-left text-[11px] font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-100 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800"
+                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
                   >
-                    {tpl.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="mt-3 space-y-2.5 text-xs">
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-slate-500">
-                  Loại đề xuất
-                </label>
-                <select
-                  value={aprCategory}
-                  onChange={(e) =>
-                    setAprCategory(e.target.value as ErpApprovalRecord['category'])
-                  }
-                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
-                >
-                  {(Object.keys(APPROVAL_CATEGORY_LABELS) as ErpApprovalRecord['category'][]).map(
-                    (cat) => (
-                      <option key={cat} value={cat}>
-                        {APPROVAL_CATEGORY_LABELS[cat]}
-                      </option>
-                    )
-                  )}
-                </select>
-              </div>
-              <input
-                type="text"
-                value={aprTitle}
-                onChange={(e) => setAprTitle(e.target.value)}
-                placeholder="Tiêu đề đề xuất (VD: Tạm ứng chi phí hội chợ...)"
-                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
-              />
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  value={aprDept}
-                  onChange={(e) => setAprDept(e.target.value)}
-                  placeholder="Phòng ban"
-                  className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
-                />
-                <input
-                  type="date"
-                  value={aprNeededDate}
-                  onChange={(e) => setAprNeededDate(e.target.value)}
-                  className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-950"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-slate-500">
-                  Giá trị đề xuất (VNĐ) — Từ 5.000.000 đ tự động qua 2 cấp duyệt
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  step={100000}
-                  value={aprAmount}
-                  onChange={(e) => setAprAmount(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-950"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  value={aprApprover1}
-                  onChange={(e) => setAprApprover1(e.target.value)}
-                  placeholder="Người duyệt cấp 1"
-                  className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
-                />
-                <input
-                  type="text"
-                  value={aprApprover2}
-                  onChange={(e) => setAprApprover2(e.target.value)}
-                  placeholder="Người duyệt cấp 2"
-                  disabled={parsedAmount < 5_000_000}
-                  className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs disabled:opacity-45 dark:border-slate-700 dark:bg-slate-950"
-                />
-              </div>
-              <textarea
-                rows={3}
-                value={aprDesc}
-                onChange={(e) => setAprDesc(e.target.value)}
-                placeholder="Diễn giải mục đích, chứng từ đính kèm hoặc nhà cung cấp..."
-                className="w-full rounded-lg border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
-              />
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => {
-                  const ok = await runMutation(
-                    '/api/erp/approvals',
-                    'POST',
-                    {
-                      category: aprCategory,
-                      title: aprTitle,
-                      department: aprDept,
-                      amountVnd: parsedAmount,
-                      neededByDate: aprNeededDate,
-                      approverLevel1: aprApprover1,
-                      approverLevel2: parsedAmount >= 5_000_000 ? aprApprover2 : undefined,
-                      description: aprDesc,
-                    },
-                    'Đã gửi phiếu yêu cầu phê duyệt vào luồng xử lý.'
-                  );
-                  if (ok) {
-                    setAprTitle('');
-                    setAprDesc('');
-                  }
-                }}
-                className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-slate-900 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Trình Phê duyệt
-              </button>
-            </div>
-          </div>
-
-          {/* Approval Queue */}
-          <div className="lg:col-span-8 space-y-3">
-            <ErpFilterToolbar
-              searchQuery={aprSearch}
-              onSearchChange={setAprSearch}
-              searchPlaceholder="Tìm mã phiếu, tiêu đề, phòng ban, người trình..."
-              filters={[
-                { id: 'all', label: 'Tất cả', count: approvals.length },
-                { id: 'pending', label: 'Chờ duyệt', count: pendingCount },
-                { id: 'approved', label: 'Đã duyệt', count: approvedCount },
-                { id: 'rejected', label: 'Từ chối', count: rejectedCount },
-                {
-                  id: 'high_value',
-                  label: 'Từ 5 triệu (2 cấp)',
-                  count: approvals.filter((a) => a.amountVnd >= 5_000_000).length,
-                },
-              ]}
-              activeFilter={aprFilter}
-              onFilterChange={setAprFilter}
-              groupOptions={[
-                { id: 'none', label: 'Không nhóm' },
-                { id: 'department', label: 'Theo phòng ban' },
-                { id: 'status', label: 'Theo trạng thái' },
-              ]}
-              activeGroupBy={aprGroupBy}
-              onGroupByChange={setAprGroupBy}
-              viewModes={['list', 'kanban']}
-              activeView={aprView}
-              onViewChange={setAprView}
-              rightSlot={
-                <button
-                  type="button"
-                  onClick={exportSelectedApprovalsExcel}
-                  title="Xuất Excel danh sách phiếu duyệt"
-                  className="inline-flex h-8.5 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Excel</span>
-                </button>
-              }
-            />
-
-            {/* Bulk Selection Action Strip */}
-            {selectedAprIds.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-900 bg-slate-900 px-3.5 py-2 text-xs text-white dark:border-slate-100 dark:bg-slate-100 dark:text-slate-900">
-                <span className="font-semibold">
-                  Đã chọn {selectedAprIds.length} phiếu đề xuất
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {isManager && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={async () => {
-                          const ok = await runMutation(
-                            '/api/erp/approvals/bulk-decide',
-                            'POST',
-                            { ids: selectedAprIds, decision: 'approved' },
-                            `Đã phê duyệt hàng loạt ${selectedAprIds.length} phiếu đề xuất.`
-                          );
-                          if (ok) setSelectedAprIds([]);
-                        }}
-                        className="inline-flex h-7 items-center gap-1 rounded-md bg-emerald-600 px-2.5 text-[11px] font-semibold text-white hover:bg-emerald-500 cursor-pointer"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Duyệt hàng loạt
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={async () => {
-                          const ok = await runMutation(
-                            '/api/erp/approvals/bulk-decide',
-                            'POST',
-                            { ids: selectedAprIds, decision: 'rejected' },
-                            `Đã từ chối hàng loạt ${selectedAprIds.length} phiếu.`
-                          );
-                          if (ok) setSelectedAprIds([]);
-                        }}
-                        className="inline-flex h-7 items-center gap-1 rounded-md bg-rose-600 px-2.5 text-[11px] font-semibold text-white hover:bg-rose-500 cursor-pointer"
-                      >
-                        <XCircle className="h-3.5 w-3.5" />
-                        Từ chối hàng loạt
-                      </button>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={exportSelectedApprovalsExcel}
-                    className="inline-flex h-7 items-center gap-1 rounded-md border border-white/25 px-2.5 text-[11px] font-medium hover:bg-white/10 cursor-pointer dark:border-slate-900/25"
-                  >
-                    <Download className="h-3 w-3" />
-                    Xuất Excel chọn
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedAprIds([])}
-                    className="h-7 px-2 text-[11px] opacity-80 hover:opacity-100 cursor-pointer"
-                  >
-                    Bỏ chọn
+                    <Plus className="h-3.5 w-3.5" />
+                    Trình Phê duyệt ({previewSteps.length} cấp)
                   </button>
                 </div>
               </div>
-            )}
 
-            {filtered.length === 0 ? (
-              <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-xs text-slate-400 dark:border-slate-800 dark:bg-slate-900">
-                Chưa có phiếu đề xuất nào khớp điều kiện lọc.
-              </div>
-            ) : aprView === 'kanban' ? (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                {[
-                  {
-                    key: 'pending_l1',
-                    title: 'Chờ duyệt Cấp 1',
-                    items: filtered.filter((a) => a.status === 'pending_l1'),
-                  },
-                  {
-                    key: 'pending_l2',
-                    title: 'Chờ duyệt Cấp 2',
-                    items: filtered.filter((a) => a.status === 'pending_l2'),
-                  },
-                  {
-                    key: 'done',
-                    title: 'Đã duyệt / Từ chối',
-                    items: filtered.filter((a) => a.status === 'approved' || a.status === 'rejected'),
-                  },
-                ].map((col) => (
-                  <div
-                    key={col.key}
-                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5 dark:border-slate-800 dark:bg-slate-950/60"
-                  >
-                    <div className="flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-200">
-                      <span>{col.title}</span>
-                      <span className="font-mono-num text-[11px] text-slate-500">
-                        {col.items.length}
-                      </span>
-                    </div>
-                    {col.items.length === 0 ? (
-                      <div className="py-6 text-center text-[11px] text-slate-400">Trống</div>
-                    ) : (
-                      col.items.map((item) => (
-                        <div
-                          key={item.id}
-                          onClick={() => onOpenDetail?.({ type: 'approval', id: item.id })}
-                          className="rounded-lg border border-slate-200 bg-white p-3 text-xs hover:border-slate-400 transition-colors cursor-pointer dark:border-slate-800 dark:bg-slate-900"
-                        >
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="font-mono-num font-semibold text-slate-600 dark:text-slate-300">
-                              {item.code}
-                            </span>
-                            <span className="font-mono-num font-bold text-slate-900 dark:text-white">
-                              {formatVnd(item.amountVnd)}
-                            </span>
-                          </div>
-                          <div className="mt-1 font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">
-                            {item.title}
-                          </div>
-                          <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
-                            <span className="truncate">{item.department}</span>
-                            <span className="font-mono-num shrink-0">{item.neededByDate}</span>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              groupedApprovals.map((group) => (
-                <div key={group.key} className="space-y-3">
-                  {group.label && (
-                    <div className="flex items-center justify-between rounded-lg bg-slate-100/90 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:bg-slate-800/80 dark:text-slate-200">
-                      <span>
-                        {group.label} ({group.items.length})
-                      </span>
-                      <span className="font-mono-num tabular-nums">
-                        {formatVnd(group.items.reduce((s, x) => s + x.amountVnd, 0))}
-                      </span>
-                    </div>
-                  )}
-                  {group.items.map((item) => {
-                const isPending = item.status === 'pending_l1' || item.status === 'pending_l2';
-                const checked = selectedAprIds.includes(item.id);
-                return (
-                  <div
-                    key={item.id}
-                    className={`rounded-lg border bg-white p-4 transition-colors dark:bg-slate-900 ${
-                      checked
-                        ? 'border-slate-900 dark:border-slate-100'
-                        : 'border-slate-200 dark:border-slate-800'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleSelectApr(item.id)}
-                          aria-label={`Chọn phiếu ${item.code}`}
-                          className="mt-1 h-4 w-4 rounded border-slate-300 cursor-pointer accent-slate-900"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                            <button
-                              type="button"
-                              onClick={() => onOpenDetail?.({ type: 'approval', id: item.id })}
-                              className="inline-flex items-center gap-1 font-mono-num font-semibold text-slate-800 hover:underline cursor-pointer dark:text-slate-200"
-                            >
-                              {item.code}
-                              <ExternalLink className="h-3 w-3 opacity-60" />
-                            </button>
-                            <span>· {APPROVAL_CATEGORY_LABELS[item.category]}</span>
-                            <span>
-                              · Người đề xuất: {item.requesterName} ({item.department})
-                            </span>
-                            <span className="font-mono-num">· Hạn cần: {item.neededByDate}</span>
-                          </div>
+              {/* Approval Queue */}
+              <div className="lg:col-span-8 space-y-3">
+                <ErpFilterToolbar
+                  searchQuery={aprSearch}
+                  onSearchChange={setAprSearch}
+                  searchPlaceholder="Tìm mã phiếu, tiêu đề, phòng ban, người trình..."
+                  filters={[
+                    { id: 'all', label: 'Tất cả', count: approvals.length },
+                    { id: 'pending', label: 'Chờ duyệt', count: pendingCount },
+                    { id: 'needs_revision', label: 'Cần điều chỉnh', count: revisionCount },
+                    { id: 'approved', label: 'Đã duyệt', count: approvedCount },
+                    { id: 'rejected', label: 'Từ chối', count: rejectedCount },
+                    {
+                      id: 'high_value',
+                      label: 'Từ 5 triệu',
+                      count: approvals.filter((a) => a.amountVnd >= 5_000_000).length,
+                    },
+                  ]}
+                  activeFilter={aprFilter}
+                  onFilterChange={setAprFilter}
+                  groupOptions={[
+                    { id: 'none', label: 'Không nhóm' },
+                    { id: 'department', label: 'Theo phòng ban' },
+                    { id: 'status', label: 'Theo trạng thái' },
+                  ]}
+                  activeGroupBy={aprGroupBy}
+                  onGroupByChange={setAprGroupBy}
+                  viewModes={['list', 'kanban']}
+                  activeView={aprView}
+                  onViewChange={setAprView}
+                  rightSlot={
+                    <button
+                      type="button"
+                      onClick={exportSelectedApprovalsExcel}
+                      title="Xuất Excel danh sách phiếu duyệt"
+                      className="inline-flex h-8.5 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Excel</span>
+                    </button>
+                  }
+                />
+
+                {/* Bulk Selection Action Strip */}
+                {selectedAprIds.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-900 bg-slate-900 px-3.5 py-2 text-xs text-white dark:border-slate-100 dark:bg-slate-100 dark:text-slate-900">
+                    <span className="font-semibold">
+                      Đã chọn {selectedAprIds.length} phiếu đề xuất
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {isManager && (
+                        <>
                           <button
                             type="button"
-                            onClick={() => onOpenDetail?.({ type: 'approval', id: item.id })}
-                            className="mt-1 text-left text-sm font-semibold text-slate-900 hover:underline cursor-pointer dark:text-slate-100"
+                            disabled={busy}
+                            onClick={async () => {
+                              const ok = await runMutation(
+                                '/api/erp/approvals/bulk-decide',
+                                'POST',
+                                { ids: selectedAprIds, decision: 'approved' },
+                                `Đã phê duyệt hàng loạt ${selectedAprIds.length} phiếu đề xuất.`
+                              );
+                              if (ok) setSelectedAprIds([]);
+                            }}
+                            className="inline-flex h-7 items-center gap-1 rounded-md bg-emerald-600 px-2.5 text-[11px] font-semibold text-white hover:bg-emerald-500 cursor-pointer"
                           >
-                            {item.title}
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex items-start gap-2">
-                        <div className="text-right">
-                          <div className="font-mono-num text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                            {formatVnd(item.amountVnd)}
-                          </div>
-                          <div className="mt-0.5 text-[11px] font-semibold">
-                            {item.status === 'pending_l1' && (
-                              <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
-                                <Clock className="h-3 w-3" />
-                                Chờ duyệt Cấp 1 ({item.approverLevel1})
-                              </span>
-                            )}
-                            {item.status === 'pending_l2' && (
-                              <span className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400">
-                                <Clock className="h-3 w-3" />
-                                Chờ duyệt Cấp 2 ({item.approverLevel2})
-                              </span>
-                            )}
-                            {item.status === 'approved' && (
-                              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
-                                <CheckCircle2 className="h-3 w-3" />
-                                Đã phê duyệt hoàn tất
-                              </span>
-                            )}
-                            {item.status === 'rejected' && (
-                              <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400">
-                                <XCircle className="h-3 w-3" />
-                                Đã từ chối
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          title={`In / Xuất PDF phiếu ${item.code}`}
-                          onClick={() => printApprovalDocument(item)}
-                          className="flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
-                        >
-                          <Printer className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {item.description && (
-                      <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                        {item.description}
-                      </p>
-                    )}
-
-                    {/* ERP Stage Statusbar */}
-                    <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-                      <ErpStagePipeline
-                        rejected={item.status === 'rejected'}
-                        currentKey={
-                          item.journalPosted
-                            ? 'posted'
-                            : item.status === 'approved'
-                              ? 'approved'
-                              : item.status
-                        }
-                        steps={[
-                          { key: 'pending_l1', label: 'Duyệt C1' },
-                          { key: 'pending_l2', label: 'Duyệt C2' },
-                          { key: 'approved', label: 'Đã duyệt' },
-                          { key: 'posted', label: 'Hạch toán Sổ cái' },
-                        ]}
-                      />
-                    </div>
-
-                    {/* Decision Audit Trail */}
-                    {item.decisionNotes.length > 0 && (
-                      <div className="mt-3 space-y-1.5 border-t border-slate-200 pt-2.5 text-xs dark:border-slate-800">
-                        {item.decisionNotes.map((dn, idx) => (
-                          <div
-                            key={idx}
-                            className="flex flex-wrap items-baseline justify-between gap-2 text-[11px]"
-                          >
-                            <div>
-                              <span
-                                className={
-                                  dn.decision === 'approved'
-                                    ? 'font-semibold text-emerald-700 dark:text-emerald-400'
-                                    : 'font-semibold text-rose-600 dark:text-rose-400'
-                                }
-                              >
-                                {dn.decision === 'approved' ? 'Đã duyệt' : 'Từ chối'} — {dn.actor}:
-                              </span>{' '}
-                              <span className="text-slate-600 dark:text-slate-400">{dn.note}</span>
-                            </div>
-                            <span className="font-mono-num text-slate-400">
-                              {new Date(dn.at).toLocaleString('vi-VN')}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Manager Approve/Reject Bar */}
-                    {isPending && isManager && (
-                      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
-                        <input
-                          type="text"
-                          value={decisionNotesDraft[item.id] || ''}
-                          onChange={(e) =>
-                            setDecisionNotesDraft((prev) => ({
-                              ...prev,
-                              [item.id]: e.target.value,
-                            }))
-                          }
-                          placeholder="Ghi chú phê duyệt / lý do từ chối (tùy chọn)..."
-                          className="h-8.5 flex-1 min-w-[200px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
-                        />
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={async () => {
-                            const ok = await runMutation(
-                              `/api/erp/approvals/${item.id}/decide`,
-                              'PATCH',
-                              { decision: 'approved', note: decisionNotesDraft[item.id] || '' },
-                              item.status === 'pending_l1' && item.approverLevel2
-                                ? `Đã duyệt Cấp 1 phiếu ${item.code} — chuyển lên Cấp 2.`
-                                : `Đã phê duyệt hoàn tất phiếu ${item.code}.`
-                            );
-                            if (ok) {
-                              setDecisionNotesDraft((prev) => ({ ...prev, [item.id]: '' }));
-                            }
-                          }}
-                          className="inline-flex h-8.5 items-center gap-1 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          {item.status === 'pending_l1' && item.approverLevel2
-                            ? 'Duyệt Cấp 1'
-                            : 'Phê duyệt'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={async () => {
-                            const ok = await runMutation(
-                              `/api/erp/approvals/${item.id}/decide`,
-                              'PATCH',
-                              { decision: 'rejected', note: decisionNotesDraft[item.id] || '' },
-                              `Đã từ chối phiếu ${item.code}.`
-                            );
-                            if (ok) {
-                              setDecisionNotesDraft((prev) => ({ ...prev, [item.id]: '' }));
-                            }
-                          }}
-                          className="inline-flex h-8.5 items-center gap-1 rounded-lg border border-rose-300 bg-white px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-800 dark:bg-slate-950 dark:text-rose-400"
-                        >
-                          <XCircle className="h-3.5 w-3.5" />
-                          Từ chối
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Cross-module link: Auto-post Approved Request to Accounting GL */}
-                    {item.status === 'approved' && item.amountVnd > 0 && (
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2.5 text-xs dark:border-slate-800">
-                        {item.journalPosted ? (
-                          <span className="inline-flex items-center gap-1.5 font-mono-num text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                             <CheckCircle2 className="h-3.5 w-3.5" />
-                            Đã tự động hạch toán Sổ cái Kế toán ({item.journalCode})
+                            Duyệt hàng loạt
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              const ok = await runMutation(
+                                '/api/erp/approvals/bulk-decide',
+                                'POST',
+                                { ids: selectedAprIds, decision: 'rejected' },
+                                `Đã từ chối hàng loạt ${selectedAprIds.length} phiếu.`
+                              );
+                              if (ok) setSelectedAprIds([]);
+                            }}
+                            className="inline-flex h-7 items-center gap-1 rounded-md bg-rose-600 px-2.5 text-[11px] font-semibold text-white hover:bg-rose-500 cursor-pointer"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            Từ chối hàng loạt
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={exportSelectedApprovalsExcel}
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-white/25 px-2.5 text-[11px] font-medium hover:bg-white/10 cursor-pointer dark:border-slate-900/25"
+                      >
+                        <Download className="h-3 w-3" />
+                        Xuất Excel chọn
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedAprIds([])}
+                        className="h-7 px-2 text-[11px] opacity-80 hover:opacity-100 cursor-pointer"
+                      >
+                        Bỏ chọn
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {filtered.length === 0 ? (
+                  <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-xs text-slate-400 dark:border-slate-800 dark:bg-slate-900">
+                    Chưa có phiếu đề xuất nào khớp điều kiện lọc.
+                  </div>
+                ) : aprView === 'kanban' ? (
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+                    {[
+                      {
+                        key: 'needs_revision',
+                        title: 'Cần điều chỉnh',
+                        items: filtered.filter((a) => a.status === 'needs_revision'),
+                      },
+                      {
+                        key: 'pending_l1',
+                        title: 'Chờ duyệt Cấp 1',
+                        items: filtered.filter((a) => a.status === 'pending_l1'),
+                      },
+                      {
+                        key: 'pending_l23',
+                        title: 'Chờ duyệt Cấp 2/3',
+                        items: filtered.filter(
+                          (a) => a.status === 'pending_l2' || a.status === 'pending_l3'
+                        ),
+                      },
+                      {
+                        key: 'done',
+                        title: 'Đã duyệt / Từ chối',
+                        items: filtered.filter(
+                          (a) => a.status === 'approved' || a.status === 'rejected'
+                        ),
+                      },
+                    ].map((col) => (
+                      <div
+                        key={col.key}
+                        className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5 dark:border-slate-800 dark:bg-slate-950/60"
+                      >
+                        <div className="flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-200">
+                          <span>{col.title}</span>
+                          <span className="font-mono-num text-[11px] text-slate-500">
+                            {col.items.length}
                           </span>
+                        </div>
+                        {col.items.length === 0 ? (
+                          <div className="py-6 text-center text-[11px] text-slate-400">Trống</div>
                         ) : (
-                          <>
-                            <span className="text-[11px] text-slate-500">
-                              Liên kết Kế toán: Ghi nhận tự động bút toán kép Nợ/Có theo TT200
-                            </span>
-                            {isManager && (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  runMutation(
-                                    `/api/erp/approvals/${item.id}/post-journal`,
-                                    'POST',
-                                    {},
-                                    `Đã tự động ghi bút toán kép từ phiếu ${item.code} sang Kế toán Sổ cái.`
-                                  )
-                                }
-                                className="inline-flex h-7.5 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
-                              >
-                                Hạch toán vào Sổ cái (Nợ/Có)
-                              </button>
-                            )}
-                          </>
+                          col.items.map((item) => (
+                            <div
+                              key={item.id}
+                              onClick={() => onOpenDetail?.({ type: 'approval', id: item.id })}
+                              className="rounded-lg border border-slate-200 bg-white p-3 text-xs hover:border-slate-400 transition-colors cursor-pointer dark:border-slate-800 dark:bg-slate-900"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className="font-mono-num font-semibold text-slate-600 dark:text-slate-300">
+                                  {item.code}
+                                </span>
+                                <span className="font-mono-num font-bold text-slate-900 dark:text-white">
+                                  {formatVnd(item.amountVnd)}
+                                </span>
+                              </div>
+                              <div className="mt-1 font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">
+                                {item.title}
+                              </div>
+                              <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
+                                <span className="truncate">{item.department}</span>
+                                <span className="font-mono-num shrink-0">{item.neededByDate}</span>
+                              </div>
+                            </div>
+                          ))
                         )}
                       </div>
-                    )}
+                    ))}
                   </div>
-                );
-                  })}
-                </div>
-              ))
-            )}
+                ) : (
+                  groupedApprovals.map((group) => (
+                    <div key={group.key} className="space-y-3">
+                      {group.label && (
+                        <div className="flex items-center justify-between rounded-lg bg-slate-100/90 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:bg-slate-800/80 dark:text-slate-200">
+                          <span>
+                            {group.label} ({group.items.length})
+                          </span>
+                          <span className="font-mono-num tabular-nums">
+                            {formatVnd(group.items.reduce((s, x) => s + x.amountVnd, 0))}
+                          </span>
+                        </div>
+                      )}
+                      {group.items.map((item) => {
+                        const isPending =
+                          item.status === 'pending_l1' ||
+                          item.status === 'pending_l2' ||
+                          item.status === 'pending_l3';
+                        const canEditTicket = item.status !== 'approved' && !item.journalPosted;
+                        const isEditingThis = editingAprId === item.id;
+                        const checked = selectedAprIds.includes(item.id);
+                        const stepList =
+                          item.steps && item.steps.length > 0
+                            ? item.steps
+                            : [
+                                {
+                                  level: 1,
+                                  stepName: 'Duyệt Cấp 1',
+                                  approverRole: item.approverLevel1,
+                                  slaHours: 12,
+                                  status:
+                                    item.status === 'pending_l1'
+                                      ? ('pending' as const)
+                                      : item.status === 'needs_revision'
+                                        ? ('revision_requested' as const)
+                                        : item.status === 'rejected'
+                                          ? ('rejected' as const)
+                                          : ('approved' as const),
+                                },
+                                ...(item.approverLevel2
+                                  ? [
+                                      {
+                                        level: 2,
+                                        stepName: 'Duyệt Cấp 2',
+                                        approverRole: item.approverLevel2,
+                                        slaHours: 24,
+                                        status:
+                                          item.status === 'pending_l2'
+                                            ? ('pending' as const)
+                                            : item.status === 'approved' || item.status === 'pending_l3'
+                                              ? ('approved' as const)
+                                              : ('waiting' as const),
+                                      },
+                                    ]
+                                  : []),
+                                ...(item.approverLevel3
+                                  ? [
+                                      {
+                                        level: 3,
+                                        stepName: 'Duyệt Cấp 3',
+                                        approverRole: item.approverLevel3,
+                                        slaHours: 24,
+                                        status:
+                                          item.status === 'pending_l3'
+                                            ? ('pending' as const)
+                                            : item.status === 'approved'
+                                              ? ('approved' as const)
+                                              : ('waiting' as const),
+                                      },
+                                    ]
+                                  : []),
+                              ];
+
+                        const approveBtnLabel =
+                          item.status === 'pending_l1' && stepList.length >= 2
+                            ? 'Duyệt Cấp 1'
+                            : item.status === 'pending_l2' && stepList.length >= 3
+                              ? 'Duyệt Cấp 2'
+                              : 'Phê duyệt Hoàn tất';
+
+                        return (
+                          <div
+                            key={item.id}
+                            className={`rounded-xl border bg-white p-4 transition-colors dark:bg-slate-900 ${
+                              checked
+                                ? 'border-blue-600 dark:border-blue-400'
+                                : item.status === 'needs_revision'
+                                  ? 'border-orange-300 dark:border-orange-800'
+                                  : 'border-slate-200 dark:border-slate-800'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="flex items-start gap-2.5 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleSelectApr(item.id)}
+                                  aria-label={`Chọn phiếu ${item.code}`}
+                                  className="mt-1 h-4 w-4 rounded border-slate-300 cursor-pointer accent-blue-600"
+                                />
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenDetail?.({ type: 'approval', id: item.id })}
+                                      className="inline-flex items-center gap-1 font-mono-num font-semibold text-slate-800 hover:underline cursor-pointer dark:text-slate-200"
+                                    >
+                                      {item.code}
+                                      <ExternalLink className="h-3 w-3 opacity-60" />
+                                    </button>
+                                    <span>· {APPROVAL_CATEGORY_LABELS[item.category]}</span>
+                                    {item.workflowName && (
+                                      <span className="font-medium text-indigo-700 dark:text-indigo-400">
+                                        · {item.workflowName}
+                                      </span>
+                                    )}
+                                    {(item.revisionCount || 0) > 0 && (
+                                      <span className="font-mono-num font-semibold text-blue-700 dark:text-blue-400">
+                                        · Điều chỉnh lần {item.revisionCount}
+                                      </span>
+                                    )}
+                                    <span>
+                                      · {item.requesterName} ({item.department})
+                                    </span>
+                                    <span className="font-mono-num">· Hạn: {item.neededByDate}</span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenDetail?.({ type: 'approval', id: item.id })}
+                                    className="mt-1 text-left text-sm font-semibold text-slate-900 hover:underline cursor-pointer dark:text-slate-100"
+                                  >
+                                    {item.title}
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="flex items-start gap-2">
+                                <div className="text-right">
+                                  <div className="font-mono-num text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                                    {formatVnd(item.amountVnd)}
+                                  </div>
+                                  <div className="mt-0.5 text-[11px] font-semibold">
+                                    {item.status === 'pending_l1' && (
+                                      <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+                                        <Clock className="h-3 w-3" />
+                                        Chờ duyệt Cấp 1 ({item.approverLevel1})
+                                      </span>
+                                    )}
+                                    {item.status === 'pending_l2' && (
+                                      <span className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400">
+                                        <Clock className="h-3 w-3" />
+                                        Chờ duyệt Cấp 2 ({item.approverLevel2})
+                                      </span>
+                                    )}
+                                    {item.status === 'pending_l3' && (
+                                      <span className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400">
+                                        <Clock className="h-3 w-3" />
+                                        Chờ duyệt Cấp 3 ({item.approverLevel3})
+                                      </span>
+                                    )}
+                                    {item.status === 'needs_revision' && (
+                                      <span className="inline-flex items-center gap-1 text-orange-600 dark:text-orange-400">
+                                        <RefreshCcw className="h-3 w-3" />
+                                        Yêu cầu điều chỉnh & gửi lại
+                                      </span>
+                                    )}
+                                    {item.status === 'approved' && (
+                                      <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                                        <CheckCircle2 className="h-3 w-3" />
+                                        Đã phê duyệt hoàn tất
+                                      </span>
+                                    )}
+                                    {item.status === 'rejected' && (
+                                      <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400">
+                                        <XCircle className="h-3 w-3" />
+                                        Đã từ chối
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                {canEditTicket && (
+                                  <button
+                                    type="button"
+                                    title="Điều chỉnh nội dung phiếu & gửi duyệt lại"
+                                    onClick={() =>
+                                      isEditingThis ? setEditingAprId(null) : startEditApproval(item)
+                                    }
+                                    className={`flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-semibold cursor-pointer ${
+                                      isEditingThis
+                                        ? 'border-blue-600 bg-blue-600 text-white'
+                                        : 'border-amber-300 bg-amber-50/70 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                                    }`}
+                                  >
+                                    <Pencil className="h-3 w-3" />
+                                    <span className="hidden sm:inline">Điều chỉnh</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  title={`In / Xuất PDF phiếu ${item.code}`}
+                                  onClick={() => printApprovalDocument(item)}
+                                  className="flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+                                >
+                                  <Printer className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {item.description && !isEditingThis && (
+                              <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                                {item.description}
+                              </p>
+                            )}
+
+                            {/* Visual Step-by-Step Approval Progress Strip */}
+                            <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 space-y-2">
+                              <div className="overflow-x-auto pb-0.5">
+                                <div className="flex min-w-[460px] items-center gap-1.5 text-[11px]">
+                                  {stepList.map((st, idx) => {
+                                    const boxCls =
+                                      st.status === 'approved'
+                                        ? 'border-emerald-300 bg-emerald-50/80 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                        : st.status === 'pending'
+                                          ? 'border-blue-400 bg-blue-50/90 text-blue-900 dark:border-blue-700 dark:bg-blue-950/50 dark:text-blue-200'
+                                          : st.status === 'revision_requested'
+                                            ? 'border-orange-400 bg-orange-50/90 text-orange-900 dark:border-orange-800 dark:bg-orange-950/50 dark:text-orange-300'
+                                            : st.status === 'rejected'
+                                              ? 'border-rose-300 bg-rose-50/80 text-rose-900 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300'
+                                              : 'border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400';
+                                    return (
+                                      <React.Fragment key={st.level}>
+                                        <div className={`rounded-md border px-2.5 py-1.5 ${boxCls}`}>
+                                          <div className="font-semibold">
+                                            B{st.level}: {st.stepName}
+                                          </div>
+                                          <div className="flex items-center gap-1.5 text-[10px] opacity-80">
+                                            <span>{st.approverRole}</span>
+                                            <span className="font-mono-num">· {st.slaHours}h</span>
+                                          </div>
+                                        </div>
+                                        {idx < stepList.length - 1 && (
+                                          <ArrowRight className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                                        )}
+                                      </React.Fragment>
+                                    );
+                                  })}
+                                  <ArrowRight className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                                  <div
+                                    className={`rounded-md border px-2.5 py-1.5 font-semibold ${
+                                      item.journalPosted
+                                        ? 'border-emerald-300 bg-emerald-50/80 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                        : 'border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400'
+                                    }`}
+                                  >
+                                    {item.journalPosted ? `Sổ cái (${item.journalCode})` : 'Hạch toán Sổ cái'}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Inline Edit & Resubmit Form */}
+                            {isEditingThis && canEditTicket && (
+                              <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50/50 p-3 space-y-2.5 text-xs dark:border-blue-900 dark:bg-blue-950/30">
+                                <div className="flex items-center justify-between">
+                                  <span className="font-semibold text-blue-900 dark:text-blue-200">
+                                    Điều chỉnh phiếu {item.code} & Gửi duyệt lại từ Bước 1
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingAprId(null)}
+                                    className="text-[11px] text-slate-500 underline cursor-pointer"
+                                  >
+                                    Đóng
+                                  </button>
+                                </div>
+                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                  <input
+                                    type="text"
+                                    value={editAprTitle}
+                                    onChange={(e) => setEditAprTitle(e.target.value)}
+                                    placeholder="Tiêu đề đề xuất"
+                                    className="h-8.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                                  />
+                                  <select
+                                    value={editAprCategory}
+                                    onChange={(e) =>
+                                      setEditAprCategory(
+                                        e.target.value as ErpApprovalRecord['category']
+                                      )
+                                    }
+                                    className="h-8.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                                  >
+                                    {(
+                                      Object.keys(
+                                        APPROVAL_CATEGORY_LABELS
+                                      ) as ErpApprovalRecord['category'][]
+                                    ).map((cat) => (
+                                      <option key={cat} value={cat}>
+                                        {APPROVAL_CATEGORY_LABELS[cat]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    step={100000}
+                                    value={editAprAmount}
+                                    onChange={(e) => setEditAprAmount(e.target.value)}
+                                    placeholder="Giá trị đề xuất (VNĐ)"
+                                    className="h-8.5 rounded-md border border-slate-200 bg-white px-2.5 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-950"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={editAprDept}
+                                    onChange={(e) => setEditAprDept(e.target.value)}
+                                    placeholder="Phòng ban"
+                                    className="h-8.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                                  />
+                                  <input
+                                    type="date"
+                                    value={editAprNeededDate}
+                                    onChange={(e) => setEditAprNeededDate(e.target.value)}
+                                    className="h-8.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                                  />
+                                  <select
+                                    value={editAprWorkflowId}
+                                    onChange={(e) => setEditAprWorkflowId(e.target.value)}
+                                    className="h-8.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                                  >
+                                    <option value="">Tự định tuyến lại theo quy trình chuẩn</option>
+                                    {activeWorkflows.map((wf) => (
+                                      <option key={wf.id} value={wf.id}>
+                                        {wf.code} — {wf.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <textarea
+                                  rows={2}
+                                  value={editAprDesc}
+                                  onChange={(e) => setEditAprDesc(e.target.value)}
+                                  placeholder="Diễn giải chi tiết sau điều chỉnh..."
+                                  className="w-full rounded-md border border-slate-200 bg-white p-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                                />
+                                <input
+                                  type="text"
+                                  value={editAprReason}
+                                  onChange={(e) => setEditAprReason(e.target.value)}
+                                  placeholder="Lý do điều chỉnh (VD: Đã cập nhật báo giá NCC mới, giảm 15% chi phí...)"
+                                  className="h-8.5 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                                />
+                                <div className="flex items-center justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingAprId(null)}
+                                    className="h-8 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+                                  >
+                                    Hủy
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={async () => {
+                                      const ok = await runMutation(
+                                        `/api/erp/approvals/${item.id}`,
+                                        'PATCH',
+                                        {
+                                          title: editAprTitle,
+                                          category: editAprCategory,
+                                          department: editAprDept,
+                                          amountVnd: Number(editAprAmount) || 0,
+                                          neededByDate: editAprNeededDate,
+                                          workflowId: editAprWorkflowId || undefined,
+                                          description: editAprDesc,
+                                          editReason: editAprReason,
+                                          resubmit: true,
+                                        },
+                                        `Đã lưu điều chỉnh phiếu ${item.code} và gửi duyệt lại từ Bước 1.`
+                                      );
+                                      if (ok) setEditingAprId(null);
+                                    }}
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                                  >
+                                    <Save className="h-3.5 w-3.5" />
+                                    Lưu điều chỉnh & Gửi duyệt lại
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Decision Audit Trail */}
+                            {item.decisionNotes.length > 0 && (
+                              <div className="mt-3 space-y-1.5 border-t border-slate-200 pt-2.5 text-xs dark:border-slate-800">
+                                {item.decisionNotes.map((dn, idx) => {
+                                  const labelMap: Record<string, { text: string; cls: string }> = {
+                                    approved: {
+                                      text: 'Đã duyệt',
+                                      cls: 'font-semibold text-emerald-700 dark:text-emerald-400',
+                                    },
+                                    revision_requested: {
+                                      text: 'Yêu cầu điều chỉnh',
+                                      cls: 'font-semibold text-orange-600 dark:text-orange-400',
+                                    },
+                                    edited: {
+                                      text: 'Đã điều chỉnh & gửi lại',
+                                      cls: 'font-semibold text-blue-700 dark:text-blue-400',
+                                    },
+                                    rejected: {
+                                      text: 'Từ chối',
+                                      cls: 'font-semibold text-rose-600 dark:text-rose-400',
+                                    },
+                                  };
+                                  const meta = labelMap[dn.decision] || labelMap.rejected;
+                                  return (
+                                    <div
+                                      key={idx}
+                                      className="flex flex-wrap items-baseline justify-between gap-2 text-[11px]"
+                                    >
+                                      <div>
+                                        <span className={meta.cls}>
+                                          {meta.text} — {dn.actor}:
+                                        </span>{' '}
+                                        <span className="text-slate-600 dark:text-slate-400">
+                                          {dn.note}
+                                        </span>
+                                      </div>
+                                      <span className="font-mono-num text-slate-400">
+                                        {new Date(dn.at).toLocaleString('vi-VN')}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {/* Manager Approve / Request Revision / Reject Bar */}
+                            {isPending && isManager && (
+                              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+                                <input
+                                  type="text"
+                                  value={decisionNotesDraft[item.id] || ''}
+                                  onChange={(e) =>
+                                    setDecisionNotesDraft((prev) => ({
+                                      ...prev,
+                                      [item.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Ghi chú duyệt / nội dung cần điều chỉnh / lý do từ chối..."
+                                  className="h-8.5 flex-1 min-w-[200px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={async () => {
+                                    const ok = await runMutation(
+                                      `/api/erp/approvals/${item.id}/decide`,
+                                      'PATCH',
+                                      {
+                                        decision: 'approved',
+                                        note: decisionNotesDraft[item.id] || '',
+                                      },
+                                      `Đã ghi nhận phê duyệt phiếu ${item.code}.`
+                                    );
+                                    if (ok) {
+                                      setDecisionNotesDraft((prev) => ({ ...prev, [item.id]: '' }));
+                                    }
+                                  }}
+                                  className="inline-flex h-8.5 items-center gap-1 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  {approveBtnLabel}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={async () => {
+                                    const ok = await runMutation(
+                                      `/api/erp/approvals/${item.id}/decide`,
+                                      'PATCH',
+                                      {
+                                        decision: 'revision_requested',
+                                        note:
+                                          decisionNotesDraft[item.id] ||
+                                          'Đề nghị rà soát lại hạn mức và bổ sung chứng từ giải trình.',
+                                      },
+                                      `Đã trả phiếu ${item.code} về trạng thái Cần điều chỉnh.`
+                                    );
+                                    if (ok) {
+                                      setDecisionNotesDraft((prev) => ({ ...prev, [item.id]: '' }));
+                                    }
+                                  }}
+                                  className="inline-flex h-8.5 items-center gap-1 rounded-lg border border-amber-400 bg-amber-50 px-3 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 cursor-pointer dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+                                >
+                                  <RefreshCcw className="h-3.5 w-3.5" />
+                                  Yêu cầu điều chỉnh
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={async () => {
+                                    const ok = await runMutation(
+                                      `/api/erp/approvals/${item.id}/decide`,
+                                      'PATCH',
+                                      {
+                                        decision: 'rejected',
+                                        note: decisionNotesDraft[item.id] || '',
+                                      },
+                                      `Đã từ chối phiếu ${item.code}.`
+                                    );
+                                    if (ok) {
+                                      setDecisionNotesDraft((prev) => ({ ...prev, [item.id]: '' }));
+                                    }
+                                  }}
+                                  className="inline-flex h-8.5 items-center gap-1 rounded-lg border border-rose-300 bg-white px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 cursor-pointer dark:border-rose-800 dark:bg-slate-950 dark:text-rose-400"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  Từ chối
+                                </button>
+                              </div>
+                            )}
+
+                            {/* Cross-module link: Auto-post Approved Request to Accounting GL */}
+                            {item.status === 'approved' && item.amountVnd > 0 && (
+                              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2.5 text-xs dark:border-slate-800">
+                                {item.journalPosted ? (
+                                  <span className="inline-flex items-center gap-1.5 font-mono-num text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                    Đã tự động hạch toán Sổ cái Kế toán ({item.journalCode})
+                                  </span>
+                                ) : (
+                                  <>
+                                    <span className="text-[11px] text-slate-500">
+                                      Liên kết Kế toán: Ghi nhận tự động bút toán kép Nợ/Có theo TT200
+                                    </span>
+                                    {isManager && (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          runMutation(
+                                            `/api/erp/approvals/${item.id}/post-journal`,
+                                            'POST',
+                                            {},
+                                            `Đã tự động ghi bút toán kép từ phiếu ${item.code} sang Kế toán Sổ cái.`
+                                          )
+                                        }
+                                        className="inline-flex h-7.5 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
+                                      >
+                                        Hạch toán vào Sổ cái (Nợ/Có)
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     );
   }

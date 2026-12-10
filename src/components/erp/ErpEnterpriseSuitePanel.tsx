@@ -3,20 +3,25 @@ import {
   Activity,
   BarChart3,
   Crown,
+  GitBranch,
   Landmark,
   Lock,
+  PieChart,
   ShieldAlert,
   ShieldCheck,
   Truck,
 } from 'lucide-react';
 import type { ErpSubModuleId, ErpSuiteState } from '../../types/erpTypes';
 import { CompactTabBar } from '../ui/CompactTabBar';
+import { ErpAnalyticsFlowchartTab } from './ErpAnalyticsFlowchartTab';
 import { ErpEnterpriseCockpitTab } from './ErpEnterpriseCockpitTab';
 import { ErpEnterpriseControlTab } from './ErpEnterpriseControlTab';
 import { ErpEnterpriseOpsFinanceTab } from './ErpEnterpriseOpsFinanceTab';
 import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
 
 type EnterpriseTab =
+  | 'control_analytics'
+  | 'process_flowcharts'
   | 'executive'
   | 'forecast'
   | 'close_consolidation'
@@ -38,7 +43,7 @@ export const ErpEnterpriseSuitePanel: React.FC<ErpEnterpriseSuitePanelProps> = (
   onNavigateModule,
   onOpenDetail,
 }) => {
-  const [tab, setTab] = useState<EnterpriseTab>('executive');
+  const [tab, setTab] = useState<EnterpriseTab>('control_analytics');
 
   const counts = useMemo(() => {
     const activeRebates = (state.rebatePrograms || []).filter((r) => r.status !== 'settled').length;
@@ -62,6 +67,20 @@ export const ErpEnterpriseSuitePanel: React.FC<ErpEnterpriseSuitePanelProps> = (
         activeId={tab}
         onChange={setTab}
         items={[
+          {
+            id: 'control_analytics',
+            label: 'Kiểm soát, Dự báo & Biểu đồ',
+            shortLabel: 'Biểu đồ/KS',
+            icon: PieChart,
+            tone: 'violet',
+          },
+          {
+            id: 'process_flowcharts',
+            label: 'Lưu đồ Quy trình Liên thông',
+            shortLabel: 'Lưu đồ ERP',
+            icon: GitBranch,
+            tone: 'teal',
+          },
           {
             id: 'executive',
             label: 'Executive & RFM',
@@ -124,6 +143,15 @@ export const ErpEnterpriseSuitePanel: React.FC<ErpEnterpriseSuitePanelProps> = (
           </div>
         }
       />
+
+      {(tab === 'control_analytics' || tab === 'process_flowcharts') && (
+        <ErpAnalyticsFlowchartTab
+          mode={tab}
+          state={state}
+          onNavigateModule={onNavigateModule}
+          onOpenDetail={onOpenDetail}
+        />
+      )}
 
       {(tab === 'executive' || tab === 'forecast') && (
         <ErpEnterpriseCockpitTab
