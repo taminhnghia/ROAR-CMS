@@ -31,6 +31,7 @@ import {
   Workflow,
   Zap,
 } from 'lucide-react';
+import { CompactTabBar, MobileModulePicker } from './ui/CompactTabBar';
 import { formatCurrency } from '../i18n';
 import type {
   DripAutomationConfig,
@@ -700,51 +701,68 @@ export const AutomationHubView: React.FC<AutomationHubViewProps> = ({
           ];
           const activeGroup = groupDefs.find((g) => g.key === hubGroup) || groupDefs[0];
           const visibleTabs = subTabs.filter((t) => activeGroup.ids.includes(t.id));
+          const activeTabObj = subTabs.find((t) => t.id === subTab) || subTabs[0];
 
           return (
-            <div className="space-y-2">
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {groupDefs.map((g) => (
-                  <button
-                    key={g.key}
-                    type="button"
-                    onClick={() => {
-                      setHubGroup(g.key);
-                      if (!g.ids.includes(subTab)) {
-                        setSubTab(g.ids[0]);
-                      }
-                    }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                      hubGroup === g.key
-                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
-                        : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {g.label}
-                  </button>
-                ))}
-              </div>
+            <>
+              {/* Mobile: Single sleek switcher opening native bottom sheet */}
+              <MobileModulePicker
+                activeId={subTab}
+                activeLabel={activeTabObj.label}
+                activeGroupLabel={activeGroup.label}
+                activeIcon={activeTabObj.icon}
+                groups={groupDefs.map((g) => ({
+                  key: g.key,
+                  label: g.label,
+                  items: subTabs
+                    .filter((t) => g.ids.includes(t.id))
+                    .map((t) => ({ id: t.id, label: t.label, icon: t.icon })),
+                }))}
+                onSelect={(id) => {
+                  setSubTab(id);
+                  const found = groupDefs.find((g) => g.ids.includes(id));
+                  if (found) setHubGroup(found.key);
+                }}
+                title={lang === 'vi' ? 'Chọn công cụ Tự động hóa' : 'Switch Automation Tool'}
+                triggerHint={lang === 'vi' ? 'Công cụ' : 'Tool'}
+              />
 
-              <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto max-w-full">
-                {visibleTabs.map((tab) => {
-                  const Icon = tab.icon;
-                  return (
+              {/* Desktop: Compact segmented groups + single-line underline tabs */}
+              <div className="hidden md:block space-y-2">
+                <div className="inline-flex items-center gap-0.5 rounded-xl bg-slate-100/90 p-1 border border-slate-200/80 dark:border-slate-800 dark:bg-slate-900">
+                  {groupDefs.map((g) => (
                     <button
-                      key={tab.id}
-                      onClick={() => setSubTab(tab.id)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                        subTab === tab.id
-                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      key={g.key}
+                      type="button"
+                      onClick={() => {
+                        setHubGroup(g.key);
+                        if (!g.ids.includes(subTab)) {
+                          setSubTab(g.ids[0]);
+                        }
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                        hubGroup === g.key
+                          ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
+                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                       }`}
                     >
-                      <Icon className="w-3.5 h-3.5" />
-                      <span>{tab.label}</span>
+                      {g.label}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
+
+                <CompactTabBar
+                  variant="underline"
+                  activeId={subTab}
+                  onChange={setSubTab}
+                  items={visibleTabs.map((t) => ({
+                    id: t.id,
+                    label: t.label,
+                    icon: t.icon,
+                  }))}
+                />
               </div>
-            </div>
+            </>
           );
         })()}
       </div>

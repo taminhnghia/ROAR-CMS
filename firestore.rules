@@ -254,6 +254,27 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidErpStateShard(data) {
+      return data.keys().hasAll([
+          'shardId', 'ownerId', 'updatedBy', 'updatedByName',
+          'revision', 'payload', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'shardId', 'ownerId', 'updatedBy', 'updatedByName',
+          'revision', 'payload', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.shardId) &&
+        data.shardId.size() <= 64 &&
+        isValidId(data.ownerId) &&
+        isValidId(data.updatedBy) &&
+        data.updatedBy == request.auth.uid &&
+        data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120 &&
+        data.revision is int && data.revision >= 1 && data.revision <= 10000000 &&
+        data.payload is map && data.payload.keys().size() <= 16 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     match /users/{userId} {
@@ -473,6 +494,31 @@ service cloud.firestore {
           'adminEmails', 'updatedBy', 'updatedAt'
         ]);
       allow delete: if isBootstrappedAdmin() && isValidId(configId);
+    }
+
+    // Cloud-synced ERP operational shards (verified owner or admin; native Maps only)
+    match /erp_shards/{shardId} {
+      allow get: if isValidId(shardId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() &&
+        isValidId(shardId) &&
+        isValidErpStateShard(incoming()) &&
+        incoming().shardId == shardId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(shardId) &&
+        isValidErpStateShard(incoming()) &&
+        incoming().shardId == existing().shardId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'updatedBy', 'updatedByName', 'revision', 'payload', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(shardId) && isBootstrappedAdmin();
     }
   }
 }

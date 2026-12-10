@@ -1,6 +1,14 @@
 import type http from 'http';
 import type express from 'express';
-import { WebSocketServer, WebSocket } from 'ws';
+
+const WS_OPEN = 1;
+
+interface MeetSocketLike {
+  readyState: number;
+  send: (data: string) => void;
+  on: (event: string, listener: (...args: any[]) => void) => void;
+  close?: () => void;
+}
 
 export interface MeetParticipantInfo {
   peerId: string;
@@ -30,7 +38,7 @@ interface MeetRoomInternal {
   channelName: string;
   startedAt: string;
   participants: Map<string, MeetParticipantInfo>;
-  sockets: Map<string, WebSocket>;
+  sockets: Map<string, MeetSocketLike>;
   signalQueues: Map<string, MeetSignalEnvelope[]>;
 }
 
@@ -105,7 +113,7 @@ function broadcastRoomWs(
   const serialized = JSON.stringify(message);
   room.sockets.forEach((ws, pid) => {
     if (excludePeerId && pid === excludePeerId) return;
-    if (ws.readyState === WebSocket.OPEN) {
+    if (ws.readyState === WS_OPEN) {
       try {
         ws.send(serialized);
       } catch {
@@ -121,7 +129,7 @@ function enqueueSignalForPeer(
   env: MeetSignalEnvelope
 ) {
   const ws = room.sockets.get(targetPeerId);
-  if (ws && ws.readyState === WebSocket.OPEN) {
+  if (ws && ws.readyState === WS_OPEN) {
     try {
       ws.send(JSON.stringify({ type: 'signal', envelope: env }));
       return;
@@ -160,7 +168,7 @@ function pruneStalePeers() {
     const stale: string[] = [];
     room.participants.forEach((p, pid) => {
       const ws = room.sockets.get(pid);
-      const hasOpenWs = Boolean(ws && ws.readyState === WebSocket.OPEN);
+      const hasOpenWs = Boolean(ws && ws.readyState === WS_OPEN);
       if (!hasOpenWs && now - p.lastSeenMs > STALE_HTTP_PEER_MS) {
         stale.push(pid);
       }
@@ -187,13 +195,17 @@ export function registerMeetHttpRoutes(app: express.Express, deps: MeetSignaling
     pruneStalePeers();
     const active = Array.from(rooms.values())
       .filter((r) => r.participants.size > 0)
-      .map((r) => ({
-        roomId: r.roomId,
-        channelName: r.channelName,
-        startedAt: r.startedAt,
-        participantCount: r.participants.size,
-        participants: Array.from(r.participants.values()).map(toPublicParticipant),
-      }));
+      .map((r) => {
+        const publicList = Array.from(r.participants.values()).map(toPublicParticipant);
+        return {
+          roomId: r.roomId,
+          channelName: r.channelName,
+          startedAt: r.startedAt,
+          participantCount: r.participants.size,
+          participantNames: publicList.map((p) => p.name),
+          participants: publicList,
+        };
+      });
     res.json({ rooms: active });
   });
 
@@ -369,40 +381,45 @@ export function attachMeetWebSocketServer(
   deps: MeetSignalingDeps
 ) {
   ensureCleanupTimer();
-  const wss = new WebSocketServer({ noServer: true });
+  const wsPkg = 'ws';
+  void import(/* @vite-ignore */ wsPkg)
+    .then((wsMod) => {
+      const WsServerCtor = wsMod.WebSocketServer || wsMod.default?.WebSocketServer;
+      if (!WsServerCtor) return;
+      const wss = new WsServerCtor({ noServer: true });
 
-  httpServer.on('upgrade', (request, socket, head) => {
-    try {
-      const url = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
-      if (url.pathname !== '/ws/kova-meet') return;
+      httpServer.on('upgrade', (request, socket, head) => {
+        try {
+          const url = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
+          if (url.pathname !== '/ws/kova-meet') return;
 
-      const token = url.searchParams.get('token') || '';
-      const payload = deps.verifyAuthToken(token);
-      if (!payload) {
-        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-        socket.destroy();
-        return;
-      }
+          const token = url.searchParams.get('token') || '';
+          const payload = deps.verifyAuthToken(token);
+          if (!payload) {
+            socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+            socket.destroy();
+            return;
+          }
 
-      wss.handleUpgrade(request, socket, head, (ws) => {
-        wss.emit('connection', ws, request, payload);
+          wss.handleUpgrade(request, socket, head, (ws: MeetSocketLike) => {
+            wss.emit('connection', ws, request, payload);
+          });
+        } catch {
+          socket.destroy();
+        }
       });
-    } catch {
-      socket.destroy();
-    }
-  });
 
-  wss.on(
-    'connection',
-    (
-      ws: WebSocket,
-      _req: http.IncomingMessage,
-      authPayload: { sub: string; role: string; fullName?: string }
-    ) => {
+      wss.on(
+        'connection',
+        (
+          ws: MeetSocketLike,
+          _req: http.IncomingMessage,
+          authPayload: { sub: string; role: string; fullName?: string }
+        ) => {
       let joinedRoomId = '';
       let joinedPeerId = '';
 
-      ws.on('message', (raw) => {
+      ws.on('message', (raw: unknown) => {
         let msg: Record<string, unknown>;
         try {
           msg = JSON.parse(String(raw));
@@ -540,6 +557,10 @@ export function attachMeetWebSocketServer(
           removePeerFromRoom(joinedRoomId, joinedPeerId);
         }
       });
-    }
-  );
+        }
+      );
+    })
+    .catch(() => {
+      // Serverless environments without ws use HTTP polling signaling routes seamlessly.
+    });
 }

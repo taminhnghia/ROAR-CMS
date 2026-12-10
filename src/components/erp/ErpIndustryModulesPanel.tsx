@@ -19,6 +19,7 @@ import type {
   ErpSuiteState,
 } from '../../types/erpTypes';
 import { memberAuthFetch } from '../../utils/memberAuth';
+import { safeReadApiJson } from '../../utils/safeApiJson';
 
 interface ErpIndustryModulesPanelProps {
   activeSubModule: Extract<
@@ -53,6 +54,10 @@ export const ErpIndustryModulesPanel: React.FC<ErpIndustryModulesPanelProps> = (
   );
   const [transferTargetId, setTransferTargetId] = useState<string>('');
   const [payMethod, setPayMethod] = useState<'cash' | 'bank'>('bank');
+  const [showAddTable, setShowAddTable] = useState(false);
+  const [newTableName, setNewTableName] = useState('');
+  const [newTableZone, setNewTableZone] = useState('Tầng 1');
+  const [newTableSeats, setNewTableSeats] = useState(4);
 
   // --- B6: Rental ---
   const [rentAssetName, setRentAssetName] = useState('');
@@ -111,16 +116,16 @@ export const ErpIndustryModulesPanel: React.FC<ErpIndustryModulesPanelProps> = (
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setNotice({ type: 'err', text: data.error || 'Thao tác không thành công.' });
+      const { data, errorText } = await safeReadApiJson<{ state?: ErpSuiteState; error?: string }>(res);
+      if (errorText || !res.ok) {
+        setNotice({ type: 'err', text: errorText || 'Thao tác không thành công.' });
         return false;
       }
-      if (data.state) onStateChange(data.state);
+      if (data?.state) onStateChange(data.state);
       setNotice({ type: 'ok', text: successMsg });
       return true;
     } catch {
-      setNotice({ type: 'err', text: 'Lỗi kết nối máy chủ ERP.' });
+      setNotice({ type: 'err', text: 'Không thể kết nối máy chủ ERP. Vui lòng kiểm tra mạng và thử lại.' });
       return false;
     } finally {
       setBusy(false);
@@ -167,15 +172,92 @@ export const ErpIndustryModulesPanel: React.FC<ErpIndustryModulesPanelProps> = (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           {/* Floor & Table map */}
           <div className="lg:col-span-5 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Sơ đồ Bàn & Khu vực Phục vụ
               </h3>
-              <span className="font-mono-num text-xs text-slate-500">
-                Đang dùng: {state.restaurantTables.filter((t) => t.status !== 'available').length}/
-                {state.restaurantTables.length}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono-num text-xs text-slate-500">
+                  Đang dùng: {state.restaurantTables.filter((t) => t.status !== 'available').length}/
+                  {state.restaurantTables.length}
+                </span>
+                {isManager && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddTable((v) => !v)}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Thêm bàn
+                  </button>
+                )}
+              </div>
             </div>
+
+            {showAddTable && isManager && (
+              <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2 text-xs dark:border-slate-800 dark:bg-slate-900">
+                <div className="font-semibold text-slate-800 dark:text-slate-200">
+                  Tạo bàn mới trên sơ đồ phục vụ
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <input
+                    type="text"
+                    value={newTableName}
+                    onChange={(e) => setNewTableName(e.target.value)}
+                    placeholder="Tên bàn (VD: Bàn VIP 02)"
+                    className="h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                  />
+                  <input
+                    type="text"
+                    value={newTableZone}
+                    onChange={(e) => setNewTableZone(e.target.value)}
+                    placeholder="Khu vực (VD: Tầng 2)"
+                    className="h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={newTableSeats}
+                    onChange={(e) => setNewTableSeats(Number(e.target.value) || 4)}
+                    placeholder="Số chỗ"
+                    className="h-8 rounded border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddTable(false)}
+                    className="h-7 rounded px-2.5 text-[11px] text-slate-500 hover:text-slate-800 cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || !newTableName.trim()}
+                    onClick={async () => {
+                      const ok = await runMutation(
+                        '/api/erp/restaurant/tables',
+                        'POST',
+                        {
+                          name: newTableName.trim(),
+                          zone: newTableZone.trim() || 'Tầng 1',
+                          seats: newTableSeats,
+                        },
+                        `Đã thêm ${newTableName.trim()} vào sơ đồ bàn phục vụ.`
+                      );
+                      if (ok) {
+                        setNewTableName('');
+                        setShowAddTable(false);
+                      }
+                    }}
+                    className="inline-flex h-7 items-center gap-1 rounded bg-slate-900 px-3 text-[11px] font-semibold text-white hover:bg-slate-800 disabled:opacity-45 cursor-pointer dark:bg-slate-100 dark:text-slate-900"
+                  >
+                    Lưu bàn mới
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-2.5">
               {state.restaurantTables.map((tb) => {
@@ -457,7 +539,7 @@ export const ErpIndustryModulesPanel: React.FC<ErpIndustryModulesPanelProps> = (
                           `/api/erp/restaurant/tables/${activeTable.id}`,
                           'PATCH',
                           { action: 'checkout', paymentMethod: payMethod },
-                          `Đã thanh toán ${fmtVnd(tableTotal)} cho ${activeTable.name} và tự động hạch toán vào Sổ cái Kế toán.`
+                          `Đã thanh toán ${fmtVnd(tableTotal)} cho ${activeTable.name}, tự động trừ kho nguyên liệu theo định mức FEFO và ghi sổ Doanh thu (TK 511) + Giá vốn (TK 632/156).`
                         )
                       }
                       className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-4 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-45"

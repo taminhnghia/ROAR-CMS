@@ -5,9 +5,13 @@ import {
   BookOpenCheck,
   CheckCircle2,
   ClipboardCheck,
+  Copy,
   Download,
+  ExternalLink,
   Factory,
   Plus,
+  Printer,
+  RotateCcw,
   Scale,
   ShoppingBag,
   Users,
@@ -22,6 +26,22 @@ import type {
   ErpSuiteState,
 } from '../../types/erpTypes';
 import { memberAuthFetch } from '../../utils/memberAuth';
+import { safeReadApiJson } from '../../utils/safeApiJson';
+import {
+  printManufacturingOrderDocument,
+  printPurchaseOrderDocument,
+} from '../../utils/erpPrintDocuments';
+import { CompactTabBar, ErpStagePipeline } from '../ui/CompactTabBar';
+import { ErpFilterToolbar, type ErpViewMode } from '../ui/ErpFilterToolbar';
+import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
+import {
+  ErpPurchasingProTabs,
+  type PurchasingProTabId,
+} from './ErpPurchasingProTabs';
+import {
+  ErpAccountingProTabs,
+  type AccountingProTabId,
+} from './ErpAccountingProTabs';
 
 interface ErpCoreModulesPanelProps {
   activeSubModule: Extract<
@@ -31,6 +51,7 @@ interface ErpCoreModulesPanelProps {
   state: ErpSuiteState;
   onStateChange: (next: ErpSuiteState) => void;
   isManager: boolean;
+  onOpenDetail?: (target: ErpDetailTarget) => void;
 }
 
 const fmtVnd = (n: number) => `${Math.round(n || 0).toLocaleString('vi-VN')}đ`;
@@ -65,12 +86,16 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
   state,
   onStateChange,
   isManager,
+  onOpenDetail,
 }) => {
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   // --- A1: MRP / BoM / QC states ---
   const [mrpTab, setMrpTab] = useState<'orders' | 'boms' | 'qc'>('orders');
+  const [moSearch, setMoSearch] = useState('');
+  const [moStatusFilter, setMoStatusFilter] = useState<string>('all');
+  const [moView, setMoView] = useState<ErpViewMode>('list');
   const [newMoBomId, setNewMoBomId] = useState(state.boms[0]?.id || '');
   const [newMoQty, setNewMoQty] = useState(50);
   const [newMoAssignee, setNewMoAssignee] = useState('');
@@ -93,8 +118,19 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
   const [qcFailed, setQcFailed] = useState(0);
   const [qcNotes, setQcNotes] = useState('');
 
-  // --- A2: Accounting GL states ---
-  const [accTab, setAccTab] = useState<'journals' | 'trial_balance' | 'accounts'>('journals');
+  // --- A2: Accounting GL & AR/AP Sub-Ledgers states ---
+  const [accTab, setAccTab] = useState<
+    | 'journals'
+    | 'receivables'
+    | 'payables'
+    | 'trial_balance'
+    | 'pnl_bs'
+    | 'accounts'
+    | AccountingProTabId
+  >('journals');
+  const [debtPayDraft, setDebtPayDraft] = useState<
+    Record<string, { amountVnd: string; method: 'bank' | 'cash' }>
+  >({});
   const [jeDesc, setJeDesc] = useState('');
   const [jeRef, setJeRef] = useState('');
   const [jeDate, setJeDate] = useState(new Date().toISOString().slice(0, 10));
@@ -107,6 +143,7 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
   const [newAccType, setNewAccType] = useState<'asset' | 'liability' | 'equity' | 'revenue' | 'expense'>('expense');
 
   // --- A3: Procurement RFQ & 3-Way Match states ---
+  const [procTab, setProcTab] = useState<'rfq' | PurchasingProTabId>('rfq');
   const [rfqItem, setRfqItem] = useState('');
   const [rfqSku, setRfqSku] = useState('');
   const [rfqQty, setRfqQty] = useState(200);
@@ -117,6 +154,9 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
   const [rfqP2, setRfqP2] = useState(125000);
   const [matchDrafts, setMatchDrafts] = useState<
     Record<string, { receivedQty: number; vendorBillQty: number; vendorBillAmountVnd: number }>
+  >({});
+  const [quoteDrafts, setQuoteDrafts] = useState<
+    Record<string, { vendorName: string; unitPriceVnd: string; leadTimeDays: string }>
   >({});
 
   // --- A4: HRM states ---
@@ -163,16 +203,16 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setNotice({ type: 'err', text: data.error || 'Thao tác không thành công.' });
+      const { data, errorText } = await safeReadApiJson<{ state?: ErpSuiteState; error?: string }>(res);
+      if (errorText || !res.ok) {
+        setNotice({ type: 'err', text: errorText || 'Thao tác không thành công.' });
         return false;
       }
-      if (data.state) onStateChange(data.state);
+      if (data?.state) onStateChange(data.state);
       setNotice({ type: 'ok', text: successMsg });
       return true;
     } catch {
-      setNotice({ type: 'err', text: 'Lỗi kết nối máy chủ ERP.' });
+      setNotice({ type: 'err', text: 'Không thể kết nối máy chủ ERP. Vui lòng kiểm tra mạng và thử lại.' });
       return false;
     } finally {
       setBusy(false);
@@ -332,31 +372,34 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
         </div>
 
         {/* Sub-tabs */}
-        <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 dark:border-slate-800">
-          {[
-            { id: 'orders', label: `Lệnh sản xuất (${state.manufacturingOrders.length})`, icon: Factory },
-            { id: 'boms', label: `Định mức vật tư BoM (${state.boms.length})`, icon: BookOpenCheck },
-            { id: 'qc', label: `Kiểm định chất lượng QC (${state.qcChecks.length})`, icon: ClipboardCheck },
-          ].map((t) => {
-            const Icon = t.icon;
-            const active = mrpTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setMrpTab(t.id as typeof mrpTab)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                  active
-                    ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
+        <CompactTabBar
+          variant="underline"
+          activeId={mrpTab}
+          onChange={setMrpTab}
+          items={[
+            {
+              id: 'orders',
+              label: 'Lệnh sản xuất',
+              shortLabel: 'Lệnh SX',
+              count: state.manufacturingOrders.length,
+              icon: Factory,
+            },
+            {
+              id: 'boms',
+              label: 'Định mức vật tư BoM',
+              shortLabel: 'Định mức BoM',
+              count: state.boms.length,
+              icon: BookOpenCheck,
+            },
+            {
+              id: 'qc',
+              label: 'Kiểm định chất lượng QC',
+              shortLabel: 'Kiểm định QC',
+              count: state.qcChecks.length,
+              icon: ClipboardCheck,
+            },
+          ]}
+        />
 
         {mrpTab === 'orders' && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
@@ -443,86 +486,232 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-2 overflow-x-auto rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
-                  <tr>
-                    <th className="px-3.5 py-2.5 font-semibold">Mã lệnh / Thành phẩm</th>
-                    <th className="px-3.5 py-2.5 font-semibold text-right">SL KH / Đạt</th>
-                    <th className="px-3.5 py-2.5 font-semibold text-right">Giá thành tổng</th>
-                    <th className="px-3.5 py-2.5 font-semibold">Trạng thái</th>
-                    <th className="px-3.5 py-2.5 font-semibold text-right">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {state.manufacturingOrders.map((mo) => {
-                    const step = MO_NEXT_STATUS[mo.status];
-                    return (
-                      <tr key={mo.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                        <td className="px-3.5 py-3">
-                          <div className="font-mono-num font-semibold text-slate-900 dark:text-slate-100">
-                            {mo.code}
-                          </div>
-                          <div className="text-slate-700 dark:text-slate-300">{mo.productName}</div>
-                          <div className="mt-0.5 text-[11px] text-slate-500">
-                            {mo.assignee} · Hạn {mo.dueDate}
-                            {mo.journalPosted ? ' · Đã tự định khoản Nợ 155 / Có 152,334' : ''}
-                          </div>
-                        </td>
-                        <td className="px-3.5 py-3 text-right font-mono-num tabular-nums text-slate-700 dark:text-slate-300">
-                          {mo.plannedQty.toLocaleString('vi-VN')} / {mo.producedQty.toLocaleString('vi-VN')}
-                        </td>
-                        <td className="px-3.5 py-3 text-right font-mono-num tabular-nums font-medium text-slate-900 dark:text-slate-100">
-                          {fmtVnd(mo.totalCostVnd)}
-                        </td>
-                        <td className="px-3.5 py-3">
-                          <span
-                            className={`font-medium ${
-                              mo.status === 'done'
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : mo.status === 'qc_pending'
-                                  ? 'text-amber-700 dark:text-amber-400'
-                                  : 'text-slate-700 dark:text-slate-300'
-                            }`}
-                          >
-                            {MO_STATUS_LABEL[mo.status]}
-                          </span>
-                        </td>
-                        <td className="px-3.5 py-3 text-right">
-                          {step ? (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                runMutation(
-                                  `/api/erp/manufacturing-orders/${mo.id}`,
-                                  'PATCH',
-                                  {
-                                    status: step.next,
-                                    producedQty: step.next === 'done' ? mo.plannedQty : mo.producedQty,
-                                  },
-                                  step.next === 'done'
-                                    ? `Đã hoàn thành ${mo.code} và tự động hạch toán vào Sổ cái Kế toán.`
-                                    : `Đã chuyển ${mo.code} sang trạng thái ${MO_STATUS_LABEL[step.next]}.`
-                                )
-                              }
-                              className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            <div className="lg:col-span-2 space-y-3">
+              {(() => {
+                const filteredMos = state.manufacturingOrders.filter((mo) => {
+                  if (moStatusFilter !== 'all' && mo.status !== moStatusFilter) return false;
+                  const q = moSearch.trim().toLowerCase();
+                  if (
+                    q &&
+                    !mo.code.toLowerCase().includes(q) &&
+                    !mo.productName.toLowerCase().includes(q) &&
+                    !mo.assignee.toLowerCase().includes(q)
+                  ) {
+                    return false;
+                  }
+                  return true;
+                });
+
+                return (
+                  <>
+                    <ErpFilterToolbar
+                      searchQuery={moSearch}
+                      onSearchChange={setMoSearch}
+                      searchPlaceholder="Tìm mã lệnh SX, thành phẩm, tổ trưởng..."
+                      filters={[
+                        { id: 'all', label: 'Tất cả', count: state.manufacturingOrders.length },
+                        {
+                          id: 'draft',
+                          label: 'Nháp',
+                          count: state.manufacturingOrders.filter((m) => m.status === 'draft').length,
+                        },
+                        {
+                          id: 'in_progress',
+                          label: 'Đang SX',
+                          count: state.manufacturingOrders.filter((m) => m.status === 'in_progress').length,
+                        },
+                        {
+                          id: 'qc_pending',
+                          label: 'Chờ QC',
+                          count: state.manufacturingOrders.filter((m) => m.status === 'qc_pending').length,
+                        },
+                        {
+                          id: 'done',
+                          label: 'Hoàn thành',
+                          count: state.manufacturingOrders.filter((m) => m.status === 'done').length,
+                        },
+                      ]}
+                      activeFilter={moStatusFilter}
+                      onFilterChange={setMoStatusFilter}
+                      viewModes={['list', 'kanban']}
+                      activeView={moView}
+                      onViewChange={setMoView}
+                    />
+
+                    {moView === 'kanban' ? (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                        {(
+                          [
+                            { key: 'draft', label: 'Nháp' },
+                            { key: 'in_progress', label: 'Đang SX' },
+                            { key: 'qc_pending', label: 'Chờ QC' },
+                            { key: 'done', label: 'Hoàn thành' },
+                          ] as const
+                        ).map((col) => {
+                          const colItems = filteredMos.filter((m) => m.status === col.key);
+                          return (
+                            <div
+                              key={col.key}
+                              className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-2 dark:border-slate-800 dark:bg-slate-950/60"
                             >
-                              {step.label}
-                              <ArrowRight className="h-3 w-3" />
-                            </button>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-400">
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              Đã chốt sổ
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                              <div className="flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-200">
+                                <span>{col.label}</span>
+                                <span className="font-mono-num text-[11px] text-slate-500">
+                                  {colItems.length}
+                                </span>
+                              </div>
+                              {colItems.length === 0 ? (
+                                <div className="py-5 text-center text-[11px] text-slate-400">
+                                  Trống
+                                </div>
+                              ) : (
+                                colItems.map((mo) => (
+                                  <div
+                                    key={mo.id}
+                                    onClick={() => onOpenDetail?.({ type: 'mo', id: mo.id })}
+                                    className="rounded-lg border border-slate-200 bg-white p-2.5 text-xs hover:border-slate-400 cursor-pointer dark:border-slate-800 dark:bg-slate-900"
+                                  >
+                                    <div className="flex items-center justify-between text-[11px]">
+                                      <span className="font-mono-num font-bold text-slate-800 dark:text-slate-100">
+                                        {mo.code}
+                                      </span>
+                                      <span className="font-mono-num text-slate-500">
+                                        {mo.plannedQty} đv
+                                      </span>
+                                    </div>
+                                    <div className="mt-1 font-medium text-slate-900 dark:text-slate-100 line-clamp-2">
+                                      {mo.productName}
+                                    </div>
+                                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
+                                      <span className="truncate">{mo.assignee}</span>
+                                      <span className="font-mono-num font-semibold text-slate-700 dark:text-slate-300">
+                                        {fmtVnd(mo.totalCostVnd)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+                        <table className="w-full text-left text-xs">
+                          <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
+                            <tr>
+                              <th className="px-3.5 py-2.5 font-semibold">Mã lệnh / Thành phẩm</th>
+                              <th className="px-3.5 py-2.5 font-semibold text-right">SL KH / Đạt</th>
+                              <th className="px-3.5 py-2.5 font-semibold text-right">Giá thành tổng</th>
+                              <th className="px-3.5 py-2.5 font-semibold">Trạng thái</th>
+                              <th className="px-3.5 py-2.5 font-semibold text-right">Thao tác</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                            {filteredMos.map((mo) => {
+                              const step = MO_NEXT_STATUS[mo.status];
+                              const linkedBom = state.boms.find((b) => b.id === mo.bomId);
+                              return (
+                                <tr key={mo.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                                  <td className="px-3.5 py-3">
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenDetail?.({ type: 'mo', id: mo.id })}
+                                      className="inline-flex items-center gap-1 font-mono-num font-semibold text-slate-900 hover:underline cursor-pointer dark:text-slate-100"
+                                    >
+                                      {mo.code}
+                                      <ExternalLink className="h-3 w-3 opacity-55" />
+                                    </button>
+                                    <div className="text-slate-700 dark:text-slate-300">{mo.productName}</div>
+                                    <div className="mt-0.5 text-[11px] text-slate-500">
+                                      {mo.assignee} · Hạn {mo.dueDate}
+                                      {mo.journalPosted ? ' · Đã tự định khoản Nợ 155 / Có 152,334' : ''}
+                                    </div>
+                                  </td>
+                                  <td className="px-3.5 py-3 text-right font-mono-num tabular-nums text-slate-700 dark:text-slate-300">
+                                    {mo.plannedQty.toLocaleString('vi-VN')} / {mo.producedQty.toLocaleString('vi-VN')}
+                                  </td>
+                                  <td className="px-3.5 py-3 text-right font-mono-num tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                                    {fmtVnd(mo.totalCostVnd)}
+                                  </td>
+                                  <td className="px-3.5 py-3">
+                                    <ErpStagePipeline
+                                      currentKey={mo.status}
+                                      steps={[
+                                        { key: 'draft', label: 'Nháp' },
+                                        { key: 'in_progress', label: 'Đang SX' },
+                                        { key: 'qc_pending', label: 'Chờ QC' },
+                                        { key: 'done', label: 'Hoàn thành' },
+                                      ]}
+                                    />
+                                  </td>
+                                  <td className="px-3.5 py-3 text-right">
+                                    <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                      {step ? (
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            runMutation(
+                                              `/api/erp/manufacturing-orders/${mo.id}`,
+                                              'PATCH',
+                                              {
+                                                status: step.next,
+                                                producedQty: step.next === 'done' ? mo.plannedQty : mo.producedQty,
+                                              },
+                                              step.next === 'done'
+                                                ? `Đã hoàn thành ${mo.code} và tự động hạch toán vào Sổ cái Kế toán.`
+                                                : `Đã chuyển ${mo.code} sang trạng thái ${MO_STATUS_LABEL[step.next]}.`
+                                            )
+                                          }
+                                          className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-100 cursor-pointer dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                                        >
+                                          {step.label}
+                                          <ArrowRight className="h-3 w-3" />
+                                        </button>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-400">
+                                          <CheckCircle2 className="h-3.5 w-3.5" />
+                                          Đã chốt sổ
+                                        </span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        title={`Nhân bản lệnh ${mo.code} thành bản nháp mới`}
+                                        onClick={() =>
+                                          runMutation(
+                                            `/api/erp/manufacturing-orders/${mo.id}/duplicate`,
+                                            'POST',
+                                            {},
+                                            `Đã nhân bản ${mo.code} thành lệnh sản xuất nháp mới.`
+                                          )
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                                      >
+                                        <Copy className="h-3 w-3" />
+                                        Nhân bản
+                                      </button>
+                                      <button
+                                        type="button"
+                                        title={`In / Xuất PDF Lệnh SX ${mo.code}`}
+                                        onClick={() => printManufacturingOrderDocument(mo, linkedBom)}
+                                        className="flex h-6.5 w-6.5 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+                                      >
+                                        <Printer className="h-3 w-3" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -818,21 +1007,27 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
     const draftCredit = jeLines.reduce((s, l) => s + (Number(l.creditVnd) || 0), 0);
     const isBalanced = draftDebit > 0 && draftDebit === draftCredit;
 
+    const allDebts = state.debtEntries || [];
+    const receivables = allDebts.filter((d) => d.type === 'receivable');
+    const payables = allDebts.filter((d) => d.type === 'payable');
+    const totalArRemaining = receivables.reduce((s, d) => s + d.remainingAmountVnd, 0);
+    const totalApRemaining = payables.reduce((s, d) => s + d.remainingAmountVnd, 0);
+
     return (
       <div className="space-y-5">
         {renderNotice()}
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Hệ thống Tài khoản</div>
-            <div className="mt-1 font-mono-num text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-              {state.glAccounts.length} TK
+            <div className="text-xs text-slate-500 dark:text-slate-400">Phải thu khách hàng (TK 131)</div>
+            <div className="mt-1 font-mono-num text-xl font-semibold tabular-nums text-sky-700 dark:text-sky-400">
+              {fmtVnd(totalArRemaining)}
             </div>
           </div>
           <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Bút toán Sổ cái</div>
-            <div className="mt-1 font-mono-num text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-              {state.journalEntries.length}
+            <div className="text-xs text-slate-500 dark:text-slate-400">Phải trả nhà cung cấp (TK 331)</div>
+            <div className="mt-1 font-mono-num text-xl font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+              {fmtVnd(totalApRemaining)}
             </div>
           </div>
           <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
@@ -849,37 +1044,81 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2 dark:border-slate-800">
-          <div className="flex flex-wrap gap-2">
-            {[
-              { id: 'journals', label: `Bút toán Nhật ký chung (${state.journalEntries.length})` },
-              { id: 'trial_balance', label: 'Bảng Cân đối phát sinh (TT200/TT133)' },
-              { id: 'accounts', label: `Hệ thống Tài khoản (${state.glAccounts.length})` },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setAccTab(t.id as typeof accTab)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-                  accTab === t.id
-                    ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={exportTrialBalanceExcel}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Xuất Excel Cân đối phát sinh
-          </button>
-        </div>
+        <CompactTabBar
+          variant="underline"
+          activeId={accTab}
+          onChange={setAccTab}
+          items={[
+            {
+              id: 'journals',
+              label: 'Bút toán Nhật ký chung',
+              shortLabel: 'Nhật ký chung',
+              count: state.journalEntries.length,
+            },
+            {
+              id: 'receivables',
+              label: 'Công nợ Phải thu (TK 131)',
+              shortLabel: 'Phải thu 131',
+              count: receivables.filter((d) => d.remainingAmountVnd > 0).length,
+            },
+            {
+              id: 'payables',
+              label: 'Công nợ Phải trả (TK 331)',
+              shortLabel: 'Phải trả 331',
+              count: payables.filter((d) => d.remainingAmountVnd > 0).length,
+            },
+            {
+              id: 'trial_balance',
+              label: 'Cân đối phát sinh (TT200/TT133)',
+              shortLabel: 'Cân đối PS',
+            },
+            {
+              id: 'pnl_bs',
+              label: 'Báo cáo Lãi lỗ (P&L) & Cân đối',
+              shortLabel: 'Lãi lỗ P&L',
+            },
+            {
+              id: 'accounts',
+              label: 'Hệ thống Tài khoản',
+              shortLabel: 'Tài khoản',
+              count: state.glAccounts.length,
+            },
+            {
+              id: 'aging_offset',
+              label: 'Tuổi nợ & Bù trừ 131↔331',
+              shortLabel: 'Tuổi nợ & Bù trừ',
+            },
+            {
+              id: 'payment_runs',
+              label: 'Lệnh chi Hàng loạt (3-Way)',
+              shortLabel: 'Lệnh chi loạt',
+              count: (state.paymentRuns || []).length,
+            },
+            {
+              id: 'prepaid_advances',
+              label: 'Phân bổ 242 & Tạm ứng 141',
+              shortLabel: '242 & 141',
+              count: (state.prepaidExpenses || []).length + (state.employeeAdvances || []).length,
+            },
+            {
+              id: 'closing_bctc',
+              label: 'Kết chuyển 911 & BCTC',
+              shortLabel: 'Kết chuyển & BCTC',
+              count: (state.periodClosings || []).length,
+            },
+          ]}
+          rightSlot={
+            <button
+              type="button"
+              onClick={exportTrialBalanceExcel}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Xuất Excel CĐPS</span>
+              <span className="sm:hidden">Excel</span>
+            </button>
+          }
+        />
 
         {accTab === 'journals' && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
@@ -889,6 +1128,65 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
                   Hạch toán Bút toán kép mới
                 </h3>
                 <Scale className="h-4 w-4 text-slate-400" />
+              </div>
+              {/* 1-Click Guided Voucher Templates */}
+              <div className="mt-2.5">
+                <div className="mb-1.5 text-[11px] font-medium text-slate-500">
+                  Mẫu hạch toán nhanh (điền sẵn cặp Nợ / Có cân đối):
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[
+                    {
+                      label: 'Thu tiền bán hàng',
+                      ref: 'PT-BH',
+                      desc: 'Thu tiền khách hàng thanh toán đơn hàng qua chuyển khoản',
+                      lines: [
+                        { accountCode: '112', debitVnd: 15_000_000, creditVnd: 0 },
+                        { accountCode: '511', debitVnd: 0, creditVnd: 15_000_000 },
+                      ],
+                    },
+                    {
+                      label: 'Thanh toán NCC',
+                      ref: 'PC-NCC',
+                      desc: 'Chuyển khoản thanh toán công nợ nhà cung cấp nguyên vật liệu',
+                      lines: [
+                        { accountCode: '331', debitVnd: 12_000_000, creditVnd: 0 },
+                        { accountCode: '112', debitVnd: 0, creditVnd: 12_000_000 },
+                      ],
+                    },
+                    {
+                      label: 'Chi phí văn phòng',
+                      ref: 'PC-VP',
+                      desc: 'Chi phí điện nước, internet & vận hành văn phòng tháng',
+                      lines: [
+                        { accountCode: '642', debitVnd: 3_500_000, creditVnd: 0 },
+                        { accountCode: '111', debitVnd: 0, creditVnd: 3_500_000 },
+                      ],
+                    },
+                    {
+                      label: 'Chi trả lương',
+                      ref: 'PC-LUONG',
+                      desc: 'Chi trả lương nhân sự định kỳ qua ngân hàng',
+                      lines: [
+                        { accountCode: '334', debitVnd: 25_000_000, creditVnd: 0 },
+                        { accountCode: '112', debitVnd: 0, creditVnd: 25_000_000 },
+                      ],
+                    },
+                  ].map((tpl) => (
+                    <button
+                      key={tpl.ref}
+                      type="button"
+                      onClick={() => {
+                        setJeRef(`${tpl.ref}-${new Date().toISOString().slice(5, 10).replace('-', '')}`);
+                        setJeDesc(tpl.desc);
+                        setJeLines(tpl.lines);
+                      }}
+                      className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-left text-[11px] font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-100 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      {tpl.label}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="mt-3 space-y-2.5">
                 <div className="grid grid-cols-2 gap-2">
@@ -1024,9 +1322,30 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
                         {je.date} · CT: {je.reference} · {je.createdBy}
                       </span>
                     </div>
-                    <span className="font-mono-num text-xs font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                      {fmtVnd(je.totalVnd)}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-num text-xs font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                        {fmtVnd(je.totalVnd)}
+                      </span>
+                      {isManager && !je.reference.startsWith('DAO-') && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          title={`Tạo bút toán đảo Nợ ↔ Có cho ${je.code}`}
+                          onClick={() =>
+                            runMutation(
+                              `/api/erp/accounting/journals/${je.id}/reverse`,
+                              'POST',
+                              {},
+                              `Đã tạo bút toán đảo đối xứng cho ${je.code} vào Sổ cái.`
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Đảo bút toán
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">{je.description}</p>
                   <div className="mt-2.5 divide-y divide-slate-100 border-t border-slate-100 text-xs dark:divide-slate-800 dark:border-slate-800">
@@ -1049,6 +1368,180 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
             </div>
           </div>
         )}
+
+        {(accTab === 'receivables' || accTab === 'payables') && (() => {
+          const isAr = accTab === 'receivables';
+          const list = isAr ? receivables : payables;
+          const totalAmount = list.reduce((s, d) => s + d.totalAmountVnd, 0);
+          const paidAmount = list.reduce((s, d) => s + d.paidAmountVnd, 0);
+          const remainingAmount = list.reduce((s, d) => s + d.remainingAmountVnd, 0);
+          const overdueAmount = list
+            .filter((d) => d.status === 'overdue')
+            .reduce((s, d) => s + d.remainingAmountVnd, 0);
+
+          return (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <div className="rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="text-[11px] text-slate-500">
+                    {isAr ? 'Tổng phải thu từ Bán hàng (SO)' : 'Tổng phải trả từ Mua hàng (PO)'}
+                  </div>
+                  <div className="mt-1 font-mono-num text-lg font-semibold tabular-nums">{fmtVnd(totalAmount)}</div>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="text-[11px] text-slate-500">
+                    {isAr ? 'Đã thu hồi' : 'Đã thanh toán NCC'}
+                  </div>
+                  <div className="mt-1 font-mono-num text-lg font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                    {fmtVnd(paidAmount)}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="text-[11px] text-slate-500">Còn lại chưa tất toán</div>
+                  <div className="mt-1 font-mono-num text-lg font-semibold tabular-nums text-slate-900 dark:text-white">
+                    {fmtVnd(remainingAmount)}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="text-[11px] text-slate-500">Công nợ quá hạn thanh toán</div>
+                  <div className="mt-1 font-mono-num text-lg font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                    {fmtVnd(overdueAmount)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                {list.length === 0 ? (
+                  <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">
+                    Chưa có khoản công nợ {isAr ? 'phải thu (TK 131)' : 'phải trả (TK 331)'} nào.
+                  </div>
+                ) : (
+                  list.map((d) => {
+                    const draft = debtPayDraft[d.id] || {
+                      amountVnd: String(d.remainingAmountVnd),
+                      method: 'bank' as const,
+                    };
+                    return (
+                      <div
+                        key={d.id}
+                        className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                              <span className="font-mono-num font-semibold text-slate-800 dark:text-slate-200">
+                                {d.code}
+                              </span>
+                              <span>· TK {d.accountCode}</span>
+                              <span>· CT gốc: {d.sourceDocCode}</span>
+                              {d.partnerChannel && <span>· {d.partnerChannel}</span>}
+                              <span className="font-mono-num">· Hạn TT: {d.dueDate}</span>
+                            </div>
+                            <h4 className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                              {d.partnerName}
+                            </h4>
+                          </div>
+                          <div className="text-right">
+                            <div className="font-mono-num text-sm font-bold tabular-nums text-slate-900 dark:text-white">
+                              Còn lại: {fmtVnd(d.remainingAmountVnd)}
+                            </div>
+                            <div className="font-mono-num text-[11px] text-slate-500 tabular-nums">
+                              Tổng: {fmtVnd(d.totalAmountVnd)} · Đã TT: {fmtVnd(d.paidAmountVnd)}
+                            </div>
+                            <div className="mt-0.5 text-[11px] font-semibold">
+                              {d.status === 'paid' && (
+                                <span className="text-emerald-700 dark:text-emerald-400">Đã tất toán 100%</span>
+                              )}
+                              {d.status === 'overdue' && (
+                                <span className="text-rose-600 dark:text-rose-400">Quá hạn thanh toán</span>
+                              )}
+                              {d.status === 'partial' && (
+                                <span className="text-sky-700 dark:text-sky-400">Thanh toán một phần</span>
+                              )}
+                              {d.status === 'open' && (
+                                <span className="text-amber-600 dark:text-amber-400">Chờ thanh toán trong hạn</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {d.payments.length > 0 && (
+                          <div className="mt-2.5 space-y-1 border-t border-slate-100 pt-2 text-[11px] dark:border-slate-800">
+                            {d.payments.map((p) => (
+                              <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-slate-600 dark:text-slate-400">
+                                <span>
+                                  <span className="font-mono-num font-semibold text-emerald-700 dark:text-emerald-400">
+                                    {p.journalCode}
+                                  </span>{' '}
+                                  · {p.date} · {p.method === 'bank' ? 'Chuyển khoản (TK 112)' : 'Tiền mặt (TK 111)'} · {p.note}
+                                </span>
+                                <span className="font-mono-num font-semibold tabular-nums text-slate-900 dark:text-slate-200">
+                                  {fmtVnd(p.amountVnd)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {d.remainingAmountVnd > 0 && (
+                          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+                            <input
+                              type="number"
+                              min={1000}
+                              max={d.remainingAmountVnd}
+                              value={draft.amountVnd}
+                              onChange={(e) =>
+                                setDebtPayDraft((prev) => ({
+                                  ...prev,
+                                  [d.id]: { ...draft, amountVnd: e.target.value },
+                                }))
+                              }
+                              className="h-8.5 w-40 rounded-lg border border-slate-200 bg-white px-2.5 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-950"
+                            />
+                            <select
+                              value={draft.method}
+                              onChange={(e) =>
+                                setDebtPayDraft((prev) => ({
+                                  ...prev,
+                                  [d.id]: { ...draft, method: e.target.value as 'bank' | 'cash' },
+                                }))
+                              }
+                              className="h-8.5 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                            >
+                              <option value="bank">Chuyển khoản (TK 112)</option>
+                              <option value="cash">Tiền mặt (TK 111)</option>
+                            </select>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                runMutation(
+                                  `/api/erp/debts/${d.id}/pay`,
+                                  'POST',
+                                  {
+                                    amountVnd: Number(draft.amountVnd) || d.remainingAmountVnd,
+                                    method: draft.method,
+                                  },
+                                  isAr
+                                    ? `Đã ghi nhận thu tiền công nợ ${d.code} & hạch toán Nợ ${draft.method === 'bank' ? '112' : '111'} / Có 131.`
+                                    : `Đã chi trả công nợ NCC ${d.code} & hạch toán Nợ 331 / Có ${draft.method === 'bank' ? '112' : '111'}.`
+                                )
+                              }
+                              className="inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-45 cursor-pointer dark:bg-slate-100 dark:text-slate-900"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              {isAr ? 'Ghi nhận Thu tiền (Nợ 112/Có 131)' : 'Chi trả NCC (Nợ 331/Có 112)'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {accTab === 'trial_balance' && (
           <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
@@ -1093,6 +1586,109 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
             </table>
           </div>
         )}
+
+        {accTab === 'pnl_bs' && (() => {
+          const sumCreditNet = (prefixes: string[]) =>
+            trialBalance
+              .filter((r) => prefixes.some((p) => r.code.startsWith(p)))
+              .reduce((s, r) => s + (r.periodCredit - r.periodDebit), 0);
+          const sumDebitNet = (prefixes: string[]) =>
+            trialBalance
+              .filter((r) => prefixes.some((p) => r.code.startsWith(p)))
+              .reduce((s, r) => s + (r.periodDebit - r.periodCredit), 0);
+          const revenue = Math.max(0, sumCreditNet(['511', '515', '711']));
+          const cogs = Math.max(0, sumDebitNet(['632']));
+          const grossProfit = revenue - cogs;
+          const opEx = Math.max(0, sumDebitNet(['641', '642', '635', '811']));
+          const netProfit = grossProfit - opEx;
+          const marginPct = revenue > 0 ? Math.round((netProfit / revenue) * 1000) / 10 : 0;
+
+          const totalAssets = trialBalance
+            .filter((r) => r.code.startsWith('1') || r.code.startsWith('2'))
+            .reduce((s, r) => s + (r.closeDebit - r.closeCredit), 0);
+          const totalLiabilities = trialBalance
+            .filter((r) => r.code.startsWith('3'))
+            .reduce((s, r) => s + (r.closeCredit - r.closeDebit), 0);
+          const totalEquity = trialBalance
+            .filter((r) => r.code.startsWith('4'))
+            .reduce((s, r) => s + (r.closeCredit - r.closeDebit), 0);
+
+          return (
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Báo cáo Kết quả Kinh doanh (P&L) — Tự động từ Sổ cái
+                </h3>
+                <div className="mt-3 divide-y divide-slate-200 text-xs dark:divide-slate-800">
+                  <div className="flex items-center justify-between py-2.5">
+                    <span className="text-slate-600 dark:text-slate-400">1. Doanh thu thuần (TK 511, 515, 711)</span>
+                    <span className="font-mono-num font-semibold tabular-nums">{fmtVnd(revenue)}</span>
+                  </div>
+                  <div className="flex items-center justify-between py-2.5">
+                    <span className="text-slate-600 dark:text-slate-400">2. Giá vốn hàng bán (TK 632)</span>
+                    <span className="font-mono-num tabular-nums text-rose-600 dark:text-rose-400">
+                      -{fmtVnd(cogs)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between bg-slate-50/70 px-2 py-2.5 font-semibold dark:bg-slate-950">
+                    <span>3. Lợi nhuận gộp</span>
+                    <span className="font-mono-num tabular-nums">{fmtVnd(grossProfit)}</span>
+                  </div>
+                  <div className="flex items-center justify-between py-2.5">
+                    <span className="text-slate-600 dark:text-slate-400">4. Chi phí bán hàng & quản lý (TK 641, 642, 811)</span>
+                    <span className="font-mono-num tabular-nums text-rose-600 dark:text-rose-400">
+                      -{fmtVnd(opEx)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-3 text-sm font-bold">
+                    <span>5. Lợi nhuận thuần trước thuế</span>
+                    <span
+                      className={`font-mono-num tabular-nums ${
+                        netProfit >= 0
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {fmtVnd(netProfit)} ({marginPct}%)
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Bảng Cân đối Tài sản – Nguồn vốn (Tóm tắt)
+                </h3>
+                <div className="mt-3 divide-y divide-slate-200 text-xs dark:divide-slate-800">
+                  <div className="flex items-center justify-between py-2.5">
+                    <span className="text-slate-600 dark:text-slate-400">Tổng Tài sản (Tiền, Công nợ thu, Hàng tồn kho — TK 1xx, 2xx)</span>
+                    <span className="font-mono-num font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                      {fmtVnd(totalAssets)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between py-2.5">
+                    <span className="text-slate-600 dark:text-slate-400">Nợ phải trả (Nhà cung cấp, Thuế, Lương — TK 3xx)</span>
+                    <span className="font-mono-num font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+                      {fmtVnd(totalLiabilities)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between py-2.5">
+                    <span className="text-slate-600 dark:text-slate-400">Vốn chủ sở hữu & Quỹ (TK 4xx)</span>
+                    <span className="font-mono-num font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                      {fmtVnd(totalEquity)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-3 text-xs font-semibold">
+                    <span className="text-slate-700 dark:text-slate-300">Nguồn vốn + Lãi/Lỗ kỳ này</span>
+                    <span className="font-mono-num tabular-nums text-slate-900 dark:text-slate-100">
+                      {fmtVnd(totalLiabilities + totalEquity + netProfit)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {accTab === 'accounts' && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
@@ -1182,6 +1778,18 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
             </div>
           </div>
         )}
+
+        {(accTab === 'aging_offset' ||
+          accTab === 'payment_runs' ||
+          accTab === 'prepaid_advances' ||
+          accTab === 'closing_bctc') && (
+          <ErpAccountingProTabs
+            subTab={accTab}
+            state={state}
+            onStateChange={onStateChange}
+            isManager={isManager}
+          />
+        )}
       </div>
     );
   }
@@ -1190,10 +1798,61 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
   // A3: Procurement RFQ & 3-Way Match
   // =========================================================================
   if (activeSubModule === 'procurement_rfq') {
+    const pendingPrCount = (state.purchaseRequisitions || []).filter(
+      (pr) => pr.status === 'pending' || pr.status === 'approved'
+    ).length;
+
     return (
       <div className="space-y-5">
         {renderNotice()}
 
+        <CompactTabBar
+          variant="underline"
+          activeId={procTab}
+          onChange={setProcTab}
+          items={[
+            {
+              id: 'rfq',
+              label: 'Báo giá NCC (RFQ), PO & 3-Way Match',
+              shortLabel: 'RFQ & PO',
+              count: state.rfqs.length,
+            },
+            {
+              id: 'prs',
+              label: 'Đề xuất Mua hàng (PR) & Gom đơn',
+              shortLabel: 'Đề xuất PR',
+              count: pendingPrCount,
+            },
+            {
+              id: 'pricelists',
+              label: 'Bảng giá & Hợp đồng nguyên tắc NCC',
+              shortLabel: 'Giá HĐ NCC',
+              count: (state.vendorPricelists || []).length,
+            },
+            {
+              id: 'returns_landed',
+              label: 'Trả hàng NCC (Debit) & Landed Cost',
+              shortLabel: 'Trả NCC & CP mua',
+              count: (state.purchaseReturns || []).length + (state.landedCosts || []).length,
+            },
+            {
+              id: 'scorecard',
+              label: 'Đánh giá NCC (OTIF Scorecard)',
+              shortLabel: 'Scorecard NCC',
+            },
+          ]}
+        />
+
+        {procTab !== 'rfq' && (
+          <ErpPurchasingProTabs
+            subTab={procTab}
+            state={state}
+            onStateChange={onStateChange}
+            isManager={isManager}
+          />
+        )}
+
+        {procTab === 'rfq' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center gap-2">
@@ -1316,19 +1975,55 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
                   key={rfq.id}
                   className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
                 >
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <span className="font-mono-num text-xs font-semibold text-slate-500">
-                        {rfq.code} · {rfq.sku}
-                      </span>
-                      <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => onOpenDetail?.({ type: 'rfq', id: rfq.id })}
+                          className="inline-flex items-center gap-1 font-mono-num font-semibold text-slate-700 hover:underline cursor-pointer dark:text-slate-200"
+                        >
+                          {rfq.code} · {rfq.sku}
+                          <ExternalLink className="h-3 w-3 opacity-60" />
+                        </button>
+                        {rfq.warehouseTransferCode && (
+                          <span className="font-mono-num text-[11px] font-semibold text-sky-700 dark:text-sky-400">
+                            · Báo Kho nhập: {rfq.warehouseTransferCode}
+                          </span>
+                        )}
+                        {rfq.apCode && (
+                          <span className="font-mono-num text-[11px] font-semibold text-indigo-700 dark:text-indigo-400">
+                            · Công nợ 331: {rfq.apCode}
+                          </span>
+                        )}
+                        {rfq.approvalCode && (
+                          <span className="font-mono-num text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                            · Duyệt: {rfq.approvalCode}
+                          </span>
+                        )}
+                        {rfq.journalCode && (
+                          <span className="font-mono-num text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                            · Sổ cái: {rfq.journalCode}
+                          </span>
+                        )}
+                      </div>
+                      <h4 className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
                         {rfq.itemName} ({rfq.requestedQty.toLocaleString('vi-VN')} {rfq.unit})
                       </h4>
                     </div>
-                    <span
-                      className={`text-xs font-semibold ${
-                        rfq.threeWayStatus === 'matched'
-                          ? 'text-emerald-700 dark:text-emerald-400'
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => printPurchaseOrderDocument(rfq)}
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        <Printer className="h-3 w-3" />
+                        In PO
+                      </button>
+                      <span
+                        className={`text-xs font-semibold ${
+                          rfq.threeWayStatus === 'matched'
+                            ? 'text-emerald-700 dark:text-emerald-400'
                           : rfq.threeWayStatus === 'discrepancy'
                             ? 'text-rose-600 dark:text-rose-400'
                             : 'text-slate-600 dark:text-slate-400'
@@ -1340,7 +2035,8 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
                         : rfq.threeWayStatus === 'discrepancy'
                           ? 'Có chênh lệch'
                           : 'Chờ nhập kho & hóa đơn'}
-                    </span>
+                      </span>
+                    </div>
                   </div>
 
                   {/* Quote comparison */}
@@ -1385,7 +2081,7 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
                                       `/api/erp/rfqs/${rfq.id}`,
                                       'PATCH',
                                       { selectQuoteId: q.id },
-                                      `Đã chốt chọn ${q.vendorName} làm đơn mua hàng (PO).`
+                                      `Đã chốt PO ${q.vendorName} → Tự động thông báo Kho chờ nhập & ghi Công nợ Phải trả (TK 331).`
                                     )
                                   }
                                   className="rounded border border-slate-300 px-2 py-0.5 text-[11px] font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
@@ -1399,6 +2095,83 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
                       </tbody>
                     </table>
                   </div>
+
+                  {/* Inline Add Vendor Quote to RFQ */}
+                  {(() => {
+                    const qDraft = quoteDrafts[rfq.id] || {
+                      vendorName: '',
+                      unitPriceVnd: '',
+                      leadTimeDays: '3',
+                    };
+                    return (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-slate-200 bg-slate-50/60 p-2 dark:border-slate-800 dark:bg-slate-950/50">
+                        <input
+                          type="text"
+                          value={qDraft.vendorName}
+                          onChange={(e) =>
+                            setQuoteDrafts((p) => ({
+                              ...p,
+                              [rfq.id]: { ...qDraft, vendorName: e.target.value },
+                            }))
+                          }
+                          placeholder="Thêm NCC báo giá mới..."
+                          className="h-8 min-w-[150px] flex-1 rounded border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          value={qDraft.unitPriceVnd}
+                          onChange={(e) =>
+                            setQuoteDrafts((p) => ({
+                              ...p,
+                              [rfq.id]: { ...qDraft, unitPriceVnd: e.target.value },
+                            }))
+                          }
+                          placeholder="Đơn giá (đ)"
+                          className="h-8 w-28 rounded border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-900"
+                        />
+                        <input
+                          type="number"
+                          min={1}
+                          value={qDraft.leadTimeDays}
+                          onChange={(e) =>
+                            setQuoteDrafts((p) => ({
+                              ...p,
+                              [rfq.id]: { ...qDraft, leadTimeDays: e.target.value },
+                            }))
+                          }
+                          placeholder="Ngày giao"
+                          className="h-8 w-20 rounded border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-900"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy || !qDraft.vendorName.trim() || !(Number(qDraft.unitPriceVnd) > 0)}
+                          onClick={async () => {
+                            const ok = await runMutation(
+                              `/api/erp/rfqs/${rfq.id}/quotes`,
+                              'POST',
+                              {
+                                vendorName: qDraft.vendorName.trim(),
+                                unitPriceVnd: Number(qDraft.unitPriceVnd) || 0,
+                                leadTimeDays: Number(qDraft.leadTimeDays) || 3,
+                              },
+                              `Đã bổ sung báo giá của ${qDraft.vendorName.trim()} vào ${rfq.code}.`
+                            );
+                            if (ok) {
+                              setQuoteDrafts((p) => ({
+                                ...p,
+                                [rfq.id]: { vendorName: '', unitPriceVnd: '', leadTimeDays: '3' },
+                              }));
+                            }
+                          }}
+                          className="inline-flex h-8 items-center gap-1 rounded border border-slate-300 bg-white px-2.5 text-[11px] font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-45 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <Plus className="h-3 w-3" />
+                          Thêm báo giá
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                   {/* 3-Way Match inputs */}
                   <div className="mt-3 grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-4 dark:border-slate-800 dark:bg-slate-950">
@@ -1489,6 +2262,7 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
             })}
           </div>
         </div>
+        )}
       </div>
     );
   }
@@ -1500,28 +2274,41 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
     <div className="space-y-5">
       {renderNotice()}
 
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 dark:border-slate-800">
-        {[
-          { id: 'leaves', label: `Nghỉ phép & Duyệt đơn (${state.leaveRequests.length})` },
-          { id: 'contracts', label: `Hồ sơ & Hợp đồng (${state.employeeContracts.length})` },
-          { id: 'recruitment', label: `Tuyển dụng Kanban (${state.candidates.length})` },
-          { id: 'appraisals', label: `Đánh giá 360° (${state.appraisals.length})` },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setHrmTab(t.id as typeof hrmTab)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${
-              hrmTab === t.id
-                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
-            }`}
-          >
-            <Users className="h-3.5 w-3.5" />
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <CompactTabBar
+        variant="underline"
+        activeId={hrmTab}
+        onChange={setHrmTab}
+        items={[
+          {
+            id: 'leaves',
+            label: 'Nghỉ phép & Duyệt đơn',
+            shortLabel: 'Nghỉ phép',
+            count: state.leaveRequests.length,
+            icon: Users,
+          },
+          {
+            id: 'contracts',
+            label: 'Hồ sơ & Hợp đồng',
+            shortLabel: 'Hợp đồng',
+            count: state.employeeContracts.length,
+            icon: Users,
+          },
+          {
+            id: 'recruitment',
+            label: 'Tuyển dụng Kanban',
+            shortLabel: 'Tuyển dụng',
+            count: state.candidates.length,
+            icon: Users,
+          },
+          {
+            id: 'appraisals',
+            label: 'Đánh giá 360°',
+            shortLabel: 'Đánh giá',
+            count: state.appraisals.length,
+            icon: Users,
+          },
+        ]}
+      />
 
       {hrmTab === 'leaves' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">

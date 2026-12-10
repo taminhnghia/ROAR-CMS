@@ -16,6 +16,7 @@ import {
 import type { Language } from '../types';
 import { memberAuthFetch } from '../utils/memberAuth';
 import { OnboardingExcelPanel } from './OnboardingExcelPanel';
+import { CompactTabBar } from './ui/CompactTabBar';
 
 interface EnterpriseGrowthSuitePanelProps {
   lang: Language;
@@ -477,24 +478,18 @@ export const EnterpriseGrowthSuitePanel: React.FC<EnterpriseGrowthSuitePanelProp
         </div>
       </div>
 
-      {/* Horizontal Tab Bar */}
-      <div className="flex flex-wrap gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-3 print:hidden">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors ${
-              activeTab === tab.id
-                ? 'bg-slate-900 text-white dark:bg-blue-600'
-                : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-            }`}
-          >
-            {tab.icon}
-            <span>{tab.label}</span>
-          </button>
-        ))}
-      </div>
+      {/* Horizontal Single-Line Tab Bar */}
+      <CompactTabBar
+        variant="underline"
+        activeId={activeTab}
+        onChange={setActiveTab}
+        className="print:hidden"
+        items={tabs.map((tab) => ({
+          id: tab.id,
+          label: tab.label,
+          iconNode: tab.icon,
+        }))}
+      />
 
       {/* TAB 1: Onboarding & Excel Batch Import */}
       {activeTab === 'onboarding' && (

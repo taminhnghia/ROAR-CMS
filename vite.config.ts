@@ -126,6 +126,16 @@ export default defineConfig(() => {
     },
     optimizeDeps: {
       holdUntilCrawlEnd: false,
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'lucide-react',
+        'recharts',
+        'firebase/app',
+        'firebase/auth',
+        'firebase/firestore',
+      ],
     },
     server: {
       // Allow external preview & proxy hosts (e.g. Cloud Run, *.vercel.run)

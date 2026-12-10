@@ -166,6 +166,22 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["managerCanManageAccounts", "managerCanManagePermissions", "managerCanBackupRestore", "managerCanResetDemo", "managerCanViewReports", "managerCanApproveFinance", "adminEmails", "updatedBy", "updatedAt"]
+    },
+    "ErpStateShard": {
+      "title": "ErpStateShard",
+      "description": "Cloud-persisted ERP module shard using native Maps for durable Vercel Serverless continuity",
+      "type": "object",
+      "properties": {
+        "shardId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "revision": { "type": "integer" },
+        "payload": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shardId", "ownerId", "updatedBy", "updatedByName", "revision", "payload", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -204,6 +220,10 @@
     "/workspace_config/{configId}": {
       "schema": { "$ref": "#/entities/WorkspaceAdminPolicy" },
       "description": "Cloud-persisted admin delegation policy managed by super admins"
+    },
+    "/erp_shards/{shardId}": {
+      "schema": { "$ref": "#/entities/ErpStateShard" },
+      "description": "Cloud-persisted ERP operational data shards synced across serverless cold starts"
     }
   }
 }

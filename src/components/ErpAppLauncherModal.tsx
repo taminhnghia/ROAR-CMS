@@ -1,10 +1,54 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Award,
+  Banknote,
+  BarChart3,
+  Blocks,
+  BookOpen,
+  Briefcase,
+  Building2,
+  CalendarClock,
+  CalendarDays,
+  Car,
   Check,
+  ChefHat,
+  ClipboardList,
+  Clock,
+  Factory,
+  FileSignature,
+  FileSpreadsheet,
+  FolderOpen,
+  Gift,
+  Globe,
+  GraduationCap,
   Grid2x2,
+  Headphones,
+  Inbox,
+  Leaf,
+  Mail,
+  MessageSquare,
+  Package,
+  PhoneCall,
+  QrCode,
+  Receipt,
+  Repeat,
   RotateCcw,
+  Scale,
   Search,
   Settings2,
+  ShieldCheck,
+  ShoppingBag,
+  ShoppingCart,
+  Sparkles,
+  Stamp,
+  Store,
+  TrendingUp,
+  UserCheck,
+  Users,
+  UtensilsCrossed,
+  Video,
+  Warehouse,
+  Wrench,
   X,
 } from 'lucide-react';
 import type {
@@ -34,8 +78,10 @@ export interface ErpLauncherTarget {
 interface LauncherAppItem {
   id: string;
   label: string;
+  subtitle: string;
+  icon: React.ComponentType<{ className?: string }>;
+  iconColorClass: string;
   target: ErpLauncherTarget;
-  /** Optional toggle key matching ErpSubModuleId or module ID */
   toggleKey?: string;
 }
 
@@ -43,124 +89,458 @@ interface LauncherCategory {
   id: string;
   title: string;
   accentClass: string;
-  borderClass: string;
   apps: LauncherAppItem[];
 }
 
 const LAUNCHER_CATEGORIES: LauncherCategory[] = [
   {
     id: 'finance',
-    title: 'TÀI CHÍNH',
+    title: 'Tài chính & Ký số',
     accentClass: 'text-teal-700 dark:text-teal-400',
-    borderClass: 'border-teal-500/40',
     apps: [
-      { id: 'gl_accounting', label: 'Kế toán', target: { tab: 'erp', erpSubModule: 'accounting_gl' }, toggleKey: 'accounting_gl' },
-      { id: 'invoices', label: 'Hóa đơn', target: { tab: 'orders' } },
-      { id: 'expenses_budget', label: 'Chi phí & Ngân sách', target: { tab: 'erp', erpSubModule: 'timesheet_budget' }, toggleKey: 'timesheet_budget' },
-      { id: 'esign', label: 'Ký tên điện tử', target: { tab: 'operations' } },
-      { id: 'pnl_sheet', label: 'Bảng tính & Lãi lỗ', target: { tab: 'reports' } },
-      { id: 'esg_audit', label: 'Kiểm soát & Audit', target: { tab: 'settings' } },
+      {
+        id: 'cash_treasury',
+        label: 'Két tiền mặt & Nộp tiền',
+        subtitle: 'Thu chi két cửa hàng, chốt ca kiểm đếm & nộp tiền về Tổng Cty',
+        icon: Banknote,
+        iconColorClass: 'text-emerald-600 dark:text-emerald-400',
+        target: { tab: 'erp', erpSubModule: 'cash_treasury' },
+        toggleKey: 'cash_treasury',
+      },
+      {
+        id: 'chain_finance',
+        label: 'P&L Chuỗi, TSCĐ & Đối soát',
+        subtitle: 'Lãi/Lỗ từng chi nhánh, Min/Max tái đặt hàng, Khấu hao 211/214 & Tự động hóa',
+        icon: BarChart3,
+        iconColorClass: 'text-indigo-600 dark:text-indigo-400',
+        target: { tab: 'erp', erpSubModule: 'chain_finance' },
+        toggleKey: 'chain_finance',
+      },
+      {
+        id: 'power_governance',
+        label: 'Nhập Excel, POS Offline & Khóa sổ',
+        subtitle: 'Import Excel hàng loạt, Hàng đợi POS Ngoại tuyến, Phân quyền Chi nhánh & Khóa kỳ',
+        icon: ShieldCheck,
+        iconColorClass: 'text-slate-700 dark:text-slate-300',
+        target: { tab: 'erp', erpSubModule: 'power_governance' },
+        toggleKey: 'power_governance',
+      },
+      {
+        id: 'gl_accounting',
+        label: 'Kế toán Tổng hợp',
+        subtitle: 'Sổ cái bút toán kép TT200/TT133',
+        icon: Scale,
+        iconColorClass: 'text-teal-600 dark:text-teal-400',
+        target: { tab: 'erp', erpSubModule: 'accounting_gl' },
+        toggleKey: 'accounting_gl',
+      },
+      {
+        id: 'invoices',
+        label: 'Hóa đơn & Thu chi',
+        subtitle: 'Tạo hóa đơn & đối soát thanh toán',
+        icon: Receipt,
+        iconColorClass: 'text-emerald-600 dark:text-emerald-400',
+        target: { tab: 'orders' },
+      },
+      {
+        id: 'approvals',
+        label: 'Phê duyệt',
+        subtitle: 'Trình duyệt chi phí, mua sắm 1–2 cấp',
+        icon: Stamp,
+        iconColorClass: 'text-amber-600 dark:text-amber-400',
+        target: { tab: 'erp', erpSubModule: 'approvals' },
+        toggleKey: 'approvals',
+      },
+      {
+        id: 'esign',
+        label: 'Ký tên điện tử',
+        subtitle: 'Ký tay cảm ứng & xác thực SHA-256',
+        icon: FileSignature,
+        iconColorClass: 'text-sky-600 dark:text-sky-400',
+        target: { tab: 'erp', erpSubModule: 'esign' },
+        toggleKey: 'esign',
+      },
+      {
+        id: 'spreadsheet',
+        label: 'Bảng tính tương tác',
+        subtitle: 'Dự toán số liệu trực tiếp & xuất Excel',
+        icon: FileSpreadsheet,
+        iconColorClass: 'text-emerald-700 dark:text-emerald-400',
+        target: { tab: 'erp', erpSubModule: 'docs_sheets_esg' },
+        toggleKey: 'docs_sheets_esg',
+      },
+      {
+        id: 'esg',
+        label: 'Phát triển bền vững ESG',
+        subtitle: 'Theo dõi chỉ số Môi trường – Xã hội – Quản trị',
+        icon: Leaf,
+        iconColorClass: 'text-green-600 dark:text-green-400',
+        target: { tab: 'erp', erpSubModule: 'docs_sheets_esg' },
+        toggleKey: 'docs_sheets_esg',
+      },
     ],
   },
   {
     id: 'sales',
-    title: 'BÁN HÀNG',
+    title: 'Bán hàng & POS',
     accentClass: 'text-rose-600 dark:text-rose-400',
-    borderClass: 'border-rose-500/40',
     apps: [
-      { id: 'crm_leads', label: 'CRM', target: { tab: 'leads' } },
-      { id: 'sales_orders', label: 'Bán hàng & Báo giá', target: { tab: 'orders' } },
-      { id: 'subscriptions', label: 'Đăng ký định kỳ', target: { tab: 'operations' } },
-      { id: 'pos_retail', label: 'POS Cửa hàng', target: { tab: 'pos' } },
-      { id: 'pos_restaurant', label: 'POS Nhà hàng', target: { tab: 'erp', erpSubModule: 'pos_restaurant' }, toggleKey: 'pos_restaurant' },
-      { id: 'rental', label: 'Cho thuê', target: { tab: 'erp', erpSubModule: 'rental' }, toggleKey: 'rental' },
-    ],
-  },
-  {
-    id: 'web',
-    title: 'TRANG WEB',
-    accentClass: 'text-sky-700 dark:text-sky-400',
-    borderClass: 'border-sky-500/40',
-    apps: [
-      { id: 'web_builder', label: 'Cổng B2B & Deal Room', target: { tab: 'operations' } },
-      { id: 'ecommerce', label: 'Thương mại điện tử', target: { tab: 'orders' } },
-      { id: 'events', label: 'Sự kiện', target: { tab: 'erp', erpSubModule: 'events_surveys' }, toggleKey: 'events_surveys' },
-      { id: 'sales_docs', label: 'Tài liệu & Catalogue', target: { tab: 'operations' } },
-      { id: 'elearning', label: 'Học trực tuyến (LMS)', target: { tab: 'erp', erpSubModule: 'knowledge_lms' }, toggleKey: 'knowledge_lms' },
-      { id: 'community_discuss', label: 'Diễn đàn nội bộ', target: { tab: 'erp', erpSubModule: 'discuss' }, toggleKey: 'discuss' },
+      {
+        id: 'crm_leads',
+        label: 'CRM Khách hàng',
+        subtitle: 'Theo dõi cơ hội & chăm sóc đại lý',
+        icon: TrendingUp,
+        iconColorClass: 'text-rose-600 dark:text-rose-400',
+        target: { tab: 'leads' },
+      },
+      {
+        id: 'sales_fmcg_so',
+        label: 'Bán hàng FMCG & Đơn SO',
+        subtitle: 'Đơn sỉ GT/MT/F&B, tự tạo Công nợ 131 & Phiếu xuất kho',
+        icon: ShoppingCart,
+        iconColorClass: 'text-orange-600 dark:text-orange-400',
+        target: { tab: 'erp', erpSubModule: 'sales_fmcg' },
+        toggleKey: 'sales_fmcg',
+      },
+      {
+        id: 'sales_orders',
+        label: 'Đơn hàng CRM & Giao vận',
+        subtitle: 'Quản lý đơn hàng bán lẻ & giao hàng',
+        icon: Receipt,
+        iconColorClass: 'text-rose-500 dark:text-rose-400',
+        target: { tab: 'orders' },
+      },
+      {
+        id: 'pos_retail',
+        label: 'POS Cửa hàng',
+        subtitle: 'Bán lẻ tại quầy, in hóa đơn & VietQR',
+        icon: Store,
+        iconColorClass: 'text-pink-600 dark:text-pink-400',
+        target: { tab: 'pos' },
+      },
+      {
+        id: 'retail_loyalty',
+        label: 'POS Mã vạch, Loyalty & KM',
+        subtitle: 'Quét mã vạch, Đổi/Trả hàng, Tích điểm, Gift Card 3387 & Happy Hour',
+        icon: Award,
+        iconColorClass: 'text-amber-600 dark:text-amber-400',
+        target: { tab: 'erp', erpSubModule: 'retail_loyalty' },
+        toggleKey: 'retail_loyalty',
+      },
+      {
+        id: 'chain_ops',
+        label: 'Bếp KDS, Food Cost & Điều chuyển',
+        subtitle: 'Màn hình Bếp/Bar tách bill, Định lượng BoM, Điều chuyển Kho & Hủy hàng',
+        icon: ChefHat,
+        iconColorClass: 'text-orange-600 dark:text-orange-400',
+        target: { tab: 'erp', erpSubModule: 'chain_ops' },
+        toggleKey: 'chain_ops',
+      },
+      {
+        id: 'omnichannel_tax',
+        label: 'QR Đặt món, Sàn Giao hàng & VAT',
+        subtitle: 'Menu QR tại bàn đẩy KDS, Gom đơn Grab/Shopee/Be & Hóa đơn Điện tử VAT',
+        icon: QrCode,
+        iconColorClass: 'text-emerald-600 dark:text-emerald-400',
+        target: { tab: 'erp', erpSubModule: 'omnichannel_tax' },
+        toggleKey: 'omnichannel_tax',
+      },
+      {
+        id: 'store_ops',
+        label: 'Kiểm kê Kho, Tem Mã vạch & SOP',
+        subtitle: 'Kiểm kê cân bằng 1381/3381, In tem mã vạch/cận date/tem ly & Checklist ATTP',
+        icon: ClipboardList,
+        iconColorClass: 'text-teal-600 dark:text-teal-400',
+        target: { tab: 'erp', erpSubModule: 'store_ops' },
+        toggleKey: 'store_ops',
+      },
+      {
+        id: 'dms_franchise',
+        label: 'Tuyến Sales DMS & Nhượng quyền',
+        subtitle: 'Tuyến thị trường T2–T7 lên đơn SO, Khóa hạn mức nợ, Royalty & Thưởng Rebate',
+        icon: Building2,
+        iconColorClass: 'text-sky-600 dark:text-sky-400',
+        target: { tab: 'erp', erpSubModule: 'dms_franchise' },
+        toggleKey: 'dms_franchise',
+      },
+      {
+        id: 'pos_restaurant',
+        label: 'POS Nhà hàng / F&B',
+        subtitle: 'Sơ đồ bàn, phiếu bếp & tách/gộp bàn',
+        icon: UtensilsCrossed,
+        iconColorClass: 'text-amber-600 dark:text-amber-400',
+        target: { tab: 'erp', erpSubModule: 'pos_restaurant' },
+        toggleKey: 'pos_restaurant',
+      },
+      {
+        id: 'subscriptions',
+        label: 'Đăng ký định kỳ',
+        subtitle: 'Quản lý hợp đồng & gia hạn định kỳ',
+        icon: Repeat,
+        iconColorClass: 'text-violet-600 dark:text-violet-400',
+        target: { tab: 'operations' },
+      },
+      {
+        id: 'rental',
+        label: 'Cho thuê tài sản',
+        subtitle: 'Lịch thuê chống trùng ngày & tiền cọc',
+        icon: CalendarClock,
+        iconColorClass: 'text-indigo-600 dark:text-indigo-400',
+        target: { tab: 'erp', erpSubModule: 'rental' },
+        toggleKey: 'rental',
+      },
     ],
   },
   {
     id: 'supply_chain',
-    title: 'CHUỖI CUNG ỨNG',
+    title: 'Chuỗi cung ứng & Sản xuất',
     accentClass: 'text-indigo-700 dark:text-indigo-400',
-    borderClass: 'border-indigo-500/40',
     apps: [
-      { id: 'inventory', label: 'Tồn kho & Đa kho', target: { tab: 'inventory' } },
-      { id: 'mrp', label: 'Sản xuất (MRP / BoM)', target: { tab: 'erp', erpSubModule: 'mrp_qc' }, toggleKey: 'mrp_qc' },
-      { id: 'maintenance', label: 'Bảo dưỡng thiết bị', target: { tab: 'erp', erpSubModule: 'fleet' }, toggleKey: 'fleet' },
-      { id: 'plm', label: 'Định mức & PLM', target: { tab: 'erp', erpSubModule: 'mrp_qc' }, toggleKey: 'mrp_qc' },
-      { id: 'qc', label: 'Chất lượng (QC)', target: { tab: 'erp', erpSubModule: 'mrp_qc' }, toggleKey: 'mrp_qc' },
-      { id: 'procurement', label: 'Mua hàng & RFQ', target: { tab: 'erp', erpSubModule: 'procurement_rfq' }, toggleKey: 'procurement_rfq' },
+      {
+        id: 'warehouse_wms',
+        label: 'Kho vận WMS, HSD & XNT',
+        subtitle: 'Thông báo Nhập PO/Xuất SO, FEFO, cận date & Xuất-Nhập-Tồn',
+        icon: Warehouse,
+        iconColorClass: 'text-indigo-600 dark:text-indigo-400',
+        target: { tab: 'erp', erpSubModule: 'warehouse_wms' },
+        toggleKey: 'warehouse_wms',
+      },
+      {
+        id: 'inventory',
+        label: 'Danh mục Hàng & Mã vạch',
+        subtitle: 'Quản lý sản phẩm, giá niêm yết & quét mã vạch',
+        icon: Package,
+        iconColorClass: 'text-slate-600 dark:text-slate-400',
+        target: { tab: 'inventory' },
+      },
+      {
+        id: 'mrp',
+        label: 'Sản xuất (MRP / BoM)',
+        subtitle: 'Định mức vật tư & lệnh sản xuất',
+        icon: Factory,
+        iconColorClass: 'text-blue-600 dark:text-blue-400',
+        target: { tab: 'erp', erpSubModule: 'mrp_qc' },
+        toggleKey: 'mrp_qc',
+      },
+      {
+        id: 'procurement',
+        label: 'Mua hàng & RFQ',
+        subtitle: 'So sánh báo giá & đối khớp 3 chiều',
+        icon: ShoppingBag,
+        iconColorClass: 'text-cyan-600 dark:text-cyan-400',
+        target: { tab: 'erp', erpSubModule: 'procurement_rfq' },
+        toggleKey: 'procurement_rfq',
+      },
+      {
+        id: 'maintenance',
+        label: 'Bảo dưỡng Thiết bị',
+        subtitle: 'Theo dõi máy móc & bảo trì định kỳ',
+        icon: Wrench,
+        iconColorClass: 'text-amber-600 dark:text-amber-400',
+        target: { tab: 'erp', erpSubModule: 'maintenance' },
+        toggleKey: 'maintenance',
+      },
+      {
+        id: 'qc',
+        label: 'Kiểm soát Chất lượng',
+        subtitle: 'Phiếu QC đầu vào & thành phẩm',
+        icon: ShieldCheck,
+        iconColorClass: 'text-emerald-600 dark:text-emerald-400',
+        target: { tab: 'erp', erpSubModule: 'mrp_qc' },
+        toggleKey: 'mrp_qc',
+      },
+      {
+        id: 'iot_barcode',
+        label: 'Quét mã vạch / QR',
+        subtitle: 'Nhập xuất kho & kiểm kê nhanh',
+        icon: QrCode,
+        iconColorClass: 'text-slate-600 dark:text-slate-400',
+        target: { tab: 'inventory' },
+      },
     ],
   },
   {
     id: 'hr',
-    title: 'NHÂN SỰ',
+    title: 'Nhân sự & Đội ngũ',
     accentClass: 'text-slate-700 dark:text-slate-300',
-    borderClass: 'border-slate-500/40',
     apps: [
-      { id: 'employees', label: 'Nhân viên & Hợp đồng', target: { tab: 'erp', erpSubModule: 'hrm_suite' }, toggleKey: 'hrm_suite' },
-      { id: 'payroll', label: 'Bảng lương & Hoa hồng', target: { tab: 'operations' } },
-      { id: 'recruitment', label: 'Tuyển dụng', target: { tab: 'erp', erpSubModule: 'hrm_suite' }, toggleKey: 'hrm_suite' },
-      { id: 'time_off', label: 'Ngày nghỉ phép', target: { tab: 'erp', erpSubModule: 'hrm_suite' }, toggleKey: 'hrm_suite' },
-      { id: 'appraisal', label: 'Đánh giá 360°', target: { tab: 'erp', erpSubModule: 'hrm_suite' }, toggleKey: 'hrm_suite' },
-      { id: 'fleet', label: 'Đội xe (Fleet)', target: { tab: 'erp', erpSubModule: 'fleet' }, toggleKey: 'fleet' },
+      {
+        id: 'employees',
+        label: 'Nhân viên & Hợp đồng',
+        subtitle: 'Hồ sơ nhân sự, hợp đồng & đánh giá 360°',
+        icon: Users,
+        iconColorClass: 'text-sky-600 dark:text-sky-400',
+        target: { tab: 'erp', erpSubModule: 'hrm_suite' },
+        toggleKey: 'hrm_suite',
+      },
+      {
+        id: 'payroll',
+        label: 'Bảng lương & Hoa hồng',
+        subtitle: 'Tính lương, thưởng KPI & chiết khấu',
+        icon: Briefcase,
+        iconColorClass: 'text-emerald-600 dark:text-emerald-400',
+        target: { tab: 'operations' },
+      },
+      {
+        id: 'planning',
+        label: 'Kế hoạch Ca làm việc',
+        subtitle: 'Xếp ca chống trùng & xuất bản lịch',
+        icon: UserCheck,
+        iconColorClass: 'text-indigo-600 dark:text-indigo-400',
+        target: { tab: 'erp', erpSubModule: 'planning_referrals' },
+        toggleKey: 'planning_referrals',
+      },
+      {
+        id: 'referrals',
+        label: 'Giới thiệu Tuyển dụng',
+        subtitle: 'Cộng điểm thưởng khi giới thiệu ứng viên',
+        icon: Gift,
+        iconColorClass: 'text-rose-600 dark:text-rose-400',
+        target: { tab: 'erp', erpSubModule: 'planning_referrals' },
+        toggleKey: 'planning_referrals',
+      },
+      {
+        id: 'fleet',
+        label: 'Quản lý Đội xe',
+        subtitle: 'Biển số, đăng kiểm, bảo hiểm & xăng dầu',
+        icon: Car,
+        iconColorClass: 'text-slate-600 dark:text-slate-400',
+        target: { tab: 'erp', erpSubModule: 'fleet' },
+        toggleKey: 'fleet',
+      },
+      {
+        id: 'elearning',
+        label: 'Đào tạo Trực tuyến (LMS)',
+        subtitle: 'Khóa học nội bộ & chấm điểm trắc nghiệm',
+        icon: GraduationCap,
+        iconColorClass: 'text-violet-600 dark:text-violet-400',
+        target: { tab: 'erp', erpSubModule: 'knowledge_lms' },
+        toggleKey: 'knowledge_lms',
+      },
     ],
   },
   {
-    id: 'marketing',
-    title: 'MARKETING',
-    accentClass: 'text-orange-600 dark:text-orange-400',
-    borderClass: 'border-orange-500/40',
-    apps: [
-      { id: 'social_mkt', label: 'Marketing trên MXH', target: { tab: 'automation' } },
-      { id: 'email_mkt', label: 'Marketing qua Email', target: { tab: 'automation' } },
-      { id: 'sms_zns', label: 'Zalo OA / SMS', target: { tab: 'inbox' } },
-      { id: 'mkt_auto', label: 'Tự động hóa Marketing', target: { tab: 'automation' } },
-      { id: 'omnichannel', label: 'Hộp thư Đa kênh', target: { tab: 'inbox' } },
-      { id: 'surveys', label: 'Khảo sát', target: { tab: 'erp', erpSubModule: 'events_surveys' }, toggleKey: 'events_surveys' },
-    ],
-  },
-  {
-    id: 'services',
-    title: 'DỊCH VỤ',
-    accentClass: 'text-amber-700 dark:text-amber-400',
-    borderClass: 'border-amber-500/40',
-    apps: [
-      { id: 'projects', label: 'Dự án & Công việc', target: { tab: 'tasks' } },
-      { id: 'timesheets', label: 'Bảng chấm công dự án', target: { tab: 'erp', erpSubModule: 'timesheet_budget' }, toggleKey: 'timesheet_budget' },
-      { id: 'planning', label: 'Kế hoạch & Mục tiêu', target: { tab: 'dashboard' } },
-      { id: 'appointments', label: 'Lịch hẹn & Nhắc việc', target: { tab: 'tasks' } },
-      { id: 'live_chat', label: 'Trò chuyện trực tiếp', target: { tab: 'inbox' } },
-      { id: 'helpdesk', label: 'Hỗ trợ & Bảo hành', target: { tab: 'operations' } },
-    ],
-  },
-  {
-    id: 'productivity',
-    title: 'NĂNG SUẤT',
+    id: 'collab_productivity',
+    title: 'Cộng tác, Họp Video & Studio',
     accentClass: 'text-purple-700 dark:text-purple-400',
-    borderClass: 'border-purple-500/40',
     apps: [
-      { id: 'ai_copilot', label: 'Trợ lý Phân tích AI', target: { tab: 'reports' } },
-      { id: 'discuss', label: 'Thảo luận nội bộ', target: { tab: 'erp', erpSubModule: 'discuss' }, toggleKey: 'discuss' },
-      { id: 'call_center', label: 'Tổng đài & SĐT khách', target: { tab: 'leads' } },
-      { id: 'iot_barcode', label: 'Quét mã vạch / QR', target: { tab: 'inventory' } },
-      { id: 'documents', label: 'Tài liệu bán hàng', target: { tab: 'operations' } },
-      { id: 'knowledge', label: 'Kiến thức (Wiki)', target: { tab: 'erp', erpSubModule: 'knowledge_lms' }, toggleKey: 'knowledge_lms' },
+      {
+        id: 'discuss_meet',
+        label: 'Thảo luận & Họp Video',
+        subtitle: 'Chat phòng ban, gọi thoại & họp Video nhóm',
+        icon: Video,
+        iconColorClass: 'text-emerald-600 dark:text-emerald-400',
+        target: { tab: 'erp', erpSubModule: 'discuss' },
+        toggleKey: 'discuss',
+      },
+      {
+        id: 'studio',
+        label: 'KOVA Studio',
+        subtitle: 'Tự thiết kế ứng dụng & biểu mẫu không cần code',
+        icon: Blocks,
+        iconColorClass: 'text-purple-600 dark:text-purple-400',
+        target: { tab: 'erp', erpSubModule: 'studio' },
+        toggleKey: 'studio',
+      },
+      {
+        id: 'workspace_docs',
+        label: 'Kho Tài liệu Không gian số',
+        subtitle: 'Lưu trữ tập trung theo thư mục phòng ban',
+        icon: FolderOpen,
+        iconColorClass: 'text-amber-600 dark:text-amber-400',
+        target: { tab: 'erp', erpSubModule: 'docs_sheets_esg' },
+        toggleKey: 'docs_sheets_esg',
+      },
+      {
+        id: 'knowledge',
+        label: 'Kho Kiến thức (Wiki)',
+        subtitle: 'Quy trình SOP & hướng dẫn vận hành',
+        icon: BookOpen,
+        iconColorClass: 'text-blue-600 dark:text-blue-400',
+        target: { tab: 'erp', erpSubModule: 'knowledge_lms' },
+        toggleKey: 'knowledge_lms',
+      },
+      {
+        id: 'timesheets',
+        label: 'Timesheet & Ngân sách',
+        subtitle: 'Chấm công giờ dự án & kiểm soát ngân sách',
+        icon: Clock,
+        iconColorClass: 'text-cyan-600 dark:text-cyan-400',
+        target: { tab: 'erp', erpSubModule: 'timesheet_budget' },
+        toggleKey: 'timesheet_budget',
+      },
+      {
+        id: 'projects',
+        label: 'Dự án & Công việc',
+        subtitle: 'Quản lý đầu việc, lịch hẹn & tiến độ',
+        icon: ClipboardList,
+        iconColorClass: 'text-slate-600 dark:text-slate-400',
+        target: { tab: 'tasks' },
+      },
+    ],
+  },
+  {
+    id: 'marketing_web',
+    title: 'Marketing, Đa kênh & Sự kiện',
+    accentClass: 'text-orange-600 dark:text-orange-400',
+    apps: [
+      {
+        id: 'omnichannel',
+        label: 'Hộp thư Đa kênh',
+        subtitle: 'Zalo, Facebook, SMS & khách hàng tập trung',
+        icon: Inbox,
+        iconColorClass: 'text-sky-600 dark:text-sky-400',
+        target: { tab: 'inbox' },
+      },
+      {
+        id: 'mkt_auto',
+        label: 'Tự động hóa Marketing',
+        subtitle: 'Kịch bản chăm sóc, email & chiến dịch MXH',
+        icon: Mail,
+        iconColorClass: 'text-orange-600 dark:text-orange-400',
+        target: { tab: 'automation' },
+      },
+      {
+        id: 'events',
+        label: 'Sự kiện & Check-in QR',
+        subtitle: 'Đăng ký khách mời & quét vé 1 chạm',
+        icon: CalendarDays,
+        iconColorClass: 'text-rose-600 dark:text-rose-400',
+        target: { tab: 'erp', erpSubModule: 'events_surveys' },
+        toggleKey: 'events_surveys',
+      },
+      {
+        id: 'surveys',
+        label: 'Khảo sát Khách hàng',
+        subtitle: 'Thu thập ý kiến đại lý & thống kê tỷ lệ',
+        icon: MessageSquare,
+        iconColorClass: 'text-teal-600 dark:text-teal-400',
+        target: { tab: 'erp', erpSubModule: 'events_surveys' },
+        toggleKey: 'events_surveys',
+      },
+      {
+        id: 'b2b_portal',
+        label: 'Cổng B2B & POSM',
+        subtitle: 'Catalogue, Spec Sheet & cổng đặt sỉ đại lý',
+        icon: Globe,
+        iconColorClass: 'text-indigo-600 dark:text-indigo-400',
+        target: { tab: 'operations' },
+      },
+      {
+        id: 'helpdesk',
+        label: 'Hỗ trợ & Báo cáo Lãi lỗ',
+        subtitle: 'Bảo hành, phân tích doanh thu & AI báo cáo',
+        icon: BarChart3,
+        iconColorClass: 'text-violet-600 dark:text-violet-400',
+        target: { tab: 'reports' },
+      },
     ],
   },
 ];
+
+// Keep unused icons cleanly referenced if needed by extra shortcuts
+const _extraIcons = { Building2, Headphones, PhoneCall, Sparkles };
+void _extraIcons;
 
 const PRESET_DEFINITIONS: Array<{
   id: ErpIndustryPreset;
@@ -170,46 +550,62 @@ const PRESET_DEFINITIONS: Array<{
 }> = [
   {
     id: 'all',
-    label: 'Toàn diện (Đầy đủ 11 phân hệ)',
-    desc: 'Bật toàn bộ phân hệ quản trị ERP Doanh nghiệp.',
+    label: 'Toàn diện (Đầy đủ 23 phân hệ)',
+    desc: 'Bật toàn bộ hệ sinh thái ERP FMCG, Chuỗi bán lẻ/F&B, KDS, Loyalty, P&L Chi nhánh, Két tiền & Studio.',
     disabledModules: [],
   },
   {
     id: 'retail_pos',
-    label: 'Bán lẻ & Đại lý',
-    desc: 'Tập trung Kế toán, Mua hàng, Nhân sự, Thảo luận, Wiki & Khảo sát.',
-    disabledModules: ['mrp_qc', 'pos_restaurant', 'rental', 'timesheet_budget'],
+    label: 'Bán lẻ & Chuỗi FMCG',
+    desc: 'Ưu tiên Bán hàng SO, POS Bán lẻ/Loyalty, Kho WMS/HSD, Két tiền, P&L Chuỗi & Kế toán 131/331.',
+    disabledModules: ['mrp_qc', 'pos_restaurant', 'rental', 'timesheet_budget', 'maintenance'],
   },
   {
     id: 'manufacturing',
     label: 'Sản xuất & Phân phối',
-    desc: 'Ưu tiên MRP/BoM/QC, Kế toán kép, Mua hàng RFQ, Đội xe & Nhân sự.',
+    desc: 'Ưu tiên MRP/QC, Kho WMS FEFO, Bán hàng SO, Kế toán kép, Mua hàng PO & Đội xe.',
     disabledModules: ['pos_restaurant', 'rental'],
   },
   {
     id: 'fnb_restaurant',
-    label: 'Nhà hàng / Quán Café (F&B)',
-    desc: 'Tối ưu POS Nhà hàng, Mua hàng nguyên liệu, Kế toán, Nhân sự & Đào tạo.',
+    label: 'Chuỗi Nhà hàng / Café (F&B)',
+    desc: 'Tối ưu Bếp KDS/Food Cost, POS F&B, Loyalty/Voucher, Điều chuyển Kho, Két tiền & P&L Chuỗi.',
     disabledModules: ['rental', 'fleet', 'timesheet_budget'],
   },
   {
     id: 'service_agency',
     label: 'Dịch vụ & Dự án',
-    desc: 'Tập trung Timesheet & Ngân sách, Cho thuê, Kế toán, Sự kiện & Wiki.',
-    disabledModules: ['mrp_qc', 'pos_restaurant'],
+    desc: 'Tập trung Timesheet, Phê duyệt, Ký số, Studio, Sự kiện & Thảo luận Video.',
+    disabledModules: ['mrp_qc', 'pos_restaurant', 'maintenance', 'warehouse_wms', 'chain_ops'],
   },
 ];
 
 const ERP_MODULE_LABELS: Record<ErpSubModuleId, string> = {
+  cash_treasury: 'Két tiền mặt, Quỹ Thu Chi, Chốt ca & Nộp tiền Chuỗi',
+  chain_ops: 'Vận hành Chuỗi F&B: Bếp KDS, Food Cost %, Điều chuyển & Hủy hàng',
+  retail_loyalty: 'POS Bán lẻ Mã vạch, Đổi/Trả hàng, Loyalty & Khuyến mãi',
+  chain_finance: 'P&L theo Chi nhánh, Tái đặt hàng Min/Max, TSCĐ 211/214 & Đối soát',
+  store_ops: 'Kiểm kê Kho thực tế (Cycle Count), In Tem Mã vạch/Ly & Checklist SOP ATTP',
+  omnichannel_tax: 'Đặt món QR tại bàn, Trung tâm Đơn Giao hàng & Hóa đơn Điện tử VAT (1331/3331)',
+  dms_franchise: 'Tuyến Bán hàng FMCG (DMS), Nhượng quyền, Khóa Hạn mức Nợ & Royalty/Rebate',
+  power_governance: 'Nhập Excel Hàng loạt, POS Ngoại tuyến, Phân quyền Chi nhánh & Khóa sổ Kỳ',
+  sales_fmcg: 'Bán hàng FMCG & Đơn SO (Tự đẩy Công nợ 131 & Kho)',
+  warehouse_wms: 'Kho vận WMS đa chi nhánh, Lô/HSD FEFO & Báo cáo XNT',
+  accounting_gl: 'Kế toán Bút toán kép & Công nợ 131 / 331',
+  procurement_rfq: 'Mua hàng RFQ & PO (Tự báo Kho nhập & Công nợ 331)',
+  approvals: 'Phê duyệt đa cấp (Chi phí, Mua sắm, Hợp đồng)',
+  esign: 'Ký tên điện tử (Chữ ký tay & SHA-256)',
+  discuss: 'Thảo luận nội bộ & Họp Video trực tuyến',
   mrp_qc: 'Sản xuất (MRP / BoM) & Chất lượng (QC)',
-  accounting_gl: 'Kế toán Tổng hợp Bút toán kép',
-  procurement_rfq: 'Mua hàng Nâng cao (RFQ & Đối khớp 3 chiều)',
   hrm_suite: 'Nhân sự Toàn diện (HRM)',
-  pos_restaurant: 'POS Nhà hàng / F&B',
+  maintenance: 'Bảo dưỡng Thiết bị & Máy móc',
+  planning_referrals: 'Kế hoạch Ca làm & Giới thiệu Tuyển dụng',
+  docs_sheets_esg: 'Tài liệu, Bảng tính Tương tác & ESG',
+  studio: 'KOVA Studio (Tự thiết kế Biểu mẫu)',
+  pos_restaurant: 'POS Nhà hàng / F&B (Tự trừ kho nguyên liệu FEFO)',
   rental: 'Quản lý Cho thuê (Rental)',
   fleet: 'Quản lý Đội xe (Fleet)',
   timesheet_budget: 'Timesheet Dự án & Ngân sách',
-  discuss: 'Thảo luận nội bộ (Discuss)',
   knowledge_lms: 'Kho Kiến thức (Wiki) & Đào tạo (LMS)',
   events_surveys: 'Sự kiện (Events) & Khảo sát',
 };
@@ -295,38 +691,58 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-6"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-6"
       role="dialog"
       aria-modal="true"
-      aria-label="Danh mục Ứng dụng ERP KOVA"
+      aria-label="Kho Ứng dụng KOVA ERP"
+      onClick={onClose}
     >
-      <div className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
+      <div
+        className="flex max-h-[92dvh] sm:max-h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950 pb-safe sm:pb-0"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Mobile grab handle */}
+        <div className="sm:hidden pt-2.5 pb-1 flex justify-center">
+          <div className="h-1.5 w-10 rounded-full bg-slate-300 dark:bg-slate-700" />
+        </div>
+
         {/* Top bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
-              <Grid2x2 className="h-4 w-4" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 border-b border-slate-200 px-4 sm:px-5 py-3 sm:py-4 dark:border-slate-800">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
+                <Grid2x2 className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 truncate">
+                  Kho Ứng dụng KOVA ERP
+                </h2>
+                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
+                  6 nhóm nghiệp vụ · 42 ứng dụng đồng bộ
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Hệ sinh thái Ứng dụng KOVA ERP
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                8 nhóm nghiệp vụ · 48 điểm truy cập · Chọn ứng dụng để mở trực tiếp
-              </p>
-            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="sm:hidden inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-100 dark:border-slate-800 dark:text-slate-400"
+              aria-label="Đóng kho ứng dụng"
+            >
+              <X className="h-4.5 w-4.5" />
+            </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             {!manageMode && (
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+              <div className="relative flex-1 sm:flex-initial">
+                <Search className="pointer-events-none absolute left-3 sm:left-2.5 top-1/2 -translate-y-1/2 h-4 sm:h-3.5 w-4 sm:w-3.5 text-slate-400" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Tìm nhanh ứng dụng..."
-                  className="h-8.5 w-52 rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="h-10 sm:h-8.5 w-full sm:w-52 rounded-xl sm:rounded-lg border border-slate-200 bg-slate-50 pl-9 sm:pl-8 pr-3 text-sm sm:text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 />
               </div>
             )}
@@ -335,18 +751,18 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
               <button
                 type="button"
                 onClick={() => (manageMode ? setManageMode(false) : openManageMode())}
-                className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                className="inline-flex h-10 sm:h-8.5 items-center gap-1.5 rounded-xl sm:rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 <Settings2 className="h-3.5 w-3.5" />
-                {manageMode ? 'Quay lại Danh mục' : 'Bật/Tắt Phân hệ'}
+                <span>{manageMode ? 'Kho ứng dụng' : 'Bật/Tắt'}</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex h-8.5 w-8.5 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
-              aria-label="Đóng danh mục ứng dụng"
+              className="hidden sm:inline-flex h-8.5 w-8.5 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:border-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+              aria-label="Đóng kho ứng dụng"
             >
               <X className="h-4 w-4" />
             </button>
@@ -354,13 +770,13 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
         </div>
 
         {feedback && (
-          <div className="border-b border-slate-200 bg-slate-50 px-5 py-2 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+          <div className="border-b border-slate-200 bg-slate-50 px-4 sm:px-5 py-2 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
             {feedback}
           </div>
         )}
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
           {manageMode ? (
             <div className="space-y-6">
               <div>
@@ -403,7 +819,7 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
               <div>
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Tùy chỉnh chi tiết 11 phân hệ ERP mở rộng
+                    Tùy chỉnh chi tiết 23 phân hệ ERP mở rộng
                   </h3>
                   <button
                     type="button"
@@ -466,56 +882,67 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-x-8 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-6">
               {LAUNCHER_CATEGORIES.map((cat) => {
                 const visibleApps = cat.apps.filter((app) => {
-                  if (q && !app.label.toLowerCase().includes(q) && !cat.title.toLowerCase().includes(q)) {
-                    return false;
-                  }
-                  return true;
+                  if (!q) return true;
+                  return (
+                    app.label.toLowerCase().includes(q) ||
+                    app.subtitle.toLowerCase().includes(q) ||
+                    cat.title.toLowerCase().includes(q)
+                  );
                 });
+                if (visibleApps.length === 0) return null;
 
                 return (
-                  <div key={cat.id} className="min-w-0">
-                    <div className={`border-b pb-2 ${cat.borderClass}`}>
-                      <h3 className={`text-xs font-bold tracking-wider uppercase ${cat.accentClass}`}>
-                        {cat.title}
-                      </h3>
-                    </div>
-                    <ul className="mt-2.5 space-y-1">
-                      {visibleApps.length === 0 ? (
-                        <li className="py-1.5 text-xs text-slate-400">Không khớp từ khóa</li>
-                      ) : (
-                        visibleApps.map((app) => {
-                          const isDisabled = Boolean(app.toggleKey && disabledSet.has(app.toggleKey));
-                          return (
-                            <li key={app.id}>
-                              <button
-                                type="button"
-                                disabled={isDisabled}
-                                onClick={() => {
-                                  onSelectTarget(app.target);
-                                  onClose();
-                                }}
-                                className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
-                                  isDisabled
-                                    ? 'cursor-not-allowed text-slate-400 line-through dark:text-slate-600'
-                                    : 'text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-white'
-                                }`}
-                              >
-                                <span className="truncate">{app.label}</span>
+                  <section key={cat.id}>
+                    <h3
+                      className={`mb-2.5 text-xs font-semibold tracking-tight ${cat.accentClass}`}
+                    >
+                      {cat.title}
+                    </h3>
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-2 sm:gap-2.5 lg:grid-cols-3">
+                      {visibleApps.map((app) => {
+                        const Icon = app.icon;
+                        const isDisabled = Boolean(app.toggleKey && disabledSet.has(app.toggleKey));
+                        return (
+                          <button
+                            key={app.id}
+                            type="button"
+                            disabled={isDisabled}
+                            onClick={() => {
+                              onSelectTarget(app.target);
+                              onClose();
+                            }}
+                            className={`flex flex-col sm:flex-row items-center sm:items-start gap-2 sm:gap-3 rounded-2xl sm:rounded-xl border p-2.5 sm:p-3 text-center sm:text-left transition-all active:scale-[0.98] cursor-pointer ${
+                              isDisabled
+                                ? 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-50 dark:border-slate-800 dark:bg-slate-900/40'
+                                : 'border-slate-200/80 bg-white hover:border-slate-400 hover:bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-600 dark:hover:bg-slate-800/70'
+                            }`}
+                          >
+                            <div className="flex h-11 w-11 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl sm:rounded-lg border border-slate-200/80 bg-slate-50 dark:border-slate-800 dark:bg-slate-950">
+                              <Icon className={`h-5 w-5 sm:h-4.5 sm:w-4.5 ${app.iconColorClass}`} />
+                            </div>
+                            <div className="min-w-0 w-full sm:flex-1">
+                              <div className="flex items-center justify-center sm:justify-between gap-1.5">
+                                <span className="line-clamp-2 sm:truncate text-[11px] sm:text-xs font-semibold leading-tight text-slate-900 dark:text-slate-100">
+                                  {app.label}
+                                </span>
                                 {isDisabled && (
-                                  <span className="ml-2 shrink-0 text-[10px] font-medium text-slate-400 no-underline">
+                                  <span className="hidden sm:inline shrink-0 text-[10px] text-slate-400">
                                     Đang ẩn
                                   </span>
                                 )}
-                              </button>
-                            </li>
-                          );
-                        })
-                      )}
-                    </ul>
-                  </div>
+                              </div>
+                              <p className="hidden sm:block mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                                {app.subtitle}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
                 );
               })}
             </div>

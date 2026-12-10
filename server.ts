@@ -5,11 +5,20 @@ import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import { registerErpRoutes } from './serverErpRoutes';
+import { registerErpRoutes } from './serverErpRoutes.js';
+import { registerErpExtendedRoutes } from './serverErpExtendedRoutes.js';
+import { registerErpSupplyChainRoutes } from './serverErpSupplyChainRoutes.js';
+import { registerErpCashRoutes } from './serverErpCashRoutes.js';
+import { registerErpChainRetailRoutes } from './serverErpChainRetailRoutes.js';
+import { registerErpChainFinanceRoutes } from './serverErpChainFinanceRoutes.js';
+import { registerErpStoreOmniRoutes } from './serverErpStoreOmniRoutes.js';
+import { registerErpDmsGovRoutes } from './serverErpDmsGovRoutes.js';
+import { registerErpProcSalesProRoutes } from './serverErpProcSalesProRoutes.js';
+import { registerErpWmsAcctProRoutes } from './serverErpWmsAcctProRoutes.js';
 import {
   attachMeetWebSocketServer,
   registerMeetHttpRoutes,
-} from './serverMeetSignaling';
+} from './serverMeetSignaling.js';
 
 const __filename =
   typeof import.meta?.url === 'string' ? fileURLToPath(import.meta.url) : process.cwd();
@@ -356,23 +365,43 @@ const DEFAULT_TARGETS: StoredTargetConfig = {
   },
 };
 
+const memoryFileCache = new Map<string, string>();
+
 function readJsonFile<T>(filePath: string, fallback: T): T {
   try {
-    if (!fs.existsSync(filePath)) return fallback;
-    return JSON.parse(fs.readFileSync(filePath, 'utf8')) as T;
+    if (fs.existsSync(filePath)) {
+      const raw = fs.readFileSync(filePath, 'utf8');
+      memoryFileCache.set(filePath, raw);
+      return JSON.parse(raw) as T;
+    }
+    const cached = memoryFileCache.get(filePath);
+    if (cached) {
+      return JSON.parse(cached) as T;
+    }
+    return fallback;
   } catch {
+    const cached = memoryFileCache.get(filePath);
+    if (cached) {
+      try {
+        return JSON.parse(cached) as T;
+      } catch {
+        // ignore corrupted cache
+      }
+    }
     return fallback;
   }
 }
 
 function writeJsonFile(filePath: string, data: unknown) {
+  const serialized = JSON.stringify(data, null, 2);
+  memoryFileCache.set(filePath, serialized);
   const dir = path.dirname(filePath);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   try {
-    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    fs.writeFileSync(tmpPath, serialized, 'utf8');
     fs.renameSync(tmpPath, filePath);
   } catch (err) {
     try {
@@ -380,7 +409,9 @@ function writeJsonFile(filePath: string, data: unknown) {
     } catch {
       // ignore cleanup error
     }
-    throw err;
+    if (!IS_VERCEL) {
+      throw err;
+    }
   }
 }
 
@@ -9680,7 +9711,16 @@ interface AuthTokenPayload {
   exp: number;
 }
 
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const SESSION_SECRET =
+  process.env.SESSION_SECRET ||
+  (IS_VERCEL && (process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_PROJECT_ID)
+    ? crypto
+        .createHash('sha256')
+        .update(
+          `kova-vercel-session:${process.env.VERCEL_PROJECT_ID || ''}:${process.env.VERCEL_DEPLOYMENT_ID || ''}:${process.env.VERCEL_URL || ''}`
+        )
+        .digest('hex')
+    : crypto.randomBytes(32).toString('hex'));
 const revokedTokenJtis = new Set<string>();
 const authRateMap = new Map<string, number[]>();
 const BOOTSTRAPPED_FIREBASE_ADMINS = ['taminhnghia.com@gmail.com', 'roarcoffee.vn@gmail.com'];
@@ -19491,6 +19531,87 @@ app.post('/api/enterprise/customer-logs', (req, res) => {
 //     HRM, POS F&B, RENTAL, FLEET, TIMESHEET/BUDGET, DISCUSS, LMS, EVENTS)
 // ============================================================================
 registerErpRoutes(app, {
+  erpSuiteStateFile: ERP_SUITE_STATE_FILE,
+  erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+  requireManagerSession,
+});
+
+registerErpExtendedRoutes(app, {
+  erpSuiteStateFile: ERP_SUITE_STATE_FILE,
+  erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+  requireManagerSession,
+});
+
+registerErpSupplyChainRoutes(app, {
+  erpSuiteStateFile: ERP_SUITE_STATE_FILE,
+  erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+  requireManagerSession,
+});
+
+registerErpCashRoutes(app, {
+  erpSuiteStateFile: ERP_SUITE_STATE_FILE,
+  erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+  requireManagerSession,
+});
+
+registerErpChainRetailRoutes(app, {
+  erpSuiteStateFile: ERP_SUITE_STATE_FILE,
+  erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+  requireManagerSession,
+});
+
+registerErpChainFinanceRoutes(app, {
+  erpSuiteStateFile: ERP_SUITE_STATE_FILE,
+  erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+  requireManagerSession,
+});
+
+registerErpStoreOmniRoutes(app, {
+  erpSuiteStateFile: ERP_SUITE_STATE_FILE,
+  erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+  requireManagerSession,
+});
+
+registerErpDmsGovRoutes(app, {
+  erpSuiteStateFile: ERP_SUITE_STATE_FILE,
+  erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+  requireManagerSession,
+});
+
+registerErpProcSalesProRoutes(app, {
+  erpSuiteStateFile: ERP_SUITE_STATE_FILE,
+  erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+  requireManagerSession,
+});
+
+registerErpWmsAcctProRoutes(app, {
   erpSuiteStateFile: ERP_SUITE_STATE_FILE,
   erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
   readJsonFile,

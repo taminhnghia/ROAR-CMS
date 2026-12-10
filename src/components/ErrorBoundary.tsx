@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, Check, Copy, RefreshCw } from 'lucide-react';
+import { isDynamicImportError, triggerGuardedChunkReload } from '../utils/lazyWithRetry';
 
 interface State {
   hasError: boolean;
@@ -38,6 +39,9 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   }
 
   componentDidCatch(error: Error) {
+    if (isDynamicImportError(error) && triggerGuardedChunkReload()) {
+      return;
+    }
     console.error('ErrorBoundary caught:', error);
     const fallbackCode = `KV-${Date.now().toString(36).toUpperCase().slice(-6)}`;
     this.setState({ supportCode: fallbackCode });
@@ -124,7 +128,13 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
               </button>
               <button
                 type="button"
-                onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+                onClick={() => {
+                  if (isDynamicImportError(this.state.errorMessage)) {
+                    window.location.reload();
+                    return;
+                  }
+                  this.setState({ hasError: false, errorMessage: '' });
+                }}
                 className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <span>Thử mở lại ngay</span>

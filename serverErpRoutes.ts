@@ -28,6 +28,11 @@ import type {
   ErpSurveyRecord,
   ErpTimesheetEntry,
 } from './src/types/erpTypes';
+import {
+  deductFnbIngredientsOnCheckout,
+  syncProcurementPoToWmsAndAp,
+} from './serverErpSupplyChainRoutes.js';
+import { recordCashMovementFromExternal } from './serverErpCashRoutes.js';
 
 interface ErpSessionInfo {
   payload: {
@@ -878,6 +883,31 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
     res.status(201).json({ ok: true, order: mo, state });
   });
 
+  app.post('/api/erp/manufacturing-orders/:id/duplicate', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const state = readState();
+    const src = state.manufacturingOrders.find((x) => x.id === req.params.id);
+    if (!src) {
+      res.status(404).json({ error: 'Không tìm thấy lệnh sản xuất gốc để nhân bản.' });
+      return;
+    }
+    const mo: ErpManufacturingOrder = {
+      ...src,
+      id: uid('mo'),
+      code: `LSX-${new Date().getFullYear()}-${String(state.manufacturingOrders.length + 1).padStart(3, '0')}`,
+      producedQty: 0,
+      scrapQty: 0,
+      status: 'draft',
+      journalPosted: false,
+      dueDate: new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10),
+      createdAt: new Date().toISOString(),
+    };
+    state.manufacturingOrders = [mo, ...state.manufacturingOrders].slice(0, 300);
+    saveState(state);
+    res.status(201).json({ ok: true, order: mo, state });
+  });
+
   app.patch('/api/erp/manufacturing-orders/:id', (req, res) => {
     const session = deps.requireMemberSession(req, res);
     if (!session) return;
@@ -1071,6 +1101,38 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
     res.status(201).json({ ok: true, entry: je, state });
   });
 
+  app.post('/api/erp/accounting/journals/:id/reverse', (req, res) => {
+    const session = deps.requireManagerSession(req, res);
+    if (!session) return;
+    const state = readState();
+    const src = state.journalEntries.find((j) => j.id === req.params.id);
+    if (!src) {
+      res.status(404).json({ error: 'Không tìm thấy bút toán cần đảo.' });
+      return;
+    }
+    const reversedLines: ErpJournalLine[] = src.lines.map((line) => ({
+      accountCode: line.accountCode,
+      accountName: line.accountName,
+      debitVnd: line.creditVnd,
+      creditVnd: line.debitVnd,
+    }));
+    const je: ErpJournalEntry = {
+      id: uid('je'),
+      code: `BT-${new Date().getFullYear()}-${String(state.journalEntries.length + 1).padStart(3, '0')}`,
+      date: new Date().toISOString().slice(0, 10),
+      reference: `DAO-${src.code}`,
+      source: 'manual',
+      description: `Bút toán đảo điều chỉnh cho ${src.code}: ${src.description}`.slice(0, 240),
+      lines: reversedLines,
+      totalVnd: src.totalVnd,
+      createdBy: session.payload.fullName || 'Kế toán trưởng',
+      createdAt: new Date().toISOString(),
+    };
+    state.journalEntries = [je, ...state.journalEntries].slice(0, 500);
+    saveState(state);
+    res.status(201).json({ ok: true, entry: je, state });
+  });
+
   // --- Gói A3: Procurement RFQ & 3-Way Match ---
   app.post('/api/erp/rfqs', (req, res) => {
     const session = deps.requireMemberSession(req, res);
@@ -1118,6 +1180,39 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
     res.status(201).json({ ok: true, rfq, state });
   });
 
+  app.post('/api/erp/rfqs/:id/quotes', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const state = readState();
+    const idx = state.rfqs.findIndex((r) => r.id === req.params.id);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Không tìm thấy phiếu RFQ.' });
+      return;
+    }
+    const body = req.body ?? {};
+    const vendorName = clampStr(body.vendorName, 100);
+    const unitPriceVnd = Math.round(clampNum(body.unitPriceVnd, 0));
+    if (!vendorName || unitPriceVnd <= 0) {
+      res.status(400).json({ error: 'Vui lòng nhập tên nhà cung cấp và đơn giá báo giá hợp lệ.' });
+      return;
+    }
+    const newQuote = {
+      id: uid('q'),
+      vendorName,
+      unitPriceVnd,
+      leadTimeDays: Math.round(clampNum(body.leadTimeDays, 1, 365)) || 3,
+      paymentTerms: clampStr(body.paymentTerms, 60) || 'Chuyển khoản 15 ngày',
+      selected: false,
+    };
+    const cur = state.rfqs[idx];
+    state.rfqs[idx] = {
+      ...cur,
+      quotes: [...cur.quotes, newQuote].slice(0, 12),
+    };
+    saveState(state);
+    res.status(201).json({ ok: true, rfq: state.rfqs[idx], state });
+  });
+
   app.patch('/api/erp/rfqs/:id', (req, res) => {
     const session = deps.requireMemberSession(req, res);
     if (!session) return;
@@ -1133,6 +1228,11 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
     let poUnitPriceVnd = cur.poUnitPriceVnd;
     let status = cur.status;
 
+    let approvalCode = cur.approvalCode;
+    let journalCode = cur.journalCode;
+    let warehouseTransferCode = cur.warehouseTransferCode;
+    let apCode = cur.apCode;
+
     if (body.selectQuoteId) {
       const targetId = String(body.selectQuoteId);
       quotes = cur.quotes.map((q) => ({ ...q, selected: q.id === targetId }));
@@ -1140,6 +1240,54 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
       if (chosen) {
         poUnitPriceVnd = chosen.unitPriceVnd;
         status = 'po_issued';
+        const totalPoVnd = cur.poQty * chosen.unitPriceVnd;
+        const wmsSync = syncProcurementPoToWmsAndAp(
+          state,
+          { ...cur, poUnitPriceVnd, warehouseTransferCode, apCode },
+          chosen.vendorName,
+          totalPoVnd,
+          session.payload.fullName || 'Bộ phận Mua hàng'
+        );
+        warehouseTransferCode = wmsSync.transferCode;
+        apCode = wmsSync.apCode;
+        // Cross-module automation: Auto-create Multi-Level Approval when PO >= 5,000,000 VND
+        if (totalPoVnd >= 5_000_000 && !approvalCode) {
+          const existingApprovals = Array.isArray(state.approvals) ? state.approvals : [];
+          const newCode = `PD-${new Date().getFullYear()}-${String(existingApprovals.length + 1).padStart(3, '0')}`;
+          approvalCode = newCode;
+          state.approvals = [
+            {
+              id: uid('apr'),
+              code: newCode,
+              category: 'purchase' as const,
+              title: `Phê duyệt PO ${cur.code}: ${cur.itemName} (${chosen.vendorName})`.slice(0, 160),
+              requesterName: session.payload.fullName || 'Bộ phận Mua hàng',
+              department: 'Mua hàng & Cung ứng',
+              amountVnd: totalPoVnd,
+              neededByDate: new Date(Date.now() + Math.max(1, chosen.leadTimeDays) * 86400_000)
+                .toISOString()
+                .slice(0, 10),
+              description: `Tự động tạo từ chốt báo giá ${cur.code}: ${cur.poQty} ${cur.unit} × ${chosen.unitPriceVnd.toLocaleString('vi-VN')} đ (${chosen.paymentTerms}).`,
+              approverLevel1: 'Trưởng bộ phận Mua hàng',
+              approverLevel2: 'Ban Giám đốc',
+              status: 'pending_l1' as const,
+              decisionNotes: [],
+              createdAt: new Date().toISOString(),
+            },
+            ...existingApprovals,
+          ].slice(0, 300);
+          state.activityLogs = [
+            {
+              id: uid('act'),
+              module: 'procurement_rfq' as const,
+              recordCode: cur.code,
+              actorName: session.payload.fullName || 'Mua hàng',
+              summary: `Chốt NCC ${chosen.vendorName} (${totalPoVnd.toLocaleString('vi-VN')} đ) và tự động tạo phiếu duyệt ${newCode}.`,
+              createdAt: new Date().toISOString(),
+            },
+            ...(Array.isArray(state.activityLogs) ? state.activityLogs : []),
+          ].slice(0, 120);
+        }
       }
     }
 
@@ -1166,6 +1314,52 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
       status = 'received';
     }
 
+    // Cross-module automation: Auto-post AP Journal (Nợ 152 / Có 331) on 3-way match
+    if (threeWayStatus === 'matched' && vendorBillAmountVnd > 0 && !journalCode) {
+      const jeCode = `BT-PO-${String(state.journalEntries.length + 1).padStart(4, '0')}`;
+      journalCode = jeCode;
+      const chosenVendor = quotes.find((q) => q.selected)?.vendorName || 'Nhà cung cấp';
+      const je: ErpJournalEntry = {
+        id: uid('je'),
+        code: jeCode,
+        date: new Date().toISOString().slice(0, 10),
+        reference: cur.code,
+        source: 'purchase',
+        description: `Nhập kho & ghi nhận công nợ mua hàng ${cur.code} (${cur.itemName} — ${chosenVendor})`,
+        lines: [
+          {
+            accountCode: '152',
+            accountName: 'Nguyên liệu, vật liệu',
+            debitVnd: vendorBillAmountVnd,
+            creditVnd: 0,
+            memo: `${receivedQty} ${cur.unit}`,
+          },
+          {
+            accountCode: '331',
+            accountName: 'Phải trả cho người bán',
+            debitVnd: 0,
+            creditVnd: vendorBillAmountVnd,
+            memo: chosenVendor,
+          },
+        ],
+        totalVnd: vendorBillAmountVnd,
+        createdBy: session.payload.fullName || 'Kế toán kho',
+        createdAt: new Date().toISOString(),
+      };
+      state.journalEntries = [je, ...state.journalEntries].slice(0, 500);
+      state.activityLogs = [
+        {
+          id: uid('act'),
+          module: 'accounting_gl' as const,
+          recordCode: jeCode,
+          actorName: session.payload.fullName || 'Hệ thống KOVA',
+          summary: `Đối khớp 3 chiều thành công ${cur.code} — tự động định khoản Nợ 152 / Có 331 (${vendorBillAmountVnd.toLocaleString('vi-VN')} đ).`,
+          createdAt: new Date().toISOString(),
+        },
+        ...(Array.isArray(state.activityLogs) ? state.activityLogs : []),
+      ].slice(0, 120);
+    }
+
     state.rfqs[idx] = {
       ...cur,
       quotes,
@@ -1175,6 +1369,10 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
       vendorBillAmountVnd,
       threeWayStatus,
       status,
+      approvalCode,
+      journalCode,
+      warehouseTransferCode,
+      apCode,
     };
     saveState(state);
     res.json({ ok: true, rfq: state.rfqs[idx], state });
@@ -1367,6 +1565,34 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
   });
 
   // --- Gói B5: POS Restaurant / F&B ---
+  app.post('/api/erp/restaurant/tables', (req, res) => {
+    const session = deps.requireManagerSession(req, res);
+    if (!session) return;
+    const body = req.body ?? {};
+    const name = clampStr(body.name, 60);
+    if (!name) {
+      res.status(400).json({ error: 'Vui lòng nhập tên bàn phục vụ (VD: Bàn VIP 02).' });
+      return;
+    }
+    const state = readState();
+    const code =
+      clampStr(body.code, 16).toUpperCase() ||
+      `B${String(state.restaurantTables.length + 1).padStart(2, '0')}`;
+    const newTable: ErpRestaurantTable = {
+      id: uid('tbl'),
+      code,
+      name,
+      zone: clampStr(body.zone, 40) || 'Tầng 1',
+      seats: Math.round(clampNum(body.seats, 1, 50)) || 4,
+      status: 'available',
+      guestCount: 0,
+      items: [],
+    };
+    state.restaurantTables = [...state.restaurantTables, newTable].slice(0, 80);
+    saveState(state);
+    res.status(201).json({ ok: true, table: newTable, state });
+  });
+
   app.patch('/api/erp/restaurant/tables/:id', (req, res) => {
     const session = deps.requireMemberSession(req, res);
     if (!session) return;
@@ -1456,6 +1682,28 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
           createdAt: new Date().toISOString(),
         };
         state.journalEntries = [je, ...state.journalEntries].slice(0, 500);
+        // Auto-deduct F&B raw ingredients via FEFO recipe BoM & post COGS (Nợ 632 / Có 156)
+        deductFnbIngredientsOnCheckout(
+          state,
+          table.items.map((i) => ({ name: i.name, qty: i.qty })),
+          table.name,
+          session.payload.fullName || 'Thu ngân F&B',
+          `FNB-${table.code}`
+        );
+        // Auto-credit F&B Branch Cash Drawer (if cash) or HQ Bank Account (if bank/VietQR)
+        const payMethod: 'cash' | 'bank' = body.paymentMethod === 'bank' ? 'bank' : 'cash';
+        recordCashMovementFromExternal(state, {
+          preferredVaultId: payMethod === 'cash' ? 'vault_fnb_td' : 'vault_bank_hq',
+          paymentMethod: payMethod,
+          direction: 'in',
+          category: 'receipt_sales',
+          amountVnd: totalVnd,
+          counterpartyName: `Khách POS — ${table.name}`,
+          linkedDocCode: `FNB-${table.code}`,
+          journalCode: je.code,
+          description: `Thu tiền thanh toán POS Nhà hàng ${table.name} (${table.items.length} món)`,
+          actorName: session.payload.fullName || 'Thu ngân F&B',
+        });
       }
       table.items = [];
       table.status = 'available';

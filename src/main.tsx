@@ -1,6 +1,7 @@
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { triggerGuardedChunkReload } from './utils/lazyWithRetry';
 
 function isBrowserExtensionNoise(message?: unknown, stack?: unknown, filename?: unknown): boolean {
   const combined = `${String(message ?? '')}\n${String(stack ?? '')}\n${String(filename ?? '')}`;
@@ -11,6 +12,11 @@ function isBrowserExtensionNoise(message?: unknown, stack?: unknown, filename?: 
     combined.includes('Failed to connect to MetaMask')
   );
 }
+
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault();
+  triggerGuardedChunkReload();
+});
 
 window.addEventListener(
   'error',
@@ -38,4 +44,5 @@ window.addEventListener(
 );
 
 createRoot(document.getElementById('root')!).render(<App />);
+
 

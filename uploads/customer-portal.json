@@ -19,6 +19,27 @@
     "totalSpentVnd": 0,
     "nextTierTargetVnd": 5000000,
     "orders": [],
-    "updatedAt": "2026-12-07T08:22:57.170Z"
+    "updatedAt": "2026-12-09T13:03:35.990Z"
+  },
+  "0906311188": {
+    "normalizedPhone": "0906311188",
+    "displayPhone": "0906311188",
+    "fullName": "Mr. TIm",
+    "tier": "bronze",
+    "points": 0,
+    "totalSpentVnd": 0,
+    "nextTierTargetVnd": 5000000,
+    "orders": [
+      {
+        "orderCode": "KV-709181",
+        "itemsSummary": "Cà Phê Hạt Arabica Cầu Đất Rang Mộc (500g) x1",
+        "amount": 245000,
+        "currency": "VND",
+        "paymentStatus": "unpaid",
+        "orderStatus": "confirmed",
+        "createdAtIso": "2026-12-09T12:56:51.441Z"
+      }
+    ],
+    "updatedAt": "2026-12-09T13:03:35.990Z"
   }
 }

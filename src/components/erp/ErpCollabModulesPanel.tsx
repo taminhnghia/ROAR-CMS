@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Award,
   BookOpen,
@@ -8,37 +8,66 @@ import {
   GraduationCap,
   Hash,
   MessageSquare,
+  Phone,
   Plus,
   Send,
   Ticket,
+  Users,
+  Video,
 } from 'lucide-react';
 import type { ErpSubModuleId, ErpSuiteState } from '../../types/erpTypes';
 import { memberAuthFetch } from '../../utils/memberAuth';
+import { safeReadApiJson } from '../../utils/safeApiJson';
+import { InternalVideoMeetingModal } from './InternalVideoMeetingModal';
+import { CompactTabBar } from '../ui/CompactTabBar';
+
+interface ActiveMeetingRoomSummary {
+  roomId: string;
+  channelName: string;
+  participantCount: number;
+  participantNames?: string[];
+  participants?: Array<{ peerId?: string; name?: string }>;
+  startedAt: string;
+}
 
 interface ErpCollabModulesPanelProps {
   activeSubModule: Extract<ErpSubModuleId, 'discuss' | 'knowledge_lms' | 'events_surveys'>;
   state: ErpSuiteState;
   onStateChange: (next: ErpSuiteState) => void;
+  onRefreshState?: () => void;
   isManager: boolean;
+  currentUserName?: string;
+  autoJoinMeetRoomId?: string | null;
+  onClearAutoJoinMeet?: () => void;
 }
 
 export const ErpCollabModulesPanel: React.FC<ErpCollabModulesPanelProps> = ({
   activeSubModule,
   state,
   onStateChange,
+  onRefreshState,
   isManager,
+  currentUserName = 'Thành viên KOVA',
+  autoJoinMeetRoomId,
+  onClearAutoJoinMeet,
 }) => {
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // --- C9: Discuss ---
+  // --- C9: Discuss & Video Meeting ---
   const [activeChannelId, setActiveChannelId] = useState(
-    state.discussChannels[0]?.id || 'ch_general'
+    state.discussChannels?.[0]?.id || 'ch_general'
   );
   const [msgText, setMsgText] = useState('');
   const [msgRefTag, setMsgRefTag] = useState('');
   const [newChName, setNewChName] = useState('');
   const [newChDesc, setNewChDesc] = useState('');
+  const [activeMeetings, setActiveMeetings] = useState<ActiveMeetingRoomSummary[]>([]);
+  const [joinedMeeting, setJoinedMeeting] = useState<{
+    roomId: string;
+    roomName: string;
+    initialMode: 'video' | 'audio';
+  } | null>(null);
 
   // --- C10: Knowledge & LMS ---
   const [kbTab, setKbTab] = useState<'wiki' | 'lms'>('wiki');
@@ -60,7 +89,7 @@ export const ErpCollabModulesPanel: React.FC<ErpCollabModulesPanelProps> = ({
   );
   const [evtLoc, setEvtLoc] = useState('');
   const [evtCap, setEvtCap] = useState(50);
-  const [regEventId, setRegEventId] = useState(state.events[0]?.id || '');
+  const [regEventId, setRegEventId] = useState(state.events?.[0]?.id || '');
   const [regName, setRegName] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regEmail, setRegEmail] = useState('');
@@ -70,6 +99,40 @@ export const ErpCollabModulesPanel: React.FC<ErpCollabModulesPanelProps> = ({
   const [srvQ1, setSrvQ1] = useState('');
   const [srvRespName, setSrvRespName] = useState('');
   const [srvAnswers, setSrvAnswers] = useState<Record<string, Record<string, string>>>({});
+
+  const fetchActiveMeetings = useCallback(async () => {
+    try {
+      const res = await memberAuthFetch('/api/erp/discuss/meetings/active');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.rooms)) {
+        setActiveMeetings(data.rooms);
+      }
+    } catch {
+      // ignore transient network error
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeSubModule !== 'discuss') return;
+    fetchActiveMeetings();
+    const timer = window.setInterval(fetchActiveMeetings, 6000);
+    return () => window.clearInterval(timer);
+  }, [activeSubModule, fetchActiveMeetings]);
+
+  useEffect(() => {
+    if (!autoJoinMeetRoomId || activeSubModule !== 'discuss') return;
+    const matchedChannel = state.discussChannels.find((c) => c.id === autoJoinMeetRoomId);
+    if (matchedChannel) {
+      setActiveChannelId(matchedChannel.id);
+    }
+    setJoinedMeeting({
+      roomId: autoJoinMeetRoomId,
+      roomName: matchedChannel ? `# ${matchedChannel.name}` : `Phòng họp ${autoJoinMeetRoomId}`,
+      initialMode: 'video',
+    });
+    onClearAutoJoinMeet?.();
+  }, [activeSubModule, autoJoinMeetRoomId, onClearAutoJoinMeet, state.discussChannels]);
 
   const runMutation = async (
     url: string,
@@ -85,16 +148,16 @@ export const ErpCollabModulesPanel: React.FC<ErpCollabModulesPanelProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setNotice({ type: 'err', text: data.error || 'Thao tác không thành công.' });
+      const { data, errorText } = await safeReadApiJson<{ state?: ErpSuiteState; error?: string }>(res);
+      if (errorText || !res.ok) {
+        setNotice({ type: 'err', text: errorText || 'Thao tác không thành công.' });
         return false;
       }
-      if (data.state) onStateChange(data.state);
-      setNotice({ type: 'ok', text: successMsg });
+      if (data?.state) onStateChange(data.state);
+      if (successMsg) setNotice({ type: 'ok', text: successMsg });
       return true;
     } catch {
-      setNotice({ type: 'err', text: 'Lỗi kết nối máy chủ ERP.' });
+      setNotice({ type: 'err', text: 'Không thể kết nối máy chủ ERP. Vui lòng kiểm tra mạng và thử lại.' });
       return false;
     } finally {
       setBusy(false);
@@ -121,8 +184,36 @@ export const ErpCollabModulesPanel: React.FC<ErpCollabModulesPanelProps> = ({
       </div>
     ) : null;
 
+  const startOrJoinChannelMeeting = async (
+    channelId: string,
+    channelName: string,
+    mode: 'video' | 'audio'
+  ) => {
+    const existing = activeMeetings.find((r) => r.roomId === channelId);
+    setJoinedMeeting({
+      roomId: channelId,
+      roomName: `# ${channelName}`,
+      initialMode: mode,
+    });
+    if (!existing || existing.participantCount === 0) {
+      await runMutation(
+        '/api/erp/discuss/messages',
+        'POST',
+        {
+          channelId,
+          content:
+            mode === 'video'
+              ? `Đã mở phòng họp Video trực tuyến cho kênh #${channelName} — đồng nghiệp bấm "Họp Video" hoặc "Tham gia" để vào ngay.`
+              : `Đã mở cuộc gọi thoại nhóm cho kênh #${channelName} — đồng nghiệp bấm "Gọi thoại" để tham gia ngay.`,
+          referenceTag: mode === 'video' ? 'HOP-VIDEO' : 'GOI-THOAI',
+        },
+        ''
+      );
+    }
+  };
+
   // =========================================================================
-  // C9: Internal Discuss
+  // C9: Internal Discuss + Real-Time Video/Audio Meetings
   // =========================================================================
   if (activeSubModule === 'discuss') {
     const activeChannel =
@@ -130,10 +221,36 @@ export const ErpCollabModulesPanel: React.FC<ErpCollabModulesPanelProps> = ({
     const messages = state.discussMessages.filter(
       (m) => m.channelId === (activeChannel?.id || '')
     );
+    const activeChannelMeeting = activeMeetings.find((r) => r.roomId === activeChannel?.id);
 
     return (
       <div className="space-y-4">
         {renderNotice()}
+
+        {joinedMeeting && (
+          <InternalVideoMeetingModal
+            roomId={joinedMeeting.roomId}
+            roomName={joinedMeeting.roomName}
+            initialMode={joinedMeeting.initialMode}
+            currentUserName={currentUserName}
+            channelMessages={state.discussMessages.filter(
+              (m) => m.channelId === joinedMeeting.roomId
+            )}
+            onSendChannelMessage={async (content, refTag) => {
+              return runMutation(
+                '/api/erp/discuss/messages',
+                'POST',
+                { channelId: joinedMeeting.roomId, content, referenceTag: refTag || '' },
+                ''
+              );
+            }}
+            onRefreshMessages={onRefreshState}
+            onLeave={() => {
+              setJoinedMeeting(null);
+              window.setTimeout(fetchActiveMeetings, 400);
+            }}
+          />
+        )}
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           {/* Channels Sidebar */}
@@ -147,6 +264,7 @@ export const ErpCollabModulesPanel: React.FC<ErpCollabModulesPanelProps> = ({
               {state.discussChannels.map((ch) => {
                 const active = activeChannel?.id === ch.id;
                 const count = state.discussMessages.filter((m) => m.channelId === ch.id).length;
+                const liveRoom = activeMeetings.find((r) => r.roomId === ch.id);
                 return (
                   <button
                     key={ch.id}
@@ -159,9 +277,21 @@ export const ErpCollabModulesPanel: React.FC<ErpCollabModulesPanelProps> = ({
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1 font-semibold">
+                      <div className="flex items-center gap-1.5 font-semibold">
                         <Hash className="h-3 w-3 shrink-0 opacity-75" />
                         <span className="truncate">{ch.name}</span>
+                        {liveRoom && liveRoom.participantCount > 0 && (
+                          <span
+                            className={`inline-flex shrink-0 items-center gap-1 font-mono-num text-[10px] font-semibold ${
+                              active
+                                ? 'text-emerald-300 dark:text-emerald-700'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            }`}
+                          >
+                            <Video className="h-3 w-3" />
+                            Đang họp ({liveRoom.participantCount})
+                          </span>
+                        )}
                       </div>
                       {ch.description && (
                         <div
@@ -222,18 +352,83 @@ export const ErpCollabModulesPanel: React.FC<ErpCollabModulesPanelProps> = ({
 
           {/* Message Feed */}
           <div className="lg:col-span-8 flex flex-col justify-between rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-            <div className="border-b border-slate-200 px-4 py-3 dark:border-slate-800">
-              <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                <Hash className="h-4 w-4 text-slate-400" />
-                {activeChannel?.name}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <Hash className="h-4 w-4 text-slate-400" />
+                  <span className="truncate">{activeChannel?.name}</span>
+                </div>
+                <p className="text-xs text-slate-500">{activeChannel?.description}</p>
               </div>
-              <p className="text-xs text-slate-500">{activeChannel?.description}</p>
+
+              {activeChannel && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      startOrJoinChannelMeeting(activeChannel.id, activeChannel.name, 'audio')
+                    }
+                    className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <Phone className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    Gọi thoại
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      startOrJoinChannelMeeting(activeChannel.id, activeChannel.name, 'video')
+                    }
+                    className="inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+                  >
+                    <Video className="h-3.5 w-3.5" />
+                    Họp Video
+                  </button>
+                </div>
+              )}
             </div>
+
+            {/* Active Meeting Banner */}
+            {activeChannel && activeChannelMeeting && activeChannelMeeting.participantCount > 0 && (() => {
+              const meetingNames = Array.isArray(activeChannelMeeting.participantNames)
+                ? activeChannelMeeting.participantNames
+                : Array.isArray(activeChannelMeeting.participants)
+                  ? activeChannelMeeting.participants
+                      .map((p) => p?.name || '')
+                      .filter(Boolean)
+                  : [];
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+                  <div className="flex items-center gap-2">
+                    <Users className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <div>
+                      <span className="font-semibold">
+                        Đang có cuộc họp trực tuyến ({activeChannelMeeting.participantCount} thành viên)
+                      </span>
+                      {meetingNames.length > 0 && (
+                        <span className="ml-1.5 opacity-80">
+                          · {meetingNames.slice(0, 4).join(', ')}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      startOrJoinChannelMeeting(activeChannel.id, activeChannel.name, 'video')
+                    }
+                    className="inline-flex h-7.5 items-center gap-1.5 rounded-md bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"
+                  >
+                    <Video className="h-3.5 w-3.5" />
+                    Tham gia ngay
+                  </button>
+                </div>
+              );
+            })()}
 
             <div className="max-h-[420px] flex-1 space-y-3 overflow-y-auto p-4">
               {messages.length === 0 ? (
                 <div className="py-12 text-center text-xs text-slate-400">
-                  Chưa có tin nhắn nào trong kênh này. Hãy bắt đầu trao đổi cùng đội ngũ.
+                  Chưa có tin nhắn nào trong kênh này. Hãy bắt đầu trao đổi hoặc mở phòng họp Video cùng đội ngũ.
                 </div>
               ) : (
                 messages.map((m) => (
@@ -248,7 +443,7 @@ export const ErpCollabModulesPanel: React.FC<ErpCollabModulesPanelProps> = ({
                         </span>
                         <span className="ml-2 text-[11px] text-slate-500">
                           {m.senderRole}
-                          {m.referenceTag ? ` · Đính kèm mã: ${m.referenceTag}` : ''}
+                          {m.referenceTag ? ` · Mã: ${m.referenceTag}` : ''}
                         </span>
                       </div>
                       <span className="font-mono-num text-[11px] text-slate-400">
@@ -258,6 +453,29 @@ export const ErpCollabModulesPanel: React.FC<ErpCollabModulesPanelProps> = ({
                     <p className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-slate-700 dark:text-slate-300">
                       {m.content}
                     </p>
+                    {(m.referenceTag === 'HOP-VIDEO' || m.referenceTag === 'GOI-THOAI') &&
+                      activeChannel && (
+                        <div className="mt-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              startOrJoinChannelMeeting(
+                                activeChannel.id,
+                                activeChannel.name,
+                                m.referenceTag === 'GOI-THOAI' ? 'audio' : 'video'
+                              )
+                            }
+                            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                          >
+                            {m.referenceTag === 'GOI-THOAI' ? (
+                              <Phone className="h-3 w-3 text-emerald-600" />
+                            ) : (
+                              <Video className="h-3 w-3 text-emerald-600" />
+                            )}
+                            Vào phòng họp ngay
+                          </button>
+                        </div>
+                      )}
                   </div>
                 ))
               )}
@@ -342,32 +560,27 @@ export const ErpCollabModulesPanel: React.FC<ErpCollabModulesPanelProps> = ({
       <div className="space-y-5">
         {renderNotice()}
 
-        <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 dark:border-slate-800">
-          <button
-            type="button"
-            onClick={() => setKbTab('wiki')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${
-              kbTab === 'wiki'
-                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
-            }`}
-          >
-            <BookOpen className="h-3.5 w-3.5" />
-            Kho Kiến thức & SOP nội bộ ({state.knowledgeArticles.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setKbTab('lms')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${
-              kbTab === 'lms'
-                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
-            }`}
-          >
-            <GraduationCap className="h-3.5 w-3.5" />
-            Đào tạo Trực tuyến & Trắc nghiệm LMS ({state.lmsCourses.length})
-          </button>
-        </div>
+        <CompactTabBar
+          variant="underline"
+          activeId={kbTab}
+          onChange={setKbTab}
+          items={[
+            {
+              id: 'wiki',
+              label: 'Kho Kiến thức & SOP nội bộ',
+              shortLabel: 'Kiến thức & SOP',
+              count: state.knowledgeArticles.length,
+              icon: BookOpen,
+            },
+            {
+              id: 'lms',
+              label: 'Đào tạo Trực tuyến & Trắc nghiệm LMS',
+              shortLabel: 'Đào tạo LMS',
+              count: state.lmsCourses.length,
+              icon: GraduationCap,
+            },
+          ]}
+        />
 
         {kbTab === 'wiki' ? (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
@@ -653,32 +866,27 @@ export const ErpCollabModulesPanel: React.FC<ErpCollabModulesPanelProps> = ({
     <div className="space-y-5">
       {renderNotice()}
 
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 dark:border-slate-800">
-        <button
-          type="button"
-          onClick={() => setEsTab('events')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${
-            esTab === 'events'
-              ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-              : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
-          }`}
-        >
-          <CalendarDays className="h-3.5 w-3.5" />
-          Sự kiện & Check-in Vé QR ({state.events.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setEsTab('surveys')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${
-            esTab === 'surveys'
-              ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-              : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
-          }`}
-        >
-          <ClipboardList className="h-3.5 w-3.5" />
-          Khảo sát Khách hàng & Nội bộ ({state.surveys.length})
-        </button>
-      </div>
+      <CompactTabBar
+        variant="underline"
+        activeId={esTab}
+        onChange={setEsTab}
+        items={[
+          {
+            id: 'events',
+            label: 'Sự kiện & Check-in Vé QR',
+            shortLabel: 'Sự kiện & QR',
+            count: state.events.length,
+            icon: CalendarDays,
+          },
+          {
+            id: 'surveys',
+            label: 'Khảo sát Khách hàng & Nội bộ',
+            shortLabel: 'Khảo sát',
+            count: state.surveys.length,
+            icon: ClipboardList,
+          },
+        ]}
+      />
 
       {esTab === 'events' ? (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">

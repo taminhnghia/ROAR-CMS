@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import {
@@ -88,132 +88,132 @@ import type { ErpModulesConfig, ErpSubModuleId } from './types/erpTypes';
 import { useAdminPolicy } from './utils/staffPermissions';
 import { emitSubTabJump } from './utils/quickJump';
 
-// Code-split heavy views and public portals for fast first load
-const DashboardView = lazy(() =>
-  import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))
-);
-const LeadsView = lazy(() =>
+import { DashboardView } from './components/DashboardView';
+import { lazyWithRetry } from './utils/lazyWithRetry';
+
+// Code-split heavy views and public portals with automatic retry on transient chunk/module fetch errors
+const LeadsView = lazyWithRetry(() =>
   import('./components/LeadsView').then((m) => ({ default: m.LeadsView }))
 );
-const CampaignsView = lazy(() =>
+const CampaignsView = lazyWithRetry(() =>
   import('./components/CampaignsView').then((m) => ({ default: m.CampaignsView }))
 );
-const OrdersView = lazy(() =>
+const OrdersView = lazyWithRetry(() =>
   import('./components/OrdersView').then((m) => ({ default: m.OrdersView }))
 );
-const InventoryView = lazy(() =>
+const InventoryView = lazyWithRetry(() =>
   import('./components/InventoryView').then((m) => ({ default: m.InventoryView }))
 );
-const TasksView = lazy(() =>
+const TasksView = lazyWithRetry(() =>
   import('./components/TasksAndWidgetView').then((m) => ({ default: m.TasksView }))
 );
-const AutomationHubView = lazy(() =>
+const AutomationHubView = lazyWithRetry(() =>
   import('./components/AutomationHubView').then((m) => ({ default: m.AutomationHubView }))
 );
-const ReportsView = lazy(() =>
+const ReportsView = lazyWithRetry(() =>
   import('./components/ReportsView').then((m) => ({ default: m.ReportsView }))
 );
-const SettingsView = lazy(() =>
+const SettingsView = lazyWithRetry(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
-const PosRetailView = lazy(() =>
+const PosRetailView = lazyWithRetry(() =>
   import('./components/PosRetailView').then((m) => ({ default: m.PosRetailView }))
 );
-const OmnichannelInboxView = lazy(() =>
+const OmnichannelInboxView = lazyWithRetry(() =>
   import('./components/OmnichannelInboxView').then((m) => ({ default: m.OmnichannelInboxView }))
 );
-const OperationsWorkspaceView = lazy(() =>
+const OperationsWorkspaceView = lazyWithRetry(() =>
   import('./components/OperationsWorkspaceView').then((m) => ({
     default: m.OperationsWorkspaceView,
   }))
 );
-const VoiceToCrmModal = lazy(() =>
+const VoiceToCrmModal = lazyWithRetry(() =>
   import('./components/VoiceToCrmModal').then((m) => ({ default: m.VoiceToCrmModal }))
 );
-const TvWarRoomOverlay = lazy(() =>
+const TvWarRoomOverlay = lazyWithRetry(() =>
   import('./components/TvWarRoomOverlay').then((m) => ({ default: m.TvWarRoomOverlay }))
 );
-const PublicCheckoutPage = lazy(() =>
+const PublicCheckoutPage = lazyWithRetry(() =>
   import('./components/PublicCheckoutPage').then((m) => ({ default: m.PublicCheckoutPage }))
 );
-const CustomerPortalPage = lazy(() =>
+const CustomerPortalPage = lazyWithRetry(() =>
   import('./components/CustomerPortalPage').then((m) => ({ default: m.CustomerPortalPage }))
 );
-const PublicQuoteSignPage = lazy(() =>
+const PublicQuoteSignPage = lazyWithRetry(() =>
   import('./components/PublicQuoteSignPage').then((m) => ({ default: m.PublicQuoteSignPage }))
 );
-const PublicBookingPage = lazy(() =>
+const PublicBookingPage = lazyWithRetry(() =>
   import('./components/PublicBookingPage').then((m) => ({ default: m.PublicBookingPage }))
 );
-const PublicCsatPage = lazy(() =>
+const PublicCsatPage = lazyWithRetry(() =>
   import('./components/PublicCsatPage').then((m) => ({ default: m.PublicCsatPage }))
 );
-const PublicDocViewerPage = lazy(() =>
+const PublicDocViewerPage = lazyWithRetry(() =>
   import('./components/PublicDocViewerPage').then((m) => ({ default: m.PublicDocViewerPage }))
 );
-const PublicOptInFormPage = lazy(() =>
+const PublicOptInFormPage = lazyWithRetry(() =>
   import('./components/PublicOptInFormPage').then((m) => ({ default: m.PublicOptInFormPage }))
 );
-const PublicDealRoomPage = lazy(() =>
+const PublicDealRoomPage = lazyWithRetry(() =>
   import('./components/PublicDealRoomPage').then((m) => ({ default: m.PublicDealRoomPage }))
 );
-const PublicSalesECardPage = lazy(() =>
+const PublicSalesECardPage = lazyWithRetry(() =>
   import('./components/PublicSalesECardPage').then((m) => ({ default: m.PublicSalesECardPage }))
 );
-const PublicWholesalePortalPage = lazy(() =>
+const PublicWholesalePortalPage = lazyWithRetry(() =>
   import('./components/PublicWholesalePortalPage').then((m) => ({
     default: m.PublicWholesalePortalPage,
   }))
 );
-const PublicEContractSignPage = lazy(() =>
+const PublicEContractSignPage = lazyWithRetry(() =>
   import('./components/PublicEContractSignPage').then((m) => ({
     default: m.PublicEContractSignPage,
   }))
 );
-const PublicClientHubPage = lazy(() =>
+const PublicClientHubPage = lazyWithRetry(() =>
   import('./components/PublicClientHubPage').then((m) => ({ default: m.PublicClientHubPage }))
 );
-const PublicCustomerDisplayPage = lazy(() =>
+const PublicCustomerDisplayPage = lazyWithRetry(() =>
   import('./components/PublicCustomerDisplayPage').then((m) => ({
     default: m.PublicCustomerDisplayPage,
   }))
 );
-const DailyClosingBriefModal = lazy(() =>
+const DailyClosingBriefModal = lazyWithRetry(() =>
   import('./components/DailyClosingBriefModal').then((m) => ({
     default: m.DailyClosingBriefModal,
   }))
 );
-const PublicRepairTrackPage = lazy(() =>
+const PublicRepairTrackPage = lazyWithRetry(() =>
   import('./components/PublicRepairTrackPage').then((m) => ({
     default: m.PublicRepairTrackPage,
   }))
 );
-const PublicQrCheckinPage = lazy(() =>
+const PublicQrCheckinPage = lazyWithRetry(() =>
   import('./components/PublicQrCheckinPage').then((m) => ({
     default: m.PublicQrCheckinPage,
   }))
 );
-const KovaProductLandingPage = lazy(() =>
+const KovaProductLandingPage = lazyWithRetry(() =>
   import('./components/KovaProductLandingPage').then((m) => ({
     default: m.KovaProductLandingPage,
   }))
 );
-const KovaWikiGuidePage = lazy(() =>
+const KovaWikiGuidePage = lazyWithRetry(() =>
   import('./components/KovaWikiGuidePage').then((m) => ({
     default: m.KovaWikiGuidePage,
   }))
 );
-const KovaLegalDocsPage = lazy(() =>
+const KovaLegalDocsPage = lazyWithRetry(() =>
   import('./components/KovaLegalDocsPage').then((m) => ({
     default: m.KovaLegalDocsPage,
   }))
 );
-const ErpSuiteWorkspaceView = lazy(() =>
+const ErpSuiteWorkspaceView = lazyWithRetry(() =>
   import('./components/ErpSuiteWorkspaceView').then((m) => ({
     default: m.ErpSuiteWorkspaceView,
   }))
 );
-const ErpAppLauncherModal = lazy(() =>
+const ErpAppLauncherModal = lazyWithRetry(() =>
   import('./components/ErpAppLauncherModal').then((m) => ({
     default: m.ErpAppLauncherModal,
   }))
@@ -258,6 +258,11 @@ function KovaCRMWorkspace() {
   const [theme, setTheme] = useState<ThemeMode>('light');
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [erpSubModule, setErpSubModule] = useState<ErpSubModuleId>('mrp_qc');
+  const [pendingMeetRoomId, setPendingMeetRoomId] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const meet = params.get('meet');
+    return meet ? meet.trim() : null;
+  });
   const [erpLauncherOpen, setErpLauncherOpen] = useState(false);
   const [erpModulesConfig, setErpModulesConfig] = useState<ErpModulesConfig>({
     preset: 'all',
@@ -312,7 +317,7 @@ function KovaCRMWorkspace() {
     ) {
       return true;
     }
-    if (params.get('app') === '1' || params.get('login') === '1') {
+    if (params.get('app') === '1' || params.get('login') === '1' || Boolean(params.get('meet'))) {
       return false;
     }
     const otherPublicParams = [
@@ -341,8 +346,15 @@ function KovaCRMWorkspace() {
   });
   const [showLoginFromLanding, setShowLoginFromLanding] = useState<boolean>(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('login') === '1' || params.get('app') === '1';
+    return params.get('login') === '1' || params.get('app') === '1' || Boolean(params.get('meet'));
   });
+
+  useEffect(() => {
+    if (isAuthenticated && pendingMeetRoomId) {
+      setActiveTab('erp');
+      setErpSubModule('discuss');
+    }
+  }, [isAuthenticated, pendingMeetRoomId]);
 
   // Public Shareable Mini-Order / Lead Form Mode (?public=order&src=...)
   const [publicMode, setPublicMode] = useState<boolean>(() => {
@@ -2317,6 +2329,20 @@ function KovaCRMWorkspace() {
                 modulesConfig={erpModulesConfig}
                 onOpenAppLauncher={() => setErpLauncherOpen(true)}
                 isManager={effectiveRole === 'manager' || isSuperAdmin}
+                currentUserName={activeDisplayName}
+                autoJoinMeetRoomId={pendingMeetRoomId}
+                onClearAutoJoinMeet={() => {
+                  setPendingMeetRoomId(null);
+                  try {
+                    const url = new URL(window.location.href);
+                    if (url.searchParams.has('meet')) {
+                      url.searchParams.delete('meet');
+                      window.history.replaceState({}, '', url.pathname + url.search);
+                    }
+                  } catch {
+                    // ignore
+                  }
+                }}
               />
             )}
 

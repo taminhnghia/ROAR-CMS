@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   Copy,
+  FileText,
   Hand,
   LayoutGrid,
   Maximize2,
@@ -12,7 +13,9 @@ import {
   MonitorUp,
   PhoneOff,
   Pin,
+  RefreshCw,
   Send,
+  Settings,
   Smile,
   Users,
   Video,
@@ -47,6 +50,7 @@ interface InternalVideoMeetingModalProps {
   currentUserName: string;
   channelMessages: ErpDiscussMessage[];
   onSendChannelMessage: (content: string, referenceTag?: string) => Promise<boolean>;
+  onRefreshMessages?: () => void;
   onLeave: () => void;
 }
 
@@ -54,9 +58,11 @@ const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
   ],
 };
 
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const QUICK_EMOJIS = ['👍', '👏', '❤️', '🎉'];
 
 const VideoStreamTile: React.FC<{
@@ -69,6 +75,7 @@ const VideoStreamTile: React.FC<{
   camOn: boolean;
   screenSharing: boolean;
   handRaised: boolean;
+  isSpeaking?: boolean;
   isLocal?: boolean;
   isPinned?: boolean;
   onPin?: () => void;
@@ -82,6 +89,7 @@ const VideoStreamTile: React.FC<{
   camOn,
   screenSharing,
   handRaised,
+  isSpeaking = false,
   isLocal = false,
   isPinned = false,
   onPin,
@@ -96,11 +104,23 @@ const VideoStreamTile: React.FC<{
   );
 
   useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.srcObject = hasLiveVideo ? stream : null;
+    const vid = videoRef.current;
+    if (vid) {
+      if (hasLiveVideo && stream) {
+        if (vid.srcObject !== stream) vid.srcObject = stream;
+        vid.play().catch(() => {});
+      } else {
+        vid.srcObject = null;
+      }
     }
-    if (!muted && audioRef.current) {
-      audioRef.current.srcObject = stream || null;
+    const aud = audioRef.current;
+    if (!muted && aud) {
+      if (stream) {
+        if (aud.srcObject !== stream) aud.srcObject = stream;
+        aud.play().catch(() => {});
+      } else {
+        aud.srcObject = null;
+      }
     }
   }, [stream, hasLiveVideo, muted]);
 
@@ -113,15 +133,16 @@ const VideoStreamTile: React.FC<{
 
   return (
     <div
-      className={`group relative flex h-full min-h-[190px] w-full flex-col items-center justify-center overflow-hidden rounded-xl border bg-slate-900 ${
+      className={`group relative flex h-full min-h-[200px] w-full flex-col items-center justify-center overflow-hidden rounded-xl border bg-slate-900 transition-colors ${
         handRaised
           ? 'border-amber-400'
           : screenSharing
             ? 'border-sky-400'
-            : 'border-slate-800'
+            : isSpeaking
+              ? 'border-emerald-400'
+              : 'border-slate-800'
       }`}
     >
-      {/* Hidden audio element for remote audio-only participants */}
       {!muted && <audio ref={audioRef} autoPlay playsInline />}
 
       {hasLiveVideo ? (
@@ -136,7 +157,13 @@ const VideoStreamTile: React.FC<{
         />
       ) : (
         <div className="flex flex-col items-center justify-center gap-2.5 p-6 text-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-full border border-slate-700 bg-slate-800 text-lg font-bold text-slate-100">
+          <div
+            className={`flex h-16 w-16 items-center justify-center rounded-full border text-lg font-bold text-slate-100 ${
+              isSpeaking
+                ? 'border-emerald-400 bg-emerald-950/60'
+                : 'border-slate-700 bg-slate-800'
+            }`}
+          >
             {initials || 'KV'}
           </div>
           <div>
@@ -180,9 +207,9 @@ const VideoStreamTile: React.FC<{
 
       {/* Bottom nameplate */}
       <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 rounded-md bg-slate-950/75 px-2.5 py-1 text-xs text-slate-100 backdrop-blur-xs">
+        <div className="flex items-center gap-1.5 rounded-md bg-slate-950/80 px-2.5 py-1 text-xs text-slate-100">
           {micOn ? (
-            <Mic className="h-3.5 w-3.5 text-emerald-400" />
+            <Mic className={`h-3.5 w-3.5 ${isSpeaking ? 'text-emerald-300' : 'text-emerald-400'}`} />
           ) : (
             <MicOff className="h-3.5 w-3.5 text-rose-400" />
           )}
@@ -202,6 +229,7 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
   currentUserName,
   channelMessages,
   onSendChannelMessage,
+  onRefreshMessages,
   onLeave,
 }) => {
   const peerIdRef = useRef<string>(
@@ -210,6 +238,8 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
   const localStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const pcsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const remoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
+  const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const wsRef = useRef<WebSocket | null>(null);
   const useHttpFallbackRef = useRef<boolean>(false);
   const pollTimerRef = useRef<number | null>(null);
@@ -218,20 +248,45 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
   const [participants, setParticipants] = useState<MeetParticipant[]>([]);
-  const [micOn, setMicOn] = useState<boolean>(true);
-  const [camOn, setCamOn] = useState<boolean>(initialMode === 'video');
+  const [micOn, setMicOn] = useState<boolean>(false);
+  const [camOn, setCamOn] = useState<boolean>(false);
   const [screenSharing, setScreenSharing] = useState<boolean>(false);
   const [handRaised, setHandRaised] = useState<boolean>(false);
+  const [localSpeaking, setLocalSpeaking] = useState<boolean>(false);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
   const [transportLabel, setTransportLabel] = useState<string>('Đang kết nối phòng họp...');
   const [minimized, setMinimized] = useState<boolean>(false);
-  const [sideTab, setSideTab] = useState<'none' | 'chat' | 'people'>('none');
+  const [sideTab, setSideTab] = useState<'none' | 'chat' | 'people' | 'minutes' | 'devices'>('none');
   const [pinnedPeerId, setPinnedPeerId] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [elapsedSec, setElapsedSec] = useState<number>(0);
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
   const [chatInput, setChatInput] = useState<string>('');
   const [sendingChat, setSendingChat] = useState<boolean>(false);
+  const [minutesDraft, setMinutesDraft] = useState<string>('');
+  const [savingMinutes, setSavingMinutes] = useState<boolean>(false);
+  const [minutesSavedOk, setMinutesSavedOk] = useState<boolean>(false);
+
+  // Device lists
+  const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([]);
+  const [videoInputs, setVideoInputs] = useState<MediaDeviceInfo[]>([]);
+  const [selectedMicId, setSelectedMicId] = useState<string>('');
+  const [selectedCamId, setSelectedCamId] = useState<string>('');
+
+  const refreshDevices = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const mics = devices.filter((d) => d.kind === 'audioinput');
+      const cams = devices.filter((d) => d.kind === 'videoinput');
+      setAudioInputs(mics);
+      setVideoInputs(cams);
+      setSelectedMicId((prev) => prev || mics[0]?.deviceId || '');
+      setSelectedCamId((prev) => prev || cams[0]?.deviceId || '');
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const pushReaction = useCallback((name: string, emoji: string) => {
     const id = `rx_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
@@ -241,7 +296,7 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
     }, 3200);
   }, []);
 
-  // Send WebRTC signal over WS or HTTP fallback
+  // Send WebRTC signal over WS or HTTP fallback (with explicit JSON header!)
   const sendSignal = useCallback(
     async (
       targetPeerId: string,
@@ -262,6 +317,7 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
       }
       await memberAuthFetch(`/api/erp/discuss/meetings/${encodeURIComponent(roomId)}/signal`, {
         method: 'POST',
+        headers: JSON_HEADERS,
         body: JSON.stringify({
           fromPeerId: peerIdRef.current,
           targetPeerId,
@@ -295,6 +351,7 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
       }
       await memberAuthFetch(`/api/erp/discuss/meetings/${encodeURIComponent(roomId)}/state`, {
         method: 'POST',
+        headers: JSON_HEADERS,
         body: JSON.stringify({
           peerId: peerIdRef.current,
           ...patch,
@@ -302,6 +359,23 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
       }).catch(() => {});
     },
     [roomId]
+  );
+
+  const renegotiateWithPeer = useCallback(
+    async (remotePeerId: string, pc: RTCPeerConnection) => {
+      try {
+        if (pc.signalingState !== 'stable') return;
+        const offer = await pc.createOffer({
+          offerToReceiveAudio: true,
+          offerToReceiveVideo: true,
+        });
+        await pc.setLocalDescription(offer);
+        await sendSignal(remotePeerId, 'offer', pc.localDescription);
+      } catch {
+        // ignore transient negotiation errors
+      }
+    },
+    [sendSignal]
   );
 
   const closePeerConnection = useCallback((remotePeerId: string) => {
@@ -314,6 +388,8 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
       }
       pcsRef.current.delete(remotePeerId);
     }
+    remoteStreamsRef.current.delete(remotePeerId);
+    pendingIceRef.current.delete(remotePeerId);
     setRemoteStreams((prev) => {
       if (!prev[remotePeerId]) return prev;
       const copy = { ...prev };
@@ -329,12 +405,20 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
 
       const pc = new RTCPeerConnection(RTC_CONFIG);
 
-      // Attach current active stream tracks (screen share or camera/mic)
-      const activeStream = screenStreamRef.current || localStreamRef.current;
-      if (activeStream) {
-        activeStream.getTracks().forEach((track) => {
-          pc.addTrack(track, activeStream);
-        });
+      // Attach current active stream tracks (audio from localStream + video from screen or camera)
+      const audioTrack = localStreamRef.current?.getAudioTracks()[0] || null;
+      const videoTrack =
+        screenStreamRef.current?.getVideoTracks()[0] ||
+        localStreamRef.current?.getVideoTracks()[0] ||
+        null;
+      const outgoingStream = new MediaStream();
+      if (audioTrack) {
+        outgoingStream.addTrack(audioTrack);
+        pc.addTrack(audioTrack, outgoingStream);
+      }
+      if (videoTrack) {
+        outgoingStream.addTrack(videoTrack);
+        pc.addTrack(videoTrack, outgoingStream);
       }
 
       pc.onicecandidate = (evt) => {
@@ -343,14 +427,23 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
         }
       };
 
+      // Merge audio + video tracks cleanly into a single persistent MediaStream per remote peer
       pc.ontrack = (evt) => {
-        const [stream] = evt.streams;
-        if (stream) {
-          setRemoteStreams((prev) => ({ ...prev, [remotePeerId]: stream }));
-        } else {
-          const fallbackStream = new MediaStream([evt.track]);
-          setRemoteStreams((prev) => ({ ...prev, [remotePeerId]: fallbackStream }));
+        let merged = remoteStreamsRef.current.get(remotePeerId);
+        if (!merged) {
+          merged = new MediaStream();
+          remoteStreamsRef.current.set(remotePeerId, merged);
         }
+        const incomingTracks =
+          evt.streams && evt.streams[0] ? evt.streams[0].getTracks() : [evt.track];
+        for (const t of incomingTracks) {
+          if (!merged.getTracks().some((existingT) => existingT.id === t.id)) {
+            merged.addTrack(t);
+          }
+        }
+        const snapshot = new MediaStream(merged.getTracks());
+        remoteStreamsRef.current.set(remotePeerId, snapshot);
+        setRemoteStreams((prev) => ({ ...prev, [remotePeerId]: snapshot }));
       };
 
       pc.onconnectionstatechange = () => {
@@ -370,33 +463,36 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
       const myId = peerIdRef.current;
       const activeIds = new Set(list.map((p) => p.peerId));
 
-      // Remove stale peer connections
       Array.from(pcsRef.current.keys()).forEach((pid) => {
         if (!activeIds.has(pid)) {
           closePeerConnection(pid);
         }
       });
 
-      // Deterministic initiator rule: lexicographically larger peerId initiates SDP offer
+      // Deterministic initiator rule prevents SDP glare
       for (const p of list) {
         if (p.peerId === myId) continue;
         if (!pcsRef.current.has(p.peerId) && myId > p.peerId) {
-          try {
-            const pc = getOrCreatePeerConnection(p.peerId);
-            const offer = await pc.createOffer({
-              offerToReceiveAudio: true,
-              offerToReceiveVideo: true,
-            });
-            await pc.setLocalDescription(offer);
-            await sendSignal(p.peerId, 'offer', pc.localDescription);
-          } catch {
-            // ignore transient negotiation errors
-          }
+          const pc = getOrCreatePeerConnection(p.peerId);
+          await renegotiateWithPeer(p.peerId, pc);
         }
       }
     },
-    [closePeerConnection, getOrCreatePeerConnection, sendSignal]
+    [closePeerConnection, getOrCreatePeerConnection, renegotiateWithPeer]
   );
+
+  const flushPendingIce = useCallback(async (remotePeerId: string, pc: RTCPeerConnection) => {
+    const queued = pendingIceRef.current.get(remotePeerId);
+    if (!queued || queued.length === 0) return;
+    pendingIceRef.current.set(remotePeerId, []);
+    for (const cand of queued) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(cand));
+      } catch {
+        // ignore stale ICE
+      }
+    }
+  }, []);
 
   const handleIncomingSignal = useCallback(
     async (env: {
@@ -417,6 +513,7 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
           await pc.setRemoteDescription(
             new RTCSessionDescription(env.payload as RTCSessionDescriptionInit)
           );
+          await flushPendingIce(env.fromPeerId, pc);
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           await sendSignal(env.fromPeerId, 'answer', pc.localDescription);
@@ -425,15 +522,23 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
             await pc.setRemoteDescription(
               new RTCSessionDescription(env.payload as RTCSessionDescriptionInit)
             );
+            await flushPendingIce(env.fromPeerId, pc);
           }
         } else if (env.kind === 'ice' && env.payload) {
-          await pc.addIceCandidate(new RTCIceCandidate(env.payload as RTCIceCandidateInit));
+          const iceInit = env.payload as RTCIceCandidateInit;
+          if (!pc.remoteDescription || !pc.remoteDescription.type) {
+            const list = pendingIceRef.current.get(env.fromPeerId) || [];
+            list.push(iceInit);
+            pendingIceRef.current.set(env.fromPeerId, list);
+          } else {
+            await pc.addIceCandidate(new RTCIceCandidate(iceInit));
+          }
         }
       } catch {
-        // Ignore stale ICE / duplicate SDP candidates
+        // Ignore stale ICE / duplicate SDP
       }
     },
-    [getOrCreatePeerConnection, pushReaction, sendSignal]
+    [flushPendingIce, getOrCreatePeerConnection, pushReaction, sendSignal]
   );
 
   // Elapsed meeting timer
@@ -442,19 +547,132 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
     return () => window.clearInterval(id);
   }, []);
 
-  // Main lifecycle: acquire local media -> connect WebSocket signaling (or automatic HTTP fallback)
+  // Poll channel messages every 4s while inside the call so in-call chat stays synced across peers
+  useEffect(() => {
+    if (!onRefreshMessages) return;
+    const id = window.setInterval(() => {
+      onRefreshMessages();
+    }, 4000);
+    return () => window.clearInterval(id);
+  }, [onRefreshMessages]);
+
+  // Local audio activity indicator (highlights speaking tile border)
+  useEffect(() => {
+    if (!localStream || !micOn || localStream.getAudioTracks().length === 0) {
+      setLocalSpeaking(false);
+      return;
+    }
+    let audioCtx: AudioContext | null = null;
+    let rafId = 0;
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      audioCtx = new AudioCtx();
+      const source = audioCtx.createMediaStreamSource(localStream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      let lastCheck = 0;
+
+      const tick = (ts: number) => {
+        if (ts - lastCheck > 150) {
+          lastCheck = ts;
+          analyser.getByteFrequencyData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i++) sum += data[i];
+          const avg = sum / data.length;
+          setLocalSpeaking(avg > 18);
+        }
+        rafId = window.requestAnimationFrame(tick);
+      };
+      rafId = window.requestAnimationFrame(tick);
+    } catch {
+      setLocalSpeaking(false);
+    }
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      audioCtx?.close().catch(() => {});
+    };
+  }, [localStream, micOn]);
+
+  // Acquire local media helper (reusable for initial boot + manual retry/device switch)
+  const acquireLocalMedia = useCallback(
+    async (
+      wantVideo: boolean,
+      micDeviceId?: string,
+      camDeviceId?: string
+    ): Promise<{ mic: boolean; cam: boolean; stream: MediaStream | null }> => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setMediaNotice(
+          'Trình duyệt hiện tại không hỗ trợ truy cập Camera/Micro — bạn vẫn có thể nghe, xem và chat trực tiếp.'
+        );
+        return { mic: false, cam: false, stream: null };
+      }
+
+      const audioConstraint: boolean | MediaTrackConstraints = micDeviceId
+        ? { deviceId: { exact: micDeviceId } }
+        : true;
+      const videoConstraint: boolean | MediaTrackConstraints = wantVideo
+        ? camDeviceId
+          ? { deviceId: { exact: camDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+          : { width: { ideal: 1280 }, height: { ideal: 720 } }
+        : false;
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: audioConstraint,
+          video: videoConstraint,
+        });
+        setMediaNotice(null);
+        await refreshDevices();
+        return {
+          mic: stream.getAudioTracks().length > 0,
+          cam: stream.getVideoTracks().length > 0,
+          stream,
+        };
+      } catch {
+        if (wantVideo) {
+          try {
+            const audioOnly = await navigator.mediaDevices.getUserMedia({
+              audio: audioConstraint,
+              video: false,
+            });
+            setMediaNotice('Không tìm thấy Camera hoặc chưa cấp quyền — đã tự chuyển sang gọi thoại (Micro).');
+            await refreshDevices();
+            return { mic: true, cam: false, stream: audioOnly };
+          } catch {
+            setMediaNotice(
+              'Đang tham gia ở chế độ Nghe & Xem (trình duyệt chưa cấp quyền Micro/Camera). Bấm "Thử bật lại thiết bị" sau khi cho phép.'
+            );
+            return { mic: false, cam: false, stream: null };
+          }
+        }
+        setMediaNotice(
+          'Đang tham gia ở chế độ Nghe & Xem (thiết bị chưa cấp quyền Micro).'
+        );
+        return { mic: false, cam: false, stream: null };
+      }
+    },
+    [refreshDevices]
+  );
+
+  // Main lifecycle: acquire media -> WebSocket signaling with automatic HTTP fallback
   useEffect(() => {
     let cancelled = false;
+    cleanedUpRef.current = false;
+    useHttpFallbackRef.current = false;
 
     const startHttpFallback = async (initialMic: boolean, initialCam: boolean) => {
       if (cancelled || useHttpFallbackRef.current) return;
       useHttpFallbackRef.current = true;
-      setTransportLabel('Kết nối phòng họp trực tuyến');
+      setTransportLabel('Kết nối phòng họp trực tuyến (HTTP Sync)');
 
       const joinRes = await memberAuthFetch(
         `/api/erp/discuss/meetings/${encodeURIComponent(roomId)}/join`,
         {
           method: 'POST',
+          headers: JSON_HEADERS,
           body: JSON.stringify({
             peerId: peerIdRef.current,
             channelName: roomName,
@@ -500,67 +718,20 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
     };
 
     const boot = async () => {
-      let acquiredMic = false;
-      let acquiredCam = false;
-
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({
-            audio: true,
-            video: initialMode === 'video' ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false,
-          });
-          if (cancelled) {
-            stream.getTracks().forEach((t) => t.stop());
-            return;
-          }
-          localStreamRef.current = stream;
-          setLocalStream(stream);
-          acquiredMic = stream.getAudioTracks().length > 0;
-          acquiredCam = stream.getVideoTracks().length > 0;
-          setMicOn(acquiredMic);
-          setCamOn(acquiredCam);
-        } catch {
-          // Retry audio-only if camera failed
-          if (initialMode === 'video') {
-            try {
-              const audioOnly = await navigator.mediaDevices.getUserMedia({
-                audio: true,
-                video: false,
-              });
-              if (cancelled) {
-                audioOnly.getTracks().forEach((t) => t.stop());
-                return;
-              }
-              localStreamRef.current = audioOnly;
-              setLocalStream(audioOnly);
-              acquiredMic = true;
-              acquiredCam = false;
-              setMicOn(true);
-              setCamOn(false);
-              setMediaNotice('Không tìm thấy Camera — đã tự chuyển sang gọi thoại (Micro).');
-            } catch {
-              setMicOn(false);
-              setCamOn(false);
-              setMediaNotice('Đang tham gia ở chế độ nghe & xem (thiết bị chưa cấp quyền Micro/Camera).');
-            }
-          } else {
-            setMicOn(false);
-            setCamOn(false);
-            setMediaNotice('Đang tham gia ở chế độ nghe & xem (thiết bị chưa cấp quyền Micro).');
-          }
-        }
-      } else {
-        setMicOn(false);
-        setCamOn(false);
-        setMediaNotice('Trình duyệt không hỗ trợ truy cập Camera/Micro — đang ở chế độ nghe & xem.');
+      const acquired = await acquireLocalMedia(initialMode === 'video');
+      if (cancelled) {
+        acquired.stream?.getTracks().forEach((t) => t.stop());
+        return;
       }
 
-      if (cancelled) return;
+      localStreamRef.current = acquired.stream;
+      setLocalStream(acquired.stream);
+      setMicOn(acquired.mic);
+      setCamOn(acquired.cam);
 
-      // Try real-time WebSocket signaling first
       const token = getMemberToken();
       if (!token) {
-        await startHttpFallback(acquiredMic, acquiredCam);
+        await startHttpFallback(acquired.mic, acquired.cam);
         return;
       }
 
@@ -579,9 +750,9 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
             } catch {
               // ignore
             }
-            startHttpFallback(acquiredMic, acquiredCam);
+            startHttpFallback(acquired.mic, acquired.cam);
           }
-        }, 3500);
+        }, 3000);
 
         ws.onopen = () => {
           opened = true;
@@ -594,8 +765,8 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
               channelName: roomName,
               peerId: peerIdRef.current,
               name: currentUserName,
-              micOn: acquiredMic,
-              camOn: acquiredCam,
+              micOn: acquired.mic,
+              camOn: acquired.cam,
               screenSharing: false,
               handRaised: false,
             })
@@ -635,17 +806,17 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
         ws.onerror = () => {
           if (!opened) {
             window.clearTimeout(connectTimeout);
-            startHttpFallback(acquiredMic, acquiredCam);
+            startHttpFallback(acquired.mic, acquired.cam);
           }
         };
 
         ws.onclose = () => {
           if (!cancelled && !cleanedUpRef.current) {
-            startHttpFallback(acquiredMic, acquiredCam);
+            startHttpFallback(acquired.mic, acquired.cam);
           }
         };
       } catch {
-        await startHttpFallback(acquiredMic, acquiredCam);
+        await startHttpFallback(acquired.mic, acquired.cam);
       }
     };
 
@@ -671,6 +842,7 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
       }
       memberAuthFetch(`/api/erp/discuss/meetings/${encodeURIComponent(roomId)}/leave`, {
         method: 'POST',
+        headers: JSON_HEADERS,
         body: JSON.stringify({ peerId: peerIdRef.current }),
       }).catch(() => {});
 
@@ -682,15 +854,57 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
         }
       });
       pcsRef.current.clear();
+      remoteStreamsRef.current.clear();
+      pendingIceRef.current.clear();
 
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
       screenStreamRef.current?.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
       screenStreamRef.current = null;
     };
-  }, [currentUserName, handleIncomingSignal, initialMode, reconcilePeerConnections, roomId, roomName]);
+  }, [
+    acquireLocalMedia,
+    currentUserName,
+    handleIncomingSignal,
+    initialMode,
+    reconcilePeerConnections,
+    roomId,
+    roomName,
+  ]);
 
-  // Toggle Microphone
+  const attachTrackToAllPeers = async (track: MediaStreamTrack, stream: MediaStream) => {
+    for (const [remoteId, pc] of pcsRef.current.entries()) {
+      const sender = pc.getSenders().find((s) => s.track?.kind === track.kind);
+      if (sender) {
+        await sender.replaceTrack(track).catch(() => {});
+      } else {
+        pc.addTrack(track, stream);
+        await renegotiateWithPeer(remoteId, pc);
+      }
+    }
+  };
+
+  // Switch Mic/Cam device on the fly
+  const handleSwitchDevices = async (nextMicId: string, nextCamId: string) => {
+    setSelectedMicId(nextMicId);
+    setSelectedCamId(nextCamId);
+    const acquired = await acquireLocalMedia(camOn || initialMode === 'video', nextMicId, nextCamId);
+    if (!acquired.stream) return;
+
+    localStreamRef.current?.getTracks().forEach((t) => t.stop());
+    localStreamRef.current = acquired.stream;
+    setLocalStream(screenSharing && screenStreamRef.current ? screenStreamRef.current : acquired.stream);
+    setMicOn(acquired.mic);
+    setCamOn(acquired.cam);
+
+    const aTrack = acquired.stream.getAudioTracks()[0];
+    const vTrack = acquired.stream.getVideoTracks()[0];
+    if (aTrack) await attachTrackToAllPeers(aTrack, acquired.stream);
+    if (vTrack && !screenSharing) await attachTrackToAllPeers(vTrack, acquired.stream);
+    syncMyState({ micOn: acquired.mic, camOn: acquired.cam });
+  };
+
+  // Toggle Microphone (with proper renegotiation if track newly added)
   const handleToggleMic = async () => {
     const stream = localStreamRef.current;
     if (stream && stream.getAudioTracks().length > 0) {
@@ -703,7 +917,10 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
       return;
     }
     try {
-      const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      const audioStream = await navigator.mediaDevices.getUserMedia({
+        audio: selectedMicId ? { deviceId: { exact: selectedMicId } } : true,
+        video: false,
+      });
       const [audioTrack] = audioStream.getAudioTracks();
       if (!audioTrack) return;
       if (!localStreamRef.current) {
@@ -711,13 +928,14 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
       } else {
         localStreamRef.current.addTrack(audioTrack);
       }
-      setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
-      pcsRef.current.forEach((pc) => {
-        pc.addTrack(audioTrack, localStreamRef.current!);
-      });
+      const combined = new MediaStream(localStreamRef.current.getTracks());
+      localStreamRef.current = combined;
+      if (!screenSharing) setLocalStream(combined);
+      await attachTrackToAllPeers(audioTrack, combined);
       setMicOn(true);
       setMediaNotice(null);
       syncMyState({ micOn: true });
+      refreshDevices();
     } catch {
       setMediaNotice('Không thể bật Micro — vui lòng cấp quyền truy cập Micro trên trình duyệt.');
     }
@@ -737,7 +955,9 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
     }
     try {
       const camStream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+        video: selectedCamId
+          ? { deviceId: { exact: selectedCamId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+          : { width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false,
       });
       const [videoTrack] = camStream.getVideoTracks();
@@ -749,27 +969,14 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
       }
       const combined = new MediaStream(localStreamRef.current.getTracks());
       localStreamRef.current = combined;
-      setLocalStream(combined);
-
-      pcsRef.current.forEach(async (pc, remoteId) => {
-        const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
-        if (sender) {
-          await sender.replaceTrack(videoTrack);
-        } else {
-          pc.addTrack(videoTrack, combined);
-          try {
-            const offer = await pc.createOffer();
-            await pc.setLocalDescription(offer);
-            await sendSignal(remoteId, 'offer', pc.localDescription);
-          } catch {
-            // ignore
-          }
-        }
-      });
-
+      if (!screenSharing) {
+        setLocalStream(combined);
+        await attachTrackToAllPeers(videoTrack, combined);
+      }
       setCamOn(true);
       setMediaNotice(null);
       syncMyState({ camOn: true });
+      refreshDevices();
     } catch {
       setMediaNotice('Không thể bật Camera — thiết bị không có camera hoặc chưa cấp quyền.');
     }
@@ -782,13 +989,15 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
     setScreenSharing(false);
 
     const camTrack = localStreamRef.current?.getVideoTracks()[0] || null;
-    pcsRef.current.forEach(async (pc) => {
+    for (const pc of pcsRef.current.values()) {
       const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
       if (sender) {
         await sender.replaceTrack(camTrack).catch(() => {});
       }
-    });
-    setLocalStream(localStreamRef.current ? new MediaStream(localStreamRef.current.getTracks()) : null);
+    }
+    setLocalStream(
+      localStreamRef.current ? new MediaStream(localStreamRef.current.getTracks()) : null
+    );
     syncMyState({ screenSharing: false });
   }, [syncMyState]);
 
@@ -814,21 +1023,7 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
         stopScreenShare();
       };
 
-      pcsRef.current.forEach(async (pc, remoteId) => {
-        const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
-        if (sender) {
-          await sender.replaceTrack(screenTrack).catch(() => {});
-        } else {
-          pc.addTrack(screenTrack, displayStream);
-          try {
-            const offer = await pc.createOffer();
-            await pc.setLocalDescription(offer);
-            await sendSignal(remoteId, 'offer', pc.localDescription);
-          } catch {
-            // ignore
-          }
-        }
-      });
+      await attachTrackToAllPeers(screenTrack, displayStream);
 
       setScreenSharing(true);
       setLocalStream(displayStream);
@@ -859,9 +1054,26 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
   const handleSendChat = async () => {
     if (!chatInput.trim()) return;
     setSendingChat(true);
-    const ok = await onSendChannelMessage(chatInput.trim(), `HOP-${roomId.slice(-6).toUpperCase()}`);
+    const ok = await onSendChannelMessage(
+      chatInput.trim(),
+      `HOP-${roomId.slice(-6).toUpperCase()}`
+    );
     if (ok) setChatInput('');
     setSendingChat(false);
+  };
+
+  const handleSaveMinutes = async () => {
+    if (!minutesDraft.trim()) return;
+    setSavingMinutes(true);
+    const attendeeNames = allTiles.map((t) => t.name).join(', ');
+    const formatted = `[BIÊN BẢN CUỘC HỌP ${roomName}]\nThời lượng: ${formattedTime} · Tham dự: ${attendeeNames}\n\n${minutesDraft.trim()}`;
+    const ok = await onSendChannelMessage(formatted, 'BIEN-BAN-HOP');
+    if (ok) {
+      setMinutesDraft('');
+      setMinutesSavedOk(true);
+      window.setTimeout(() => setMinutesSavedOk(false), 2600);
+    }
+    setSavingMinutes(false);
   };
 
   const formattedTime = useMemo(() => {
@@ -885,6 +1097,7 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
         camOn,
         screenSharing,
         handRaised,
+        isSpeaking: localSpeaking,
         stream: localStream,
         isLocal: true,
       },
@@ -896,6 +1109,7 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
         camOn: p.camOn,
         screenSharing: p.screenSharing,
         handRaised: p.handRaised,
+        isSpeaking: false,
         stream: remoteStreams[p.peerId] || null,
         isLocal: false,
       })),
@@ -904,6 +1118,7 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
       camOn,
       currentUserName,
       handRaised,
+      localSpeaking,
       localStream,
       micOn,
       remoteParticipants,
@@ -921,7 +1136,7 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
       <div className="fixed bottom-4 right-4 z-50 flex w-80 items-center justify-between gap-3 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-slate-100 shadow-lg">
         <div className="min-w-0">
           <div className="truncate text-xs font-semibold">{roomName}</div>
-          <div className="font-mono-num text-[11px] text-emerald-400">
+          <div className="font-mono-num text-[11px] text-emerald-400 tabular-nums">
             Đang họp · {totalPeople} người · {formattedTime}
           </div>
         </div>
@@ -1025,14 +1240,21 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
       </div>
 
       {mediaNotice && (
-        <div className="border-b border-amber-900/60 bg-amber-950/60 px-4 py-2 text-xs text-amber-200">
-          {mediaNotice}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-900/60 bg-amber-950/60 px-4 py-2 text-xs text-amber-200">
+          <span>{mediaNotice}</span>
+          <button
+            type="button"
+            onClick={() => handleSwitchDevices(selectedMicId, selectedCamId)}
+            className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-900/50 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-900"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Thử bật lại thiết bị
+          </button>
         </div>
       )}
 
       {/* Main Stage + Optional Side Drawer */}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {/* Floating Reactions */}
         {reactions.length > 0 && (
           <div className="pointer-events-none absolute bottom-4 left-4 z-20 flex flex-col gap-1.5">
             {reactions.map((rx) => (
@@ -1062,6 +1284,7 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
                   camOn={pinnedTile.camOn}
                   screenSharing={pinnedTile.screenSharing}
                   handRaised={pinnedTile.handRaised}
+                  isSpeaking={pinnedTile.isSpeaking}
                   isLocal={pinnedTile.isLocal}
                   isPinned
                   onPin={() => setPinnedPeerId(null)}
@@ -1082,6 +1305,7 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
                         camOn={t.camOn}
                         screenSharing={t.screenSharing}
                         handRaised={t.handRaised}
+                        isSpeaking={t.isSpeaking}
                         isLocal={t.isLocal}
                         onPin={() => setPinnedPeerId(t.peerId)}
                       />
@@ -1113,6 +1337,7 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
                   camOn={t.camOn}
                   screenSharing={t.screenSharing}
                   handRaised={t.handRaised}
+                  isSpeaking={t.isSpeaking}
                   isLocal={t.isLocal}
                   onPin={() => setPinnedPeerId(t.peerId)}
                 />
@@ -1121,14 +1346,18 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
           )}
         </div>
 
-        {/* Right Side Panel (In-Call Chat / Participants) */}
+        {/* Right Side Panel (Chat / Participants / Minutes / Devices) */}
         {sideTab !== 'none' && (
           <aside className="flex w-80 shrink-0 flex-col border-l border-slate-800 bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-800 px-3.5 py-2.5">
               <div className="text-xs font-semibold text-white">
                 {sideTab === 'chat'
                   ? `Trò chuyện kênh (${channelMessages.length})`
-                  : `Thành viên tham dự (${totalPeople})`}
+                  : sideTab === 'people'
+                    ? `Thành viên tham dự (${totalPeople})`
+                    : sideTab === 'minutes'
+                      ? 'Biên bản & Ghi chú họp'
+                      : 'Thiết bị Micro & Camera'}
               </div>
               <button
                 type="button"
@@ -1139,12 +1368,12 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
               </button>
             </div>
 
-            {sideTab === 'chat' ? (
+            {sideTab === 'chat' && (
               <>
                 <div className="flex-1 space-y-2.5 overflow-y-auto p-3 text-xs">
                   {channelMessages.length === 0 ? (
                     <div className="py-8 text-center text-slate-400">
-                      Tin nhắn gửi tại đây được lưu thẳng vào kênh Thảo luận nội bộ.
+                      Tin nhắn gửi tại đây được đồng bộ thẳng vào kênh Thảo luận nội bộ.
                     </div>
                   ) : (
                     channelMessages.slice(-40).map((m) => (
@@ -1189,7 +1418,9 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
                   </div>
                 </div>
               </>
-            ) : (
+            )}
+
+            {sideTab === 'people' && (
               <div className="flex-1 divide-y divide-slate-800 overflow-y-auto p-3 text-xs">
                 {allTiles.map((t) => (
                   <div key={t.peerId} className="flex items-center justify-between py-2.5">
@@ -1218,6 +1449,91 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
                 ))}
               </div>
             )}
+
+            {sideTab === 'minutes' && (
+              <div className="flex flex-1 flex-col gap-3 p-3 text-xs">
+                <p className="text-[11px] leading-relaxed text-slate-400">
+                  Ghi lại quyết định, đầu việc phân công trong cuộc họp. Khi bấm lưu, biên bản sẽ
+                  được đăng tự động vào kênh Thảo luận để cả phòng theo dõi.
+                </p>
+                <textarea
+                  rows={10}
+                  value={minutesDraft}
+                  onChange={(e) => setMinutesDraft(e.target.value)}
+                  placeholder={'1. Nội dung chính đã thống nhất:\n- ...\n\n2. Đầu việc phân công & hạn chót:\n- ...'}
+                  className="flex-1 rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-xs text-white placeholder:text-slate-500 focus:border-slate-500 focus:outline-none"
+                />
+                {minutesSavedOk && (
+                  <div className="text-[11px] font-medium text-emerald-400">
+                    Đã lưu biên bản cuộc họp vào kênh Thảo luận.
+                  </div>
+                )}
+                <button
+                  type="button"
+                  disabled={savingMinutes || !minutesDraft.trim()}
+                  onClick={handleSaveMinutes}
+                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-45"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  {savingMinutes ? 'Đang lưu biên bản...' : 'Lưu Biên bản vào Kênh'}
+                </button>
+              </div>
+            )}
+
+            {sideTab === 'devices' && (
+              <div className="flex-1 space-y-4 overflow-y-auto p-3.5 text-xs">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                    Micro đầu vào
+                  </label>
+                  <select
+                    value={selectedMicId}
+                    onChange={(e) => handleSwitchDevices(e.target.value, selectedCamId)}
+                    className="h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white"
+                  >
+                    {audioInputs.length === 0 ? (
+                      <option value="">Micro mặc định</option>
+                    ) : (
+                      audioInputs.map((d, idx) => (
+                        <option key={d.deviceId || idx} value={d.deviceId}>
+                          {d.label || `Micro ${idx + 1}`}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                    Camera hình ảnh
+                  </label>
+                  <select
+                    value={selectedCamId}
+                    onChange={(e) => handleSwitchDevices(selectedMicId, e.target.value)}
+                    className="h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white"
+                  >
+                    {videoInputs.length === 0 ? (
+                      <option value="">Camera mặc định</option>
+                    ) : (
+                      videoInputs.map((d, idx) => (
+                        <option key={d.deviceId || idx} value={d.deviceId}>
+                          {d.label || `Camera ${idx + 1}`}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleSwitchDevices(selectedMicId, selectedCamId)}
+                  className="inline-flex h-8.5 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 text-xs font-medium text-white hover:bg-slate-700"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Kiểm tra & Kết nối lại thiết bị
+                </button>
+              </div>
+            )}
           </aside>
         )}
       </div>
@@ -1225,7 +1541,7 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
       {/* Bottom Meeting Controls Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 bg-slate-950 px-4 py-3">
         {/* Quick reactions */}
-        <div className="hidden sm:flex items-center gap-1">
+        <div className="hidden lg:flex items-center gap-1">
           <Smile className="mr-1 h-4 w-4 text-slate-500" />
           {QUICK_EMOJIS.map((emoji) => (
             <button
@@ -1311,8 +1627,33 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            onClick={() => setSideTab((t) => (t === 'devices' ? 'none' : 'devices'))}
+            className={`inline-flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium ${
+              sideTab === 'devices'
+                ? 'border-slate-500 bg-slate-800 text-white'
+                : 'border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
+            }`}
+            title="Chọn Micro & Camera"
+          >
+            <Settings className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setSideTab((t) => (t === 'minutes' ? 'none' : 'minutes'))}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium ${
+              sideTab === 'minutes'
+                ? 'border-slate-500 bg-slate-800 text-white'
+                : 'border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
+            }`}
+            title="Ghi biên bản cuộc họp"
+          >
+            <FileText className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Biên bản</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setSideTab((t) => (t === 'people' ? 'none' : 'people'))}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium ${
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium ${
               sideTab === 'people'
                 ? 'border-slate-500 bg-slate-800 text-white'
                 : 'border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
@@ -1324,17 +1665,19 @@ export const InternalVideoMeetingModal: React.FC<InternalVideoMeetingModalProps>
           <button
             type="button"
             onClick={() => setSideTab((t) => (t === 'chat' ? 'none' : 'chat'))}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium ${
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium ${
               sideTab === 'chat'
                 ? 'border-slate-500 bg-slate-800 text-white'
                 : 'border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
             }`}
           >
             <MessageSquare className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Chat</span>
+            <span className="hidden sm:inline">Chat</span>
           </button>
         </div>
       </div>
     </div>
   );
 };
+
+export default InternalVideoMeetingModal;
